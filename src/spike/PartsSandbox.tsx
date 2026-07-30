@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { PART_BUILDERS } from './parts/assemblies'
-import { exportGroupToGlb } from './parts/exportGlb'
+import { exportGroupToGlb, saveGroupToRepo } from './parts/exportGlb'
 
 // Which part to sculpt. Change this + save — HMR shows it live.
 const PART: keyof typeof PART_BUILDERS = 'booster'
@@ -16,6 +16,16 @@ export function PartsSandboxPage() {
     setStatus('exporting…')
     await exportGroupToGlb(object, PART)
     setStatus(`downloaded ${PART}.glb`)
+  }
+
+  async function onSave() {
+    setStatus('saving…')
+    try {
+      const { path, bytes } = await saveGroupToRepo(object, PART)
+      setStatus(`wrote ${path} (${bytes.toLocaleString()} bytes)`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error))
+    }
   }
 
   return (
@@ -34,6 +44,12 @@ export function PartsSandboxPage() {
           style={{ marginTop: 8, padding: '8px 14px', cursor: 'pointer' }}
         >
           Export GLB
+        </button>
+        <button
+          onClick={() => void onSave()}
+          style={{ marginTop: 8, marginLeft: 8, padding: '8px 14px', cursor: 'pointer' }}
+        >
+          Save to repo
         </button>
         <div style={{ marginTop: 6, opacity: 0.7 }}>{status}</div>
       </div>

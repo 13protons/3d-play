@@ -13,3 +13,25 @@ export async function exportGroupToGlb(object: Object3D, filename: string): Prom
   a.click()
   URL.revokeObjectURL(url)
 }
+
+/**
+ * Export a THREE object to .glb and write it straight into the repo through the
+ * dev-only write endpoint. Beats the download-and-move-it-yourself loop that
+ * left public/models/parts/ empty while the scenario already referenced meshIds.
+ */
+export async function saveGroupToRepo(
+  object: Object3D,
+  id: string,
+): Promise<{ path: string; bytes: number }> {
+  const exporter = new GLTFExporter()
+  const glb = (await exporter.parseAsync(object, { binary: true })) as ArrayBuffer
+  const response = await fetch(`/__dev/write?path=models/parts/${id}.glb`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: glb,
+  })
+  if (!response.ok) {
+    throw new Error(`save failed (${response.status}): ${await response.text()}`)
+  }
+  return (await response.json()) as { path: string; bytes: number }
+}
