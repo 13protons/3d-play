@@ -136,7 +136,8 @@ Consequences:
 - A missing, corrupt, or 404'd mesh shows the primitive. The flight view survives.
 - The boundary is keyed on `meshId` alone. `useGLTF` caches failures, so keying on
   anything that changes per render would retry-loop.
-- One log line per failing `meshId`, not per frame.
+- One log line per mounted boundary, not per frame. Two parts sharing a `meshId` each
+  log — that is information, not spam.
 
 `BakedPart` needs `render` in addition to `meshId` so the fallback can draw the right
 primitive.
