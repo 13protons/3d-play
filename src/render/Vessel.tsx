@@ -28,6 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { partMeshUrl, usesBakedMesh } from './partMesh'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { createPlumeTexture } from './plume'
+import { nozzleExitRadius, nozzleExitZ } from './nozzle'
 
 /** Metres → scene units. A ~25 m rocket renders at a few units, like the old cylinder. */
 const VEHICLE_RENDER_SCALE = 0.15
@@ -78,7 +79,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             ? {
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
                 stage: p.stage,
-                nozzleZ: -(render.length ?? 4) / 2 - 1,
+                nozzleZ: nozzleExitZ(render.length ?? 4, render.radius ?? 1.5),
               }
             : undefined,
         }
@@ -136,7 +137,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
               <PartShape render={p.render} />
             )}
             {p.engine && (() => {
-              const exitR = (p.render.radius ?? 1.5) * 0.7
+              const exitR = nozzleExitRadius(p.render.radius ?? 1.5)
               const plumeLen = (p.render.radius ?? 1.5) * 3
               return (
                 <mesh
