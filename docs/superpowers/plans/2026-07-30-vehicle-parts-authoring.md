@@ -1216,8 +1216,21 @@ keeps the effect's dependencies honest with no lint suppression.
 Guard the canvas content and the save handlers on `object` being non-null, and render the GUI host:
 
 ```tsx
-        {object && <primitive object={object} />}
+        {object && <primitive key={`${part}:${version}`} object={object} />}
 ```
+
+The `key` is load-bearing, for the same reason Task 6 needed one. `<primitive>` wraps an
+object React did not create, so handing it a new `object` prop does not swap what is
+mounted — the previous Group stays in the scene. Task 6 keyed on `part` alone, which is
+not enough here: a slider drag bumps `version` and rebuilds `object` while `part` is
+unchanged, so a `part`-only key would leave the old geometry on screen and every slider
+would appear dead. Keying on both means the key changes exactly when `object` does.
+
+Note what this failure looks like, because it is easy to mis-verify: the GUI shows the new
+value, the params object really is mutated, and `object` really is rebuilt. Only the
+rendered mesh is stale. Any check that reads the GUI state, the URL, or the accessibility
+tree will pass while the viewport is wrong — Task 6 hit exactly this and only a screenshot
+caught it. Verify by looking at the geometry.
 
 ```tsx
       <div ref={guiHostRef} style={{ position: 'absolute', top: 12, right: 12 }} />
@@ -1247,12 +1260,25 @@ Expected: clean.
 
 - [ ] **Step 4: Verify in the browser**
 
-1. Navigate to `http://localhost:5173/_spike/parts?part=booster`
+Read the actual port from the dev server's own output — do not assume 5173, it may be taken.
+
+1. Navigate to `/_spike/parts?part=booster`
 2. Screenshot — expect a lil-gui panel top-right with `radius`, `length`, `color`, `ribs`
-3. Drag `ribs` up and screenshot — expect more rings on the tank, live
-4. Click **Save to repo**, expect a status line naming both `booster.glb` and `booster.params.json`
-5. `ls public/models/parts/` — expect the sidecar file present
-6. Reload the page — expect the GUI to come back with the saved `ribs` value, not the default
+3. Drag `ribs` up and screenshot — expect more rings on the tank, live. **Compare the two
+   screenshots and count the rings.** A GUI that shows the new value while the mesh is
+   unchanged is the exact failure the `key` above exists to prevent, and it passes every
+   non-visual check. If the ring count did not change, the mesh is stale — that is a bug to
+   fix, not an ambiguous result.
+4. Drag `radius` and confirm the tank's width changes on screen too, so the check does not
+   rest on one parameter.
+5. Click **Save to repo**, expect a status line naming both `booster.glb` and `booster.params.json`
+6. `ls public/models/parts/` — expect the sidecar file present
+7. Reload the page — expect the GUI to come back with the saved `ribs` value, not the default,
+   AND the tank on screen to show that many rings. The saved value reaching the GUI but not
+   the geometry is the same stale-mesh failure at load time rather than drag time.
+8. Switch to `capsule` and back to `booster`; confirm the booster still shows the saved
+   `ribs` rather than reverting to the default, and that the capsule's own GUI has no `ribs`
+   control (its params have no such field).
 
 - [ ] **Step 5: Commit**
 
