@@ -61,6 +61,11 @@ type BodySurface = {
 }
 
 let bodySurfaces = new Map<string, BodySurface>()
+/**
+ * Body radii keyed by id, for the gravity model's interior (shell-theorem) field.
+ * Derived from bodySurfaces at init so the per-step derivative build stays allocation-light.
+ */
+let bodyRadii = new Map<string, number>()
 let resources: VehicleResources | undefined
 let engine: VehicleEngine | undefined
 let attitude: VehicleAttitude | undefined
@@ -169,6 +174,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       id,
       { radius, angularVelocity, rotationAxis: rotationAxisFromAxialTilt(axialTilt), atmosphere },
     ]))
+    bodyRadii = new Map(msg.bodySurfaces.map(([id, radius]) => [id, radius]))
     resources = msg.resources
     engine = msg.engine
     attitude = msg.attitude
@@ -446,7 +452,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       : aero
 
     const deriv = vehicleDerivatives({
-      gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs),
+      gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
       parentId,
       bodyCurves: msg.bodyCurves,
       bodySurfaces,
