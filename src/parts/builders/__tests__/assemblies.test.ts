@@ -32,10 +32,20 @@ describe('PART_SPECS', () => {
     expect(box.max.x).toBeCloseTo(1.6, 0)
   })
 
-  it('defaults match the render block in two-stage-ascent.json', () => {
+  // Every default that changes the baked geometry is pinned exactly. The bbox
+  // assertions above cannot carry this: toBeCloseTo(1.6, 0) accepts 1.11–2.09,
+  // so a radius drift large enough to invalidate the committed .glb still slips
+  // past them. These parameters are the .glb's provenance — the flight view
+  // loads the baked mesh while the physics reads radius/length from the scenario
+  // JSON, so a silent drift here desynchronises the craft's looks from its mass.
+  it('pins every geometry-determining default exactly', () => {
     expect(PART_SPECS.booster.defaults.radius).toBe(2)
     expect(PART_SPECS.booster.defaults.length).toBe(12)
+    expect(PART_SPECS.booster.defaults.ribs).toBe(7)
     expect(PART_SPECS.upper.defaults.radius).toBe(1.6)
     expect(PART_SPECS.upper.defaults.length).toBe(8)
+    expect(PART_SPECS.upper.defaults.ribs).toBe(4)
+    expect(PART_SPECS.capsule.defaults.radius).toBe(1.6)
+    expect(PART_SPECS.capsule.defaults.length).toBe(4)
   })
 })

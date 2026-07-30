@@ -33,7 +33,14 @@ export interface PartParams {
  */
 export interface PartSpec<P extends object> {
   defaults: P
-  build(params: P): Group
+  /**
+   * A property with a function type, deliberately not the `build(params: P)`
+   * method shorthand: method parameters stay bivariant even under `strict`, so
+   * the shorthand would let a spec pair one part's `defaults` with another
+   * part's builder and still typecheck. As a property it is contravariant, and
+   * `capsule: { defaults: CapsuleSpecParams, build: buildStage }` is rejected.
+   */
+  build: (params: P) => Group
 }
 
 /** A stage: tank body + a bell nozzle mounted at the -Z (aft) end. */

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Plugin } from 'vite'
-import { DEV_WRITE_ALLOWED_PREFIXES, resolveWritePath } from '../src/dev/devWritePath'
+import { DEV_WRITE_ALLOWED_PREFIXES, requestedWritePath, resolveWritePath } from '../src/dev/devWritePath'
 
 /**
  * Extensions each allowlisted prefix will accept. Keyed by the prefix union so
@@ -71,24 +71,6 @@ function checkSameOrigin(req: IncomingMessage): string | null {
     return `cross-origin request refused (origin: ${String(req.headers.origin)})`
   }
   return null
-}
-
-/**
- * The single `path` query value, or a reason to refuse it. Query parsers hand
- * back an array for a repeated key, so the shape is narrowed to a lone string
- * here — a wrong shape has to be a 400, not a TypeError that surfaces as a 500.
- */
-function readPathParam(
-  search: URLSearchParams,
-): { ok: true; value: string } | { ok: false; reason: string } {
-  const values: unknown = search.getAll('path')
-  if (!Array.isArray(values) || values.length === 0) {
-    return { ok: false, reason: 'path is required' }
-  }
-  if (values.length > 1) return { ok: false, reason: 'path must be given exactly once' }
-  const value: unknown = values[0]
-  if (typeof value !== 'string') return { ok: false, reason: 'path must be a string' }
-  return { ok: true, value }
 }
 
 /** null when the extension is allowed for its prefix, otherwise the reason. */
@@ -205,29 +187,13 @@ export function devWritePlugin(publicDir = 'public'): Plugin {
 
         // Connect strips the mount path from req.url, leaving "/?path=...";
         // originalUrl keeps the whole thing. Only the query matters, and it
-        // survives either form.
-        let search: URLSearchParams
-        try {
-          search = new URL(req.originalUrl ?? req.url ?? '', 'http://localhost').searchParams
-        } catch {
-          return sendText(res, 400, 'unparseable request url')
-        }
-
-        const param = readPathParam(search)
+        // survives either form. requestedWritePath owns the parse and the
+        // single decode (see its doc comment for why exactly one); nothing
+        // decodes or re-encodes after this point.
+        const param = requestedWritePath(req.originalUrl ?? req.url)
         if (!param.ok) return sendText(res, 400, param.reason)
 
-        // URLSearchParams decodes once; decode again so a double-encoded
-        // traversal ("%252e%252e") becomes a ".." segment the validator can
-        // see. A malformed escape throws here, and that must be a clean 400.
-        // Nothing re-encodes or re-decodes after this point.
-        let decoded: string
-        try {
-          decoded = decodeURIComponent(param.value)
-        } catch {
-          return sendText(res, 400, 'path is not valid percent-encoding')
-        }
-
-        const check = resolveWritePath(decoded)
+        const check = resolveWritePath(param.value)
         if (!check.ok) return sendText(res, 400, check.reason)
 
         const extensionReason = checkExtension(check.relative)

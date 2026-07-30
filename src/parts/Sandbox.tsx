@@ -11,7 +11,8 @@ const PART: PartId = 'booster'
 export function PartsSandboxPage() {
   // PART_SPECS is a mapped type over a union of param shapes, so indexing it with
   // a PartId leaves `defaults` unpaired with the matching `build` signature. The
-  // cast is confined to this one call; the specs' own tests type-check the pairing.
+  // cast is confined to this one call; PartSpec's declaration site is what keeps
+  // the pairing honest (see its `build` property), not this call and not the tests.
   const object = useMemo(() => {
     const spec = PART_SPECS[PART]
     return spec.build(spec.defaults as never)
