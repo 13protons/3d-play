@@ -1039,48 +1039,60 @@ import { exportGroupToGlb, loadParamsFromRepo, saveParamsToRepo, saveGroupToRepo
 
 Replace the `object` memo with params-driven state:
 
+The GUI must survive a slider drag, so lil-gui owns a mutable params object in a
+ref and publishes a version counter on change. Rebuilding the GUI from a
+`params` state value would tear the panel down mid-drag; a ref plus a counter
+keeps the effect's dependencies honest with no lint suppression.
+
 ```tsx
-  const [params, setParams] = useState<Record<string, unknown> | null>(null)
+  // lil-gui mutates this object directly; `version` is how those mutations
+  // reach React. Keeping params in a ref (not state) means a slider drag never
+  // re-runs the GUI-building effect and tears the panel down under the cursor.
+  const paramsRef = useRef<Record<string, unknown> | null>(null)
+  const [seeded, setSeeded] = useState(false)
+  const [version, setVersion] = useState(0)
   const guiHostRef = useRef<HTMLDivElement>(null)
 
   // Seed params from the sidecar (or defaults) whenever the active part changes.
   useEffect(() => {
     let cancelled = false
-    setParams(null)
+    setSeeded(false)
+    paramsRef.current = null
     void loadParamsFromRepo(part, PART_SPECS[part].defaults as Record<string, unknown>).then((seed) => {
-      if (!cancelled) setParams({ ...seed })
+      if (cancelled) return
+      paramsRef.current = { ...seed }
+      setSeeded(true)
+      setVersion((v) => v + 1)
     })
     return () => {
       cancelled = true
     }
   }, [part])
 
-  // One GUI per part, rebuilt when the part changes. Controllers mutate a live
-  // copy and then publish it, so the object rebuild flows through React state.
+  // One GUI per part, torn down when the part changes or on unmount.
   useEffect(() => {
-    if (!params || !guiHostRef.current) return
-    const gui = new GUI({ container: guiHostRef.current, title: part })
-    const working = { ...params }
-    for (const key of Object.keys(working)) {
-      const value = working[key]
+    const host = guiHostRef.current
+    const params = paramsRef.current
+    if (!seeded || !host || !params) return
+    const gui = new GUI({ container: host, title: part })
+    for (const key of Object.keys(params)) {
+      const value = params[key]
       const controller =
-        typeof value === 'number'
-          ? gui.add(working, key)
-          : typeof value === 'string' && value.startsWith('#')
-            ? gui.addColor(working, key)
-            : gui.add(working, key)
-      controller.onChange(() => setParams({ ...working }))
+        typeof value === 'string' && value.startsWith('#')
+          ? gui.addColor(params, key)
+          : gui.add(params, key)
+      controller.onChange(() => setVersion((v) => v + 1))
     }
     return () => gui.destroy()
-    // `params` is intentionally excluded: re-running on every param change would
-    // tear down the GUI mid-drag. The GUI is rebuilt only when the part changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [part, params !== null])
+  }, [part, seeded])
 
   const object = useMemo(() => {
-    if (!params) return null
-    return PART_SPECS[part].build(params as never)
-  }, [part, params])
+    const params = paramsRef.current
+    if (!seeded || !params) return null
+    // `version` is the dependency that matters — paramsRef is mutated in place.
+    void version
+    return PART_SPECS[part].build({ ...params } as never)
+  }, [part, seeded, version])
 
   // Free the previous geometry — sliders rebuild this on every drag.
   useEffect(() => {
@@ -1107,6 +1119,7 @@ Extend `onSave` to write the sidecar too:
 
 ```ts
   async function onSave() {
+    const params = paramsRef.current
     if (!object || !params) return
     setStatus('saving…')
     try {
