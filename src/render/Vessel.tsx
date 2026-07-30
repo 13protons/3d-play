@@ -28,6 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { partMeshUrl, usesBakedMesh } from './partMesh'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { createPlumeTexture } from './plume'
+import { applyPartEnvMap, createPartEnvMap } from './partEnvMap'
 import { nozzleExitRadius, nozzleExitZ } from './nozzle'
 
 /** Metres → scene units. A ~25 m rocket renders at a few units, like the old cylinder. */
@@ -36,6 +37,15 @@ const VEHICLE_RENDER_SCALE = 0.15
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
 
 const PLUME_TEXTURE = createPlumeTexture()
+
+/**
+ * Something for the part metals to reflect. Scoped to the baked parts' own
+ * materials rather than scene.environment so the planet, terrain and sky are
+ * untouched — see partEnvMap.ts.
+ */
+const PART_ENV_MAP = createPartEnvMap()
+/** Tuned in the mission view: enough to give the tanks form, short of a wash. */
+const PART_ENV_MAP_INTENSITY = 1.2
 
 interface PlacedPart {
   instanceId: string
@@ -190,7 +200,13 @@ function BakedPart({ meshId, render }: { meshId: string; render: PartRender }) {
 /** Loads and clones the baked .glb; suspends while loading (see BakedPart's boundary). */
 function BakedPartMesh({ meshId }: { meshId: string }) {
   const { scene } = useGLTF(partMeshUrl(meshId))
-  const object = useMemo(() => scene.clone(true), [scene])
+  const object = useMemo(() => {
+    const clone = scene.clone(true)
+    // glTF carries no environment, so the baked metals arrive with envMap null.
+    // Attach ours here, per loaded asset, instead of scene-wide.
+    applyPartEnvMap(clone, PART_ENV_MAP, PART_ENV_MAP_INTENSITY)
+    return clone
+  }, [scene])
   return <primitive object={object} />
 }
 
