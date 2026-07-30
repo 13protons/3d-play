@@ -829,8 +829,18 @@ const PART: PartId = 'booster'
 ```
 
 ```ts
-  const object = useMemo(() => PART_SPECS[PART].build(PART_SPECS[PART].defaults), [])
+  const object = useMemo(() => {
+    const spec = PART_SPECS[PART]
+    return spec.build(spec.defaults as never)
+  }, [])
 ```
+
+Bind `spec` to a local and cast, exactly as Tasks 6 and 8 do. Indexing twice —
+`PART_SPECS[PART].build(PART_SPECS[PART].defaults)` — does not compile: `PART_SPECS` is a
+mapped type over a union of parameter shapes, so the second lookup widens to
+`StageParams | CapsuleSpecParams` and fails with TS2345 against `build`'s narrower
+parameter. This is the same limitation Step 3's test loop works around, and it has nothing
+to do with `useMemo`.
 
 Also update the `exportGlb` import path — it is now `./builders/exportGlb`.
 
