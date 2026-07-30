@@ -675,6 +675,7 @@ Report to the user with `logs/task4-baked.png`. Phase 1's purpose is to make the
 **Interfaces:**
 - Consumes: `buildStageBody`, `buildBellNozzle`, `buildCapsule` (unchanged behavior).
 - Produces: `type PartId = 'booster' | 'upper' | 'capsule'`, `interface PartParams`, `interface PartSpec<P>`, `PART_SPECS`, `PART_IDS: readonly PartId[]`. Tasks 6, 7, 8 all import from `src/parts/builders/assemblies`.
+- Produces: `writeToRepo(relativePath: string, body: BodyInit, contentType: string): Promise<{ path: string; bytes: number }>` in `src/parts/builders/exportGlb.ts`. Task 7's `saveParamsToRepo` calls it rather than repeating the fetch/status-check/parse block.
 
 - [ ] **Step 1: Move the files with git mv**
 
@@ -833,12 +834,82 @@ const PART: PartId = 'booster'
 
 Also update the `exportGlb` import path — it is now `./builders/exportGlb`.
 
-- [ ] **Step 7: Run the full suite**
+- [ ] **Step 7: Extract the repo-write layer**
+
+Task 4's review flagged two things that both live at the same seam: `saveGroupToRepo`
+interpolates `id` into the URL without escaping (inert while `PART` is a closed literal
+union, live the moment Task 6 makes it URL-driven), and Task 7 is about to add a second
+writer that would duplicate the same fetch/status-check/parse block. Extract it once,
+here, before either lands.
+
+In `src/parts/builders/exportGlb.ts`, add the low-level writer above `saveGroupToRepo`:
+
+```ts
+/**
+ * POST bytes to the dev-only write endpoint. The single place that knows the
+ * endpoint's URL shape and its error contract, so a second writer (params
+ * sidecars) does not duplicate the status-check-and-parse dance.
+ */
+export async function writeToRepo(
+  relativePath: string,
+  body: BodyInit,
+  contentType: string,
+): Promise<{ path: string; bytes: number }> {
+  const response = await fetch(`/__dev/write?path=${encodeURIComponent(relativePath)}`, {
+    method: 'POST',
+    headers: { 'content-type': contentType },
+    body,
+  })
+  if (!response.ok) {
+    throw new Error(`write failed (${response.status}): ${await response.text()}`)
+  }
+  return (await response.json()) as { path: string; bytes: number }
+}
+```
+
+Note: `encodeURIComponent` escapes the `/` in `models/parts/...` to `%2F`, which the
+endpoint decodes back with `decodeURIComponent` before validating — that round-trip is
+already covered by the Task 1 validator tests. The point is that an `id` containing
+`#`, `?`, or a space can no longer truncate or reshape the query string.
+
+Then reduce `saveGroupToRepo` to its two real jobs — export, and delegate:
+
+```ts
+export async function saveGroupToRepo(
+  object: Object3D,
+  id: string,
+): Promise<{ path: string; bytes: number }> {
+  const exporter = new GLTFExporter()
+  const glb = (await exporter.parseAsync(object, { binary: true })) as ArrayBuffer
+  return writeToRepo(`models/parts/${id}.glb`, glb, 'application/octet-stream')
+}
+```
+
+Leave `exportGroupToGlb` alone. It shares only the two `GLTFExporter` lines with
+`saveGroupToRepo` and diverges immediately into the download path; wrapping that would
+buy an indirection hop and no reuse.
+
+- [ ] **Step 8: Run the full suite**
 
 Run: `npm run check`
 Expected: PASS. If any moved builder test still imports from `../../spike/parts/...`, fix the relative path.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Verify a save still works end to end**
+
+The refactor in Step 7 is on the only path that writes assets, and no unit test covers
+it (it needs a live dev server). With `npm run dev` running, load
+`http://localhost:5173/_spike/parts`, click **Save to repo**, and confirm the status
+line still reports `wrote models/parts/booster.glb (<n> bytes)`. Then confirm the file
+on disk is unchanged from what Task 4 committed:
+
+```bash
+git status --short public/models/parts/
+```
+
+Expected: no modification — the same params produce the same bytes. A dirty
+`booster.glb` here means the refactor changed the payload, which is a bug.
+
+- [ ] **Step 10: Commit**
 
 ```bash
 git add -A src/parts src/spike src/App.tsx
@@ -976,7 +1047,7 @@ git commit -m "feat(parts): sandbox part switcher with the selection in the URL"
 - Create: `public/models/parts/*.params.json` (written by the app)
 
 **Interfaces:**
-- Consumes: `PART_SPECS` (Task 5), `saveGroupToRepo` (Task 4).
+- Consumes: `PART_SPECS` (Task 5), `writeToRepo` (Task 5), `saveGroupToRepo` (Task 4).
 - Produces: `saveParamsToRepo(params: object, id: string): Promise<{ path: string; bytes: number }>`, `loadParamsFromRepo<P>(id: string, fallback: P): Promise<P>`.
 
 - [ ] **Step 1: Add the sidecar helpers**
@@ -993,15 +1064,11 @@ export async function saveParamsToRepo(
   params: object,
   id: string,
 ): Promise<{ path: string; bytes: number }> {
-  const response = await fetch(`/__dev/write?path=models/parts/${id}.params.json`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(params, null, 2),
-  })
-  if (!response.ok) {
-    throw new Error(`params save failed (${response.status}): ${await response.text()}`)
-  }
-  return (await response.json()) as { path: string; bytes: number }
+  return writeToRepo(
+    `models/parts/${id}.params.json`,
+    JSON.stringify(params, null, 2),
+    'application/json',
+  )
 }
 
 /**
