@@ -1,15 +1,16 @@
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import type { Object3D } from 'three'
+import type { PartId } from './assemblies'
 
 /** Export a THREE object to a binary .glb and trigger a browser download. */
-export async function exportGroupToGlb(object: Object3D, filename: string): Promise<void> {
+export async function exportGroupToGlb(object: Object3D, id: PartId): Promise<void> {
   const exporter = new GLTFExporter()
   const result = await exporter.parseAsync(object, { binary: true })
   const blob = new Blob([result as ArrayBuffer], { type: 'model/gltf-binary' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = filename.endsWith('.glb') ? filename : `${filename}.glb`
+  a.download = `${id}.glb`
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -42,7 +43,7 @@ export async function writeToRepo(
  */
 export async function saveGroupToRepo(
   object: Object3D,
-  id: string,
+  id: PartId,
 ): Promise<{ path: string; bytes: number }> {
   const exporter = new GLTFExporter()
   const glb = (await exporter.parseAsync(object, { binary: true })) as ArrayBuffer
