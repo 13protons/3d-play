@@ -30,9 +30,9 @@ export class PartMeshBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: unknown) {
-    // Once per mounted meshId, not per frame — the boundary only catches once.
+    // Once per mounted boundary, not per frame. Two parts sharing a meshId each log, by design.
     console.warn(
-      `[parts] baked mesh "${this.props.meshId}" failed to load; falling back to its primitive`,
+      `[parts] baked mesh "${this.props.meshId}" failed to load or render; falling back to its primitive`,
       error,
     )
   }

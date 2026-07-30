@@ -12,4 +12,11 @@ describe('PartMeshBoundary', () => {
     const instance = new PartMeshBoundary({ meshId: 'booster', fallback: null, children: null })
     expect(instance.state.failed).toBe(false)
   })
+
+  it('renders children when un-failed, fallback when failed', () => {
+    const instance = new PartMeshBoundary({ meshId: 'x', fallback: 'FB', children: 'CH' })
+    expect(instance.render()).toBe('CH')
+    instance.state = { failed: true }
+    expect(instance.render()).toBe('FB')
+  })
 })
