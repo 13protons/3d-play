@@ -37,6 +37,15 @@ describe('resolveWritePath', () => {
     expect(resolveWritePath('models\\parts\\..\\..\\etc\\passwd').ok).toBe(false)
   })
 
+  it('normalizes backslash separators on an accepted path', () => {
+    // Task 2 joins `relative`, never the raw request, so the normalized value
+    // must come back out — not the input string.
+    expect(resolveWritePath('models\\parts\\booster.glb')).toEqual({
+      ok: true,
+      relative: 'models/parts/booster.glb',
+    })
+  })
+
   it('rejects a path outside the allowlist', () => {
     expect(resolveWritePath('src/main.tsx').ok).toBe(false)
     expect(resolveWritePath('index.html').ok).toBe(false)
