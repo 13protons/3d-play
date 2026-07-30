@@ -1026,24 +1026,55 @@ export function PartsSandboxPage() {
 }
 ```
 
-- [ ] **Step 2: Verify typecheck and lint**
+- [ ] **Step 2: Narrow the write helpers to a known part id**
+
+This task is the one that turns `id` from a closed literal into a URL-derived value,
+so the seam it opens should close in the same commit. `isPartId` above already keeps an
+arbitrary `?part=` out of `part` — this makes the type system enforce that for every
+future caller, rather than relying on each one remembering to validate first.
+
+In `src/parts/builders/exportGlb.ts`, change both public helpers from `id: string` to
+`id: PartId`, importing the type only:
+
+```ts
+import type { PartId } from './assemblies'
+```
+
+```ts
+export async function saveGroupToRepo(
+  object: Object3D,
+  id: PartId,
+): Promise<{ path: string; bytes: number }> {
+```
+
+Apply the same change to `exportGroupToGlb`'s `id` parameter. `writeToRepo` keeps its
+`relativePath: string` — it is the generic layer and Task 7 calls it with a `.params.json`
+path, not a part id. This is a type-only import, so it adds no runtime edge and no cycle
+(`assemblies.ts` does not import `exportGlb.ts`).
+
+- [ ] **Step 3: Verify typecheck and lint**
 
 Run: `npm run typecheck && npm run lint`
 Expected: clean.
 
-- [ ] **Step 3: Verify in the browser**
+- [ ] **Step 4: Verify in the browser**
 
-Drive Chrome DevTools MCP:
+Drive Chrome DevTools MCP. Read the actual port from the dev server's own output — do
+not assume 5173, it may be taken:
 
-1. Navigate to `http://localhost:5173/_spike/parts`
+1. Navigate to `/_spike/parts`
 2. Screenshot — expect the booster with three part buttons, `booster` highlighted
 3. Click the `capsule` button, screenshot — expect the gumdrop capsule and the URL now `?part=capsule`
 4. Reload the page — expect the capsule to persist
+5. Navigate to `?part=nonsense` — expect the booster, not a blank canvas
+6. Click **Save to repo** with `capsule` active, and confirm the status line reports
+   `wrote models/parts/capsule.glb`. Then run `git status --short public/models/parts/`
+   and expect no modification: the same defaults must still produce the same bytes.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add src/parts/Sandbox.tsx
+git add src/parts/Sandbox.tsx src/parts/builders/exportGlb.ts
 git commit -m "feat(parts): sandbox part switcher with the selection in the URL"
 ```
 
