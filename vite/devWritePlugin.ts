@@ -1,6 +1,6 @@
-import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { constants, existsSync, lstatSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import type { ServerResponse } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Plugin } from 'vite'
 import { DEV_WRITE_ALLOWED_PREFIXES, resolveWritePath } from '../src/dev/devWritePath'
@@ -19,11 +19,58 @@ const ALLOWED_EXTENSIONS: Record<
   'data/scenarios/': ['.json'],
 }
 
+/**
+ * O_NOFOLLOW makes the kernel refuse a final-component symlink, closing the
+ * TOCTOU window between the containment check and the write: if the tree changes
+ * underneath us, the open fails rather than following a link planted in between.
+ * It only governs the last component — intermediate directory links are still
+ * followed, so the realpath walk below is still doing necessary work.
+ */
+const WRITE_FLAGS =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW
+
+/** errno codes an O_NOFOLLOW open reports for a symlinked target. Linux and
+ *  macOS both use ELOOP; some BSDs use EMLINK, so accept either as the same
+ *  refusal rather than leaking it as a 500. */
+const SYMLINK_REFUSED_CODES = new Set(['ELOOP', 'EMLINK'])
+
 function sendText(res: ServerResponse, statusCode: number, body: string): void {
   res.statusCode = statusCode
   res.setHeader('content-type', 'text/plain; charset=utf-8')
   res.setHeader('x-content-type-options', 'nosniff')
   res.end(body)
+}
+
+/**
+ * Refuses cross-site callers, or null when the request may proceed.
+ *
+ * Nothing else stops them: Vite's `rejectNoCorsRequestMiddleware` only fires for
+ * `sec-fetch-dest: script`, CORS never *rejects* a simple request (it only
+ * withholds the response from the reader, which a blind write does not need),
+ * and `Host` is legitimately localhost. So without this, any page a developer
+ * happens to visit while `npm run dev` runs could POST here — a form with
+ * `enctype=text/plain`, or `fetch(..., { mode: 'no-cors' })` — and overwrite a
+ * committed scenario JSON the app parses on load.
+ *
+ * The gate is `sec-fetch-site`, a forbidden header that page JavaScript cannot
+ * set and every current browser sends: a cross-site form or fetch arrives as
+ * `cross-site`, and only the sandbox page itself is `same-origin`. Non-browser
+ * clients (curl, CI scripts) send neither `sec-fetch-site` nor `origin`, and
+ * that combination stays allowed so the endpoint remains scriptable. An `origin`
+ * without a `sec-fetch-site` is browser-shaped but unverifiable, so it is
+ * refused rather than trusted.
+ */
+function checkSameOrigin(req: IncomingMessage): string | null {
+  const site = req.headers['sec-fetch-site']
+  if (site !== undefined) {
+    // A duplicated header arrives as an array and fails this too, by design.
+    if (site === 'same-origin') return null
+    return `cross-site request refused (sec-fetch-site: ${String(site)})`
+  }
+  if (req.headers.origin !== undefined) {
+    return `cross-origin request refused (origin: ${String(req.headers.origin)})`
+  }
+  return null
 }
 
 /**
@@ -71,27 +118,32 @@ function entryExists(entry: string): boolean {
 }
 
 /**
- * Containment checked against real paths rather than strings. A symlink planted
- * under public/models/parts/ escapes any amount of string normalization, so
- * resolve the deepest path that actually exists — the target itself when
- * present, else its nearest existing ancestor — and require that real path to
- * sit inside the real root. Anything below it cannot exist yet, so it cannot be
- * a link, and the validator has already ruled out ".." segments.
+ * null when `absolute` is provably inside the root, otherwise the reason.
+ *
+ * Containment is checked against real paths rather than strings, because a
+ * symlink planted under public/models/parts/ escapes any amount of string
+ * normalization. Resolve the deepest path that actually exists — the target
+ * itself when present, else its nearest existing ancestor — and require that
+ * real path to sit inside the real root. Anything below it cannot exist yet, so
+ * it cannot be a link, and the validator has already ruled out ".." segments.
+ *
+ * Every branch fails closed. An unresolvable root is refused rather than
+ * downgraded to a string comparison: the throw covers EACCES and a dangling
+ * `public` symlink as well as a plain missing directory, and a security check
+ * should not decide it has nothing to check because it could not look.
  */
-function isContained(root: string, absolute: string): boolean {
+function checkContainment(root: string, absolute: string): string | null {
   let realRoot: string
   try {
     realRoot = realpathSync(root)
   } catch {
-    // public/ itself is missing: nothing under it can be a link, so the join
-    // is all the assurance available, and mkdir -p will create plain dirs.
-    return absolute.startsWith(root + sep)
+    return `cannot resolve the public directory (${root})`
   }
 
   let deepest = absolute
   while (!entryExists(deepest)) {
     const parent = dirname(deepest)
-    if (parent === deepest) return false
+    if (parent === deepest) return 'path escapes public/'
     deepest = parent
   }
 
@@ -99,11 +151,12 @@ function isContained(root: string, absolute: string): boolean {
   try {
     real = realpathSync(deepest)
   } catch {
-    return false
+    return 'path escapes public/'
   }
 
   const rel = relative(realRoot, real)
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+  const contained = rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+  return contained ? null : 'path escapes public/'
 }
 
 /**
@@ -147,6 +200,9 @@ export function devWritePlugin(publicDir = 'public'): Plugin {
       server.middlewares.use('/__dev/write', (req, res) => {
         if (req.method !== 'POST') return sendText(res, 405, 'POST only')
 
+        const originReason = checkSameOrigin(req)
+        if (originReason !== null) return sendText(res, 403, originReason)
+
         // Connect strips the mount path from req.url, leaving "/?path=...";
         // originalUrl keeps the whole thing. Only the query matters, and it
         // survives either form.
@@ -179,7 +235,8 @@ export function devWritePlugin(publicDir = 'public'): Plugin {
 
         // Always join the validated relative path, never the raw request value.
         const absolute = join(root, check.relative)
-        if (!isContained(root, absolute)) return sendText(res, 400, 'path escapes public/')
+        const containmentReason = checkContainment(root, absolute)
+        if (containmentReason !== null) return sendText(res, 400, containmentReason)
 
         const chunks: Buffer[] = []
         req.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -191,7 +248,7 @@ export function devWritePlugin(publicDir = 'public'): Plugin {
             try {
               const body = Buffer.concat(chunks)
               await mkdir(dirname(absolute), { recursive: true })
-              await writeFile(absolute, body)
+              await writeFile(absolute, body, { flag: WRITE_FLAGS })
               server.config.logger.info(
                 `[dev-write] wrote ${check.relative} (${String(body.byteLength)} bytes)`,
               )
@@ -199,6 +256,12 @@ export function devWritePlugin(publicDir = 'public'): Plugin {
               res.setHeader('content-type', 'application/json')
               res.end(JSON.stringify({ path: check.relative, bytes: body.byteLength }))
             } catch (error) {
+              const code =
+                error instanceof Error && 'code' in error ? String(error.code) : ''
+              if (SYMLINK_REFUSED_CODES.has(code)) {
+                sendText(res, 400, 'refusing to write through a symlink')
+                return
+              }
               sendText(res, 500, error instanceof Error ? error.message : String(error))
             }
           })()
