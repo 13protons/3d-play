@@ -57,7 +57,7 @@
           "parentInstanceId": "booster",
           "parentAttachPointId": "top",
           "myAttachPointId": "bottom",
-          "localPosition": [0, 0, 12],
+          "localPosition": [0, 0, 10],
           "localRotation": [0, 0, 0, 1],
           "fuel": 30000,
           "stage": 1,
@@ -69,7 +69,7 @@
           "parentInstanceId": "upper",
           "parentAttachPointId": "top",
           "myAttachPointId": "bottom",
-          "localPosition": [0, 0, 8],
+          "localPosition": [0, 0, 6],
           "localRotation": [0, 0, 0, 1],
           "stage": 2,
           "active": true
