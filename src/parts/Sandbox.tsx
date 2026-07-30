@@ -2,14 +2,20 @@ import { useMemo, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
-import { PART_BUILDERS } from './parts/assemblies'
-import { exportGroupToGlb, saveGroupToRepo } from './parts/exportGlb'
+import { PART_SPECS, type PartId } from './builders/assemblies'
+import { exportGroupToGlb, saveGroupToRepo } from './builders/exportGlb'
 
 // Which part to sculpt. Change this + save — HMR shows it live.
-const PART: keyof typeof PART_BUILDERS = 'booster'
+const PART: PartId = 'booster'
 
 export function PartsSandboxPage() {
-  const object = useMemo(() => PART_BUILDERS[PART](), [])
+  // PART_SPECS is a mapped type over a union of param shapes, so indexing it with
+  // a PartId leaves `defaults` unpaired with the matching `build` signature. The
+  // cast is confined to this one call; the specs' own tests type-check the pairing.
+  const object = useMemo(() => {
+    const spec = PART_SPECS[PART]
+    return spec.build(spec.defaults as never)
+  }, [])
   const [status, setStatus] = useState('')
 
   async function onExport() {

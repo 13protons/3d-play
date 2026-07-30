@@ -16,7 +16,7 @@ import { editorPath, isKnownScenarioId, mainPath, missionPath, spikeEarthPath, s
 const EarthSpikePage = lazy(() => import('./spike/EarthSpike').then((m) => ({ default: m.EarthSpikePage })));
 const DawnSpikePage = lazy(() => import('./spike/DawnSpike').then((m) => ({ default: m.DawnSpikePage })));
 const AtmosphereSpikePage = lazy(() => import('./spike/AtmosphereSpike').then((m) => ({ default: m.AtmosphereSpikePage })));
-const PartsSandboxPage = lazy(() => import('./spike/PartsSandbox').then((m) => ({ default: m.PartsSandboxPage })));
+const PartsSandboxPage = lazy(() => import('./parts/Sandbox').then((m) => ({ default: m.PartsSandboxPage })));
 
 export default function App() {
   return (
