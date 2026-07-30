@@ -26,6 +26,7 @@ import { countRender } from './perfCounters'
 import { allFinite } from './finite'
 import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { partMeshUrl, usesBakedMesh } from './partMesh'
+import { PartMeshBoundary } from './PartMeshBoundary'
 import { createPlumeTexture } from './plume'
 
 /** Metres → scene units. A ~25 m rocket renders at a few units, like the old cylinder. */
@@ -129,7 +130,11 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             position={[p.position[0], p.position[1], p.position[2]]}
             quaternion={[p.quaternion[0], p.quaternion[1], p.quaternion[2], p.quaternion[3]]}
           >
-            {usesBakedMesh(p) ? <BakedPart meshId={p.meshId!} /> : <PartShape render={p.render} />}
+            {usesBakedMesh(p) ? (
+              <BakedPart meshId={p.meshId!} render={p.render} />
+            ) : (
+              <PartShape render={p.render} />
+            )}
             {p.engine && (() => {
               const exitR = (p.render.radius ?? 1.5) * 0.7
               const plumeLen = (p.render.radius ?? 1.5) * 3
@@ -165,12 +170,19 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   )
 }
 
-/** A baked .glb part loaded by meshId. Materials travel with the asset. */
-function BakedPart({ meshId }: { meshId: string }) {
+/**
+ * A baked .glb part loaded by meshId. Materials travel with the asset.
+ * Suspense covers loading; the boundary covers failure, degrading to the same
+ * primitive an un-baked part would render. Keyed on meshId so a cached load
+ * failure can't retry-loop.
+ */
+function BakedPart({ meshId, render }: { meshId: string; render: PartRender }) {
   return (
-    <Suspense fallback={null}>
-      <BakedPartMesh meshId={meshId} />
-    </Suspense>
+    <PartMeshBoundary key={meshId} meshId={meshId} fallback={<PartShape render={render} />}>
+      <Suspense fallback={null}>
+        <BakedPartMesh meshId={meshId} />
+      </Suspense>
+    </PartMeshBoundary>
   )
 }
 
