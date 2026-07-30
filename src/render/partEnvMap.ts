@@ -30,6 +30,13 @@ import type { Material, Object3D, Texture } from 'three'
 export const PART_ENV_MAP_WIDTH = 64
 export const PART_ENV_MAP_HEIGHT = 32
 
+/**
+ * Reflection strength at full sun. Tuned in the mission view: enough to give the
+ * tanks form, short of a wash. The vehicle sun light scales this down toward
+ * PART_ENV_MAP_SHADOW_FLOOR as the craft enters shadow.
+ */
+export const PART_ENV_MAP_INTENSITY = 1.2
+
 type Rgb = readonly [number, number, number]
 
 // Sampled from the mission's own palette (pale blue sky, dark teal-green ground)
@@ -101,12 +108,35 @@ export function applyPartEnvMap(root: Object3D, envMap: Texture, intensity: numb
     if (!material) return
     for (const m of Array.isArray(material) ? material : [material]) {
       if (!isStandardMaterial(m)) continue
-      if (m.envMap === envMap && m.envMapIntensity === intensity) continue
+      litMaterials.add(m)
+      // Only when the map itself changes: assigning envMap alters the shader, so
+      // it needs a recompile. The intensity below is just a uniform.
+      if (m.envMap === envMap) continue
       m.envMap = envMap
       m.envMapIntensity = intensity
       m.needsUpdate = true
     }
   })
+}
+
+/**
+ * Every material pointed at the shared environment, so the sun light can dim
+ * their reflection when the craft crosses into shadow. Cloned GLTF scenes share
+ * their source materials, so this holds one entry per baked material — a
+ * handful — not one per part instance.
+ */
+const litMaterials = new Set<EnvMapMaterial>()
+
+/**
+ * Set how brightly the baked parts reflect the environment. Called per frame by
+ * the vehicle sun light, which owns the sunlit fraction.
+ *
+ * Deliberately does NOT set `needsUpdate`: `envMapIntensity` is a uniform, so
+ * writing it never requires a shader recompile. Flagging an update here would
+ * rebuild every part's program every frame.
+ */
+export function setPartEnvMapIntensity(intensity: number): void {
+  for (const m of litMaterials) m.envMapIntensity = intensity
 }
 
 interface EnvMapMaterial extends Material {

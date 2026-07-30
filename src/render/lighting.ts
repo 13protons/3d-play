@@ -85,6 +85,9 @@ export function vehicleSceneSunLightPosition(
   return directionalLightPosition(observerPosition, sunPosition, distance)
 }
 
+/** Sun-light intensity at full sun. Named so callers can recover a 0..1 ratio. */
+export const VEHICLE_SUN_LIGHT_MAX_INTENSITY = 2
+
 /**
  * Target sun-light intensity for the vehicle view, scaled by how much of the
  * sun's disc is covered (sunCoverageFraction): full sun in open space, dimmed
@@ -93,7 +96,32 @@ export function vehicleSceneSunLightPosition(
  * so shadow crossings sweep rather than pop.
  */
 export function vehicleSceneSunLightIntensity(sunCoverage: number): number {
-  return 2 * (1 - Math.min(1, Math.max(0, sunCoverage)))
+  return VEHICLE_SUN_LIGHT_MAX_INTENSITY * (1 - Math.min(1, Math.max(0, sunCoverage)))
+}
+
+/**
+ * Floor under the parts' reflected-environment brightness at total eclipse. Not
+ * zero: a craft in a planet's shadow is still washed by light bounced off the
+ * planet below it, and taking the reflection to nothing makes the craft vanish
+ * into the background instead of reading as "in shadow".
+ */
+export const PART_ENV_MAP_SHADOW_FLOOR = 0.12
+
+/**
+ * How brightly the baked parts' metals reflect their environment, given how
+ * sunlit the craft is (0 = totality, 1 = open sun).
+ *
+ * The environment map is a static gradient with no notion of where the sun is,
+ * so on its own it leaves the craft fully lit inside a planet's shadow. Feeding
+ * this the same eased value the directional light uses keeps the two in
+ * lockstep, so entering shadow dims reflection and direct light together.
+ */
+export function partEnvMapIntensityForSunlight(
+  baseIntensity: number,
+  sunlitFraction: number,
+): number {
+  const lit = Math.min(1, Math.max(0, sunlitFraction))
+  return baseIntensity * (PART_ENV_MAP_SHADOW_FLOOR + (1 - PART_ENV_MAP_SHADOW_FLOOR) * lit)
 }
 
 /**

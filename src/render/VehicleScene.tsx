@@ -14,7 +14,9 @@ import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
 import { computeFlightReferenceFrame, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
 import {
+  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
+  partEnvMapIntensityForSunlight,
   projectDistantSphere,
   type SunOccluder,
   sunCoverageFraction,
@@ -22,6 +24,7 @@ import {
   vehicleSceneSunLightIntensity,
   vehicleSceneSunLightPosition,
 } from './lighting';
+import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
 import { AtmosphereLimb } from './sky/AtmosphereLimb';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -317,6 +320,15 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     // popping; partial eclipse phases dim the world proportionally.
     const target = vehicleSceneSunLightIntensity(sunCoverage);
     light.intensity += (target - light.intensity) * Math.min(1, delta * SUN_LIGHT_EASE_RATE);
+    // The parts' environment map is a static gradient that knows nothing about the
+    // sun, so on its own it leaves the craft fully lit inside the planet's shadow.
+    // Ride the already-eased light so reflection and direct light dim together.
+    setPartEnvMapIntensity(
+      partEnvMapIntensityForSunlight(
+        PART_ENV_MAP_INTENSITY,
+        light.intensity / VEHICLE_SUN_LIGHT_MAX_INTENSITY,
+      ),
+    );
   });
 
   return (

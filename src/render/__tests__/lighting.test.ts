@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  PART_ENV_MAP_SHADOW_FLOOR,
+  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
   isSunOccluded,
+  partEnvMapIntensityForSunlight,
   projectDistantSphere,
   sunCoverageFraction,
   vehicleSceneSunLightIntensity,
@@ -163,5 +166,51 @@ describe('sunCoverageFraction', () => {
         { id: 'planet', position: [200, 0, 0], radius: 4 },
       ]),
     ).toBe(0)
+  })
+})
+
+describe('partEnvMapIntensityForSunlight', () => {
+  const base = 1.2
+
+  it('reflects at full strength in open sun', () => {
+    expect(partEnvMapIntensityForSunlight(base, 1)).toBeCloseTo(base, 10)
+  })
+
+  it('does not leave the craft fully lit at totality', () => {
+    // The bug: a static environment map knows nothing about the sun, so the
+    // craft kept reflecting at full strength inside the planet's shadow.
+    const eclipsed = partEnvMapIntensityForSunlight(base, 0)
+    expect(eclipsed).toBeLessThan(base * 0.2)
+    // ...but not to nothing: the planet below still bounces light up at it, and
+    // zero would make the craft vanish rather than read as shadowed.
+    expect(eclipsed).toBeGreaterThan(0)
+    expect(eclipsed).toBeCloseTo(base * PART_ENV_MAP_SHADOW_FLOOR, 10)
+  })
+
+  it('rises monotonically out of shadow', () => {
+    const steps = [0, 0.25, 0.5, 0.75, 1].map((lit) =>
+      partEnvMapIntensityForSunlight(base, lit),
+    )
+    for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1])
+  })
+
+  it('clamps a sunlit fraction outside 0..1', () => {
+    expect(partEnvMapIntensityForSunlight(base, 1.5)).toBeCloseTo(base, 10)
+    expect(partEnvMapIntensityForSunlight(base, -0.5)).toBeCloseTo(
+      base * PART_ENV_MAP_SHADOW_FLOOR,
+      10,
+    )
+  })
+
+  it('tracks the sun light, so both reach full brightness together', () => {
+    // Callers derive the sunlit fraction from the eased light intensity; an
+    // unlit sun must map to the floor and a full sun to the base.
+    const lit = vehicleSceneSunLightIntensity(0) / VEHICLE_SUN_LIGHT_MAX_INTENSITY
+    const dark = vehicleSceneSunLightIntensity(1) / VEHICLE_SUN_LIGHT_MAX_INTENSITY
+    expect(partEnvMapIntensityForSunlight(base, lit)).toBeCloseTo(base, 10)
+    expect(partEnvMapIntensityForSunlight(base, dark)).toBeCloseTo(
+      base * PART_ENV_MAP_SHADOW_FLOOR,
+      10,
+    )
   })
 })

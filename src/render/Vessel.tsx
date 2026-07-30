@@ -28,7 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { partMeshUrl, usesBakedMesh } from './partMesh'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { createPlumeTexture } from './plume'
-import { applyPartEnvMap, createPartEnvMap } from './partEnvMap'
+import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './partEnvMap'
 import { nozzleExitRadius, nozzleExitZ } from './nozzle'
 
 /** Metres → scene units. A ~25 m rocket renders at a few units, like the old cylinder. */
@@ -44,8 +44,6 @@ const PLUME_TEXTURE = createPlumeTexture()
  * untouched — see partEnvMap.ts.
  */
 const PART_ENV_MAP = createPartEnvMap()
-/** Tuned in the mission view: enough to give the tanks form, short of a wash. */
-const PART_ENV_MAP_INTENSITY = 1.2
 
 interface PlacedPart {
   instanceId: string
