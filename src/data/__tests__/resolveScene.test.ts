@@ -9,6 +9,7 @@ import {
 } from '../sceneDraft'
 import { toAbsolute } from '../../sim/coordinates'
 import { G } from '../../sim/constants'
+import twoStageAscent from '../../../public/data/scenarios/two-stage-ascent.json'
 
 const sunGm = G * 1.989e30
 const earthGm = G * 5.972e24
@@ -149,6 +150,38 @@ describe('buildDraftFromScenario', () => {
       expect(Math.abs(newAbs[i] - origAbs[i])).toBeLessThan(1000) // within 1 km
     }
     expect(draft.vehicle.resources).toEqual({ dryMass: 9000, fuelMass: 141000 })
+  })
+
+  it('carries a staged craft\'s parts and partDefs through the round trip', () => {
+    // Two-Stage Ascent is offered as an editor base; losing these collapses the
+    // staged rocket into a mesh-only craft when the scene is saved and played.
+    const { parts, partDefs } = twoStageAscent.vehicles[0]
+    const t = (a: number, b: number, c: number): [number, number, number] => [a, b, c]
+    const scenario = {
+      bodies: {
+        sun: { position: { sector: t(0, 0, 0), local: t(0, 0, 0) }, velocity: t(0, 0, 0) },
+        earth: { position: { sector: t(149600, 0, 0), local: t(0, 0, 0) }, velocity: t(0, 0, 29783) },
+      },
+      vehicles: [
+        {
+          id: 'vehicle-1',
+          name: 'Two-Stage',
+          parentId: 'earth',
+          position: { sector: t(149600, 0, 0), local: t(-6_771_000, 0, 0) },
+          velocity: t(0, 0, 29783 + Math.sqrt(earthGm / 6_771_000)),
+          parts,
+          partDefs,
+        },
+      ],
+    }
+    const draft = buildDraftFromScenario(scenario, meta, {
+      id: 'staged',
+      name: 'Staged',
+      baseScenarioId: 'two-stage-ascent',
+    })
+    const resolved = resolveScene(draft, meta)
+    expect(resolved.vehicles[0].parts).toEqual(parts)
+    expect(resolved.vehicles[0].partDefs).toEqual(partDefs)
   })
 })
 

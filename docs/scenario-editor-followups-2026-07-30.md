@@ -9,7 +9,9 @@ fixed.
 
 ## High Priority
 
-1. Carry `parts` / `partDefs` through the draft model.
+1. ~~Carry `parts` / `partDefs` through the draft model.~~ **Done** — verbatim
+   pass-through in `SceneVehicle`, `buildDraftFromScenario`, and `resolveScene`, with a
+   round-trip test on Two-Stage Ascent's parts in `resolveScene.test.ts`.
 
    Current risk: **authoring a multi-part craft silently destroys it.**
    `two-stage-ascent.json`'s vehicle carries `parts` and `partDefs`, and
