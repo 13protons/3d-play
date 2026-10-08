@@ -3,9 +3,18 @@ import { buildStageBody } from './tankBuilder'
 import { buildBellNozzle } from './nozzleBuilder'
 import { buildCapsule } from './capsuleBuilder'
 
-export type PartId = 'booster' | 'upper' | 'capsule'
+export const PART_IDS = ['booster', 'upper', 'capsule'] as const
 
-export const PART_IDS: readonly PartId[] = ['booster', 'upper', 'capsule'] as const
+/**
+ * Derived from PART_IDS rather than declared alongside it, so the two cannot
+ * drift. Annotating PART_IDS as `readonly PartId[]` instead would let the array
+ * be a strict subset of the type: a fourth part would typecheck, get no button
+ * in the sandbox, and make `?part=<new-id>` fall back to the booster in silence,
+ * because both the switcher UI and the runtime id guard read this array. This
+ * way adding an id extends the type, which then forces a PartParams field and a
+ * PART_SPECS entry before it compiles.
+ */
+export type PartId = (typeof PART_IDS)[number]
 
 export interface StageParams {
   radius: number
