@@ -1026,6 +1026,16 @@ export function PartsSandboxPage() {
 }
 ```
 
+**Amended after implementation.** The snippet above is what was planned; `src/parts/Sandbox.tsx`
+is authoritative and differs in three ways that Task 7 builds on:
+- `<primitive key={object.uuid}>`. Without a key the swap never reaches the viewport: R3F
+  only applies a new `object` when the primitive is its parent's last child, and
+  `<OrbitControls />` follows it.
+- A `useEffect` cleanup disposes the outgoing object's geometries and materials, since R3F
+  never disposes a `<primitive>`'s object.
+- `status` is `{ part, text }` and renders only for the active part, so a "wrote capsule.glb"
+  doesn't linger after switching to the booster.
+
 - [ ] **Step 2: Narrow the write helpers to a known part id**
 
 This task is the one that turns `id` from a closed literal into a URL-derived value,
@@ -1140,7 +1150,7 @@ Note: `loadParamsFromRepo` relies on the Task 2 404 middleware answering honestl
 In `src/parts/Sandbox.tsx`, add imports:
 
 ```ts
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import GUI from 'lil-gui'
 import { exportGroupToGlb, loadParamsFromRepo, saveParamsToRepo, saveGroupToRepo } from './builders/exportGlb'
 ```
@@ -1201,36 +1211,26 @@ keeps the effect's dependencies honest with no lint suppression.
     void version
     return PART_SPECS[part].build({ ...params } as never)
   }, [part, seeded, version])
-
-  // Free the previous geometry — sliders rebuild this on every drag.
-  useEffect(() => {
-    return () => {
-      object?.traverse((child) => {
-        const mesh = child as { geometry?: { dispose(): void } }
-        mesh.geometry?.dispose()
-      })
-    }
-  }, [object])
 ```
+
+Keep Task 6's disposal effect as it is, changing only `object.traverse` to
+`object?.traverse` now that `object` can be null. It already frees geometry and materials
+whenever `object` changes, which now includes every slider drag.
 
 Guard the canvas content and the save handlers on `object` being non-null, and render the GUI host:
 
 ```tsx
-        {object && <primitive key={`${part}:${version}`} object={object} />}
+        {object && <primitive key={object.uuid} object={object} />}
 ```
 
-The `key` is load-bearing, for the same reason Task 6 needed one. `<primitive>` wraps an
-object React did not create, so handing it a new `object` prop does not swap what is
-mounted — the previous Group stays in the scene. Task 6 keyed on `part` alone, which is
-not enough here: a slider drag bumps `version` and rebuilds `object` while `part` is
-unchanged, so a `part`-only key would leave the old geometry on screen and every slider
-would appear dead. Keying on both means the key changes exactly when `object` does.
+The `key` stays Task 6's `object.uuid`, unchanged. Every rebuild — part switch or slider
+drag — is a fresh Group with a fresh uuid, so the primitive remounts exactly when `object`
+changes and no `version` needs to be threaded into it.
 
-Note what this failure looks like, because it is easy to mis-verify: the GUI shows the new
-value, the params object really is mutated, and `object` really is rebuilt. Only the
-rendered mesh is stale. Any check that reads the GUI state, the URL, or the accessibility
-tree will pass while the viewport is wrong — Task 6 hit exactly this and only a screenshot
-caught it. Verify by looking at the geometry.
+Verify by looking at the geometry. If the remount fails, the GUI shows the new value and
+`object` really is rebuilt, but the rendered mesh is stale — so any check that reads GUI
+state, the URL, or the accessibility tree will pass while the viewport is wrong. Task 6
+hit exactly this and only a screenshot caught it.
 
 ```tsx
       <div ref={guiHostRef} style={{ position: 'absolute', top: 12, right: 12 }} />
@@ -1242,13 +1242,16 @@ Extend `onSave` to write the sidecar too:
   async function onSave() {
     const params = paramsRef.current
     if (!object || !params) return
-    setStatus('saving…')
+    setStatus({ part, text: 'saving…' })
     try {
       const mesh = await saveGroupToRepo(object, part)
       const sidecar = await saveParamsToRepo(params, part)
-      setStatus(`wrote ${mesh.path} (${mesh.bytes.toLocaleString()} bytes) + ${sidecar.path}`)
+      setStatus({
+        part,
+        text: `wrote ${mesh.path} (${mesh.bytes.toLocaleString()} bytes) + ${sidecar.path}`,
+      })
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error))
+      setStatus({ part, text: error instanceof Error ? error.message : String(error) })
     }
   }
 ```
