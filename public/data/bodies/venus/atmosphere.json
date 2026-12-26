@@ -1,13 +1,13 @@
 {
-  "$comment": "Render-side atmosphere for Venus. Thick CO2 + sulfuric-acid cloud — a bright yellowish-white limb from orbit, and a dim, uniform ochre/orange sky at the surface where the sun is never a sharp disc through the overcast. All lengths in metres.",
+  "$comment": "Render-side atmosphere for Venus, read by src/render/sky/atmosphere.ts. Lengths in metres, coefficients per metre. Cloud thick enough to hide the sun from the ground, absorbing blue: a dim, even ochre sky below and a pale yellow planet from orbit. Not the real optical depth, which is far higher.",
   "shellHeight": 90000,
   "rayleigh": {
     "coefficients": [3.3e-05, 2.5e-05, 1.2e-05],
     "scaleHeight": 15900
   },
   "mie": {
-    "scattering": [5e-05, 5e-05, 5e-05],
-    "absorption": [5.5e-06, 5.5e-06, 5.5e-06],
+    "scattering": [0.000396, 0.000372, 0.0003],
+    "absorption": [4e-06, 2.8e-05, 0.0001],
     "scaleHeight": 6000,
     "anisotropy": [0.7, 0.7, 0.7]
   },

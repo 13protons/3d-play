@@ -1,15 +1,15 @@
 {
-  "$comment": "Render-side atmosphere for Mars. Thin CO2 — a faint bluish limb from orbit (Rayleigh still favours blue), but a butterscotch daytime sky from suspended dust (Mie). The famous twist: the sky near the sun turns BLUE at sunset, the inverse of Earth. All lengths in metres.",
+  "$comment": "Render-side atmosphere for Mars, read by src/render/sky/atmosphere.ts. Lengths in metres, coefficients per metre. Thin CO2 plus ordinary dust (optical depth 0.5) that absorbs blue, and scatters what blue is left more tightly forward, for a cooler glow around a low sun.",
   "shellHeight": 80000,
   "rayleigh": {
-    "coefficients": [5.8e-06, 1.35e-05, 3.31e-05],
+    "coefficients": [2.09e-07, 4.86e-07, 1.19e-06],
     "scaleHeight": 11100
   },
   "mie": {
-    "scattering": [8e-06, 8e-06, 8e-06],
-    "absorption": [8.8e-07, 8.8e-07, 8.8e-07],
-    "scaleHeight": 11000,
-    "anisotropy": [0.65, 0.65, 0.65]
+    "scattering": [4.37e-05, 3.78e-05, 2.79e-05],
+    "absorption": [1.35e-06, 7.2e-06, 1.71e-05],
+    "scaleHeight": 11100,
+    "anisotropy": [0.63, 0.68, 0.8]
   },
   "hazeColor": "#e3c39c"
 }

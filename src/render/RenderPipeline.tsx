@@ -112,7 +112,9 @@ export function RenderPipeline({
       raysTexture = rtt(rays.node, 1, 1, { type: HalfFloatType })
       const target = raysTexture.renderTarget
       if (target) disposables.push(target)
-      output = output.add(raysTexture as unknown as Node<'color'>)
+      const glow = vec3(raysTexture as unknown as Node<'vec3'>)
+      // The air dims the glow as it dims the sun, or the glow outshines a sun setting in dust.
+      output = output.add(vec4(air ? glow.mul(air.sunlight as unknown as Node<'vec3'>) : glow, 0))
     }
     if (!withBloom && !withLensFlare) {
       pipeline.outputNode = output

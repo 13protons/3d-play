@@ -255,6 +255,13 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
   return vec4<f32>(color * T + L, scene.a);
 }`
 
+const towardSunWgsl = /* wgsl */ `
+fn aTowardSun(h: f32, sunMu: f32, tV: texture_2d<f32>, sV: sampler) -> vec3<f32> {
+  let theta = acos(clamp(sunMu, -1.0, 1.0));
+  if (theta < aThetaTop(h)) { return vec3<f32>(1.0); }
+  return textureSampleLevel(tV, sV, vec2<f32>(0.5, aThetaToV(theta, h, ${VIEW_T_H}.0)), 0.0).rgb;
+}`
+
 function lut(width: number, height: number): RenderTarget {
   return new RenderTarget(width, height, { type: HalfFloatType, depthBuffer: false })
 }
@@ -298,6 +305,9 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     scene: sceneColor, depth: depth.r, suv: uv(), right, camUp, fwd, up, sun, h, near, far, exposure: float(EXPOSURE),
     tS, sS: sampler(tS), tV, sV: sampler(tV), tT, sT: sampler(tT),
   })
+
+  /** RGB fraction of sunlight reaching the camera, for effects drawn over the haze. */
+  const sunlight = wgslFn(towardSunWgsl, [common])({ h, sunMu, tV, sV: sampler(tV) })
 
   let baked = false
   const run = (renderer: WebGPURenderer, passes: Array<[RenderTarget, QuadMesh]>) => {
@@ -348,5 +358,5 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
       ;(mesh.material as NodeMaterial).dispose()
     }
   }
-  return { node, update, dispose }
+  return { node, sunlight, update, dispose }
 }
