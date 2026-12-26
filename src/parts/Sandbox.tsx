@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import GUI from 'lil-gui'
 import { useSearchParams } from 'react-router-dom'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { PART_IDS, PART_SPECS, type PartId } from './builders/assemblies'
-import { exportGroupToGlb, saveGroupToRepo } from './builders/exportGlb'
+import { exportGroupToGlb, loadParamsFromRepo, saveGroupToRepo, saveParamsToRepo } from './builders/exportGlb'
 
 function isPartId(value: string | null): value is PartId {
   return value !== null && (PART_IDS as readonly string[]).includes(value)
@@ -21,14 +22,60 @@ export function PartsSandboxPage() {
   const [status, setStatus] = useState<{ part: PartId; text: string } | null>(null)
   const statusText = status?.part === part ? status.text : ''
 
+  // Both tagged with the part they belong to, so a switch can't build one
+  // part's builder from another part's params while the new sidecar loads.
+  // `seed` is what was loaded and rebuilds the GUI; `params` follows every edit
+  // and rebuilds the mesh. Keeping them apart means a slider drag never re-runs
+  // the GUI effect and tears the panel down under the cursor.
+  type Tagged = { part: PartId; values: Record<string, unknown> }
+  const [seed, setSeed] = useState<Tagged | null>(null)
+  const [params, setParams] = useState<Tagged | null>(null)
+  const guiHostRef = useRef<HTMLDivElement>(null)
+
+  // Seed params from the sidecar (or defaults) whenever the active part changes.
+  useEffect(() => {
+    let cancelled = false
+    const defaults = { ...PART_SPECS[part].defaults } as Record<string, unknown>
+    void loadParamsFromRepo(part, defaults).then((values) => {
+      if (cancelled) return
+      setSeed({ part, values })
+      setParams({ part, values })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [part])
+
+  // One GUI per seed. lil-gui mutates its own copy; each change publishes a
+  // snapshot so React sees a new value rather than an in-place mutation.
+  useEffect(() => {
+    const host = guiHostRef.current
+    if (!seed || !host) return
+    const live = { ...seed.values }
+    const gui = new GUI({ container: host, title: seed.part })
+    for (const key of Object.keys(live)) {
+      const value = live[key]
+      const controller =
+        typeof value === 'string' && value.startsWith('#') ? gui.addColor(live, key) : gui.add(live, key)
+      // `ribs` is a count; a fractional value would bake uneven spacing. Keyed by
+      // name, not inferred from the default — radius 2 and length 12 are whole
+      // numbers too, and must stay fractional.
+      if (key === 'ribs') controller.step(1)
+      controller.onChange(() => setParams({ part: seed.part, values: { ...live } }))
+    }
+    return () => gui.destroy()
+  }, [seed])
+
+  const activeParams = params?.part === part ? params.values : null
+
   // PART_SPECS is a mapped type over a union of param shapes, so indexing it with
-  // a PartId leaves `defaults` unpaired with the matching `build` signature. The
+  // a PartId leaves the params unpaired with the matching `build` signature. The
   // cast is confined to this one call; PartSpec's declaration site is what keeps
   // the pairing honest (see its `build` property), not this call and not the tests.
-  const object = useMemo(() => {
-    const spec = PART_SPECS[part]
-    return spec.build(spec.defaults as never)
-  }, [part])
+  const object = useMemo(
+    () => (activeParams ? PART_SPECS[part].build(activeParams as never) : null),
+    [part, activeParams],
+  )
 
   // R3F never disposes a <primitive>'s object — it did not create it — so the
   // outgoing part's GPU resources have to be freed here or every switch leaks
@@ -37,7 +84,7 @@ export function PartsSandboxPage() {
   // else is still pointing at these.
   useEffect(() => {
     return () => {
-      object.traverse((child) => {
+      object?.traverse((child) => {
         const node = child as {
           geometry?: { dispose(): void }
           material?: { dispose(): void } | { dispose(): void }[]
@@ -51,16 +98,22 @@ export function PartsSandboxPage() {
   }, [object])
 
   async function onExport() {
+    if (!object) return
     setStatus({ part, text: 'exporting…' })
     await exportGroupToGlb(object, part)
     setStatus({ part, text: `downloaded ${part}.glb` })
   }
 
   async function onSave() {
+    if (!object || !activeParams) return
     setStatus({ part, text: 'saving…' })
     try {
-      const { path, bytes } = await saveGroupToRepo(object, part)
-      setStatus({ part, text: `wrote ${path} (${bytes.toLocaleString()} bytes)` })
+      const mesh = await saveGroupToRepo(object, part)
+      const sidecar = await saveParamsToRepo(activeParams, part)
+      setStatus({
+        part,
+        text: `wrote ${mesh.path} (${mesh.bytes.toLocaleString()} bytes) + ${sidecar.path}`,
+      })
     } catch (error) {
       setStatus({ part, text: error instanceof Error ? error.message : String(error) })
     }
@@ -80,7 +133,7 @@ export function PartsSandboxPage() {
           while the URL and button highlight both update. Keying on the object's
           own uuid forces the remount and does not depend on sibling order.
         */}
-        <primitive key={object.uuid} object={object} />
+        {object && <primitive key={object.uuid} object={object} />}
         <OrbitControls />
       </Canvas>
       <div style={{ position: 'absolute', top: 12, left: 12, color: '#cfe', fontFamily: 'monospace' }}>
@@ -113,6 +166,7 @@ export function PartsSandboxPage() {
         </button>
         <div style={{ marginTop: 6, opacity: 0.7 }}>{statusText}</div>
       </div>
+      <div ref={guiHostRef} style={{ position: 'absolute', top: 12, right: 12 }} />
     </div>
   )
 }

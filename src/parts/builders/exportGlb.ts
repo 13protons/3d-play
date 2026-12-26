@@ -49,3 +49,39 @@ export async function saveGroupToRepo(
   const glb = (await exporter.parseAsync(object, { binary: true })) as ArrayBuffer
   return writeToRepo(`models/parts/${id}.glb`, glb, 'application/octet-stream')
 }
+
+/**
+ * Write the params that produced a baked mesh beside it. Without this, dragging
+ * sliders and baking leaves no way back to the values that made the shipped
+ * asset — the code defaults would be all that survives.
+ */
+export async function saveParamsToRepo(
+  params: object,
+  id: PartId,
+): Promise<{ path: string; bytes: number }> {
+  return writeToRepo(
+    `models/parts/${id}.params.json`,
+    JSON.stringify(params, null, 2),
+    'application/json',
+  )
+}
+
+/**
+ * Read a part's saved params, falling back to the spec defaults when no sidecar
+ * has been written yet. Only keys present in `fallback` are taken, so a stale
+ * sidecar can't inject unknown params into a builder.
+ */
+export async function loadParamsFromRepo<P extends object>(id: PartId, fallback: P): Promise<P> {
+  try {
+    const response = await fetch(`/models/parts/${id}.params.json`)
+    if (!response.ok) return fallback
+    const saved = (await response.json()) as Record<string, unknown>
+    const merged = { ...fallback } as Record<string, unknown>
+    for (const key of Object.keys(fallback)) {
+      if (key in saved && typeof saved[key] === typeof merged[key]) merged[key] = saved[key]
+    }
+    return merged as P
+  } catch {
+    return fallback
+  }
+}
