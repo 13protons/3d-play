@@ -656,8 +656,8 @@ function ManeuverNodePanel({ vesselId, node, simTime, delivered, control }: Mane
       style={{
         position: 'absolute',
         right: 16,
-        top: 96,
-        width: 240,
+        top: 160,
+        width: 370,
         padding: 12,
         background: 'rgba(0,0,0,0.6)',
         border: '1px solid rgba(255,204,0,0.4)',
@@ -730,6 +730,7 @@ function ManeuverNodePanel({ vesselId, node, simTime, delivered, control }: Mane
         {DELTA_V_AXES.map(({ key, positive, negative }) => (
           <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div style={{ width: 56, opacity: 0.7 }}>{positive}/{negative}</div>
+            <HoldButton onAction={() => adjust(key, -100)}>−100</HoldButton>
             <HoldButton onAction={() => adjust(key, -10)}>−10</HoldButton>
             <HoldButton onAction={() => adjust(key, -1)}>−1</HoldButton>
             <div style={{ flex: 1, textAlign: 'center', color: node.deltaV[key] !== 0 ? '#ffcc00' : '#ccc' }}>
@@ -737,6 +738,7 @@ function ManeuverNodePanel({ vesselId, node, simTime, delivered, control }: Mane
             </div>
             <HoldButton onAction={() => adjust(key, 1)}>+1</HoldButton>
             <HoldButton onAction={() => adjust(key, 10)}>+10</HoldButton>
+            <HoldButton onAction={() => adjust(key, 100)}>+100</HoldButton>
           </div>
         ))}
       </div>

@@ -28,22 +28,24 @@ Plan-then-execute burns. Node lives in state, drives both orbit-view preview and
 
 **Data**
 
-- [ ] `ManeuverNode` type: `{ simTime, deltaV: [prograde, normal, radial], vesselId }`
-- [ ] Maneuver store (Zustand) — list of pending nodes per vessel
+- [x] `ManeuverNode` type (`src/sim/maneuverNode.ts`)
+- [x] Maneuver store (Zustand), one node per vessel, with delivered ΔV
 
 **Placement & editing in the orbit view**
 
-- [ ] Click on vehicle prediction line → create node at that anomaly (ray-pick onto the existing sampled trajectory)
-- [ ] Drag handles on node: prograde/retrograde, normal/antinormal, radial-in/out
-- [ ] Post-burn trajectory preview — integrate (or patched-conic-approximate) forward from node, render on the same canvas as a distinct line
-- [ ] Node deletion / editing
+- [x] Click on vehicle prediction line → create node at that anomaly (ray-pick onto the existing sampled trajectory)
+- [ ] Drag handles on node: prograde/retrograde, normal/antinormal, radial-in/out (HUD ±1/±10/±100 buttons for now)
+- [x] Post-burn trajectory preview — integrate (or patched-conic-approximate) forward from node, render on the same canvas as a distinct line
+- [x] Node deletion / editing
 
 **HUD & execution**
 
-- [ ] Time-to-node readout on HUD
-- [ ] Burn-time estimate from current TWR; "burn start" / "burn end" markers
-- [ ] Auto-warp-to-node (warp until ~burn start, then drop warp)
-- [ ] Node execute handoff — autopilot consumes the node's deltaV-frame vector, seeks attitude, throttles for the burn window
+- [x] Time-to-node readout on HUD
+- [x] Burn-time estimate from current TWR, burn-start countdown and remaining ΔV
+- [x] Auto-warp-to-node (warp until ~burn start, then drop warp)
+- [x] Node execute handoff: autopilot holds the burn direction and the engine cuts off on the planned ΔV
+- [ ] Throttle up automatically at burn start
+- [x] Closest approach to the Moon after the burn (`src/sim/orbital/encounter.ts`)
 
 ## Epic 3 — Attitude Hold Modes (Autopilot v0.1)
 
@@ -77,7 +79,6 @@ Pitch/yaw seek only — no roll seek. Roll is always damp-only (already true in 
 **Deferred to later epics**
 
 - Target / antitarget (needs target-selection system — Epic 2 or later)
-- Maneuver hold (needs `ManeuverNode` from Epic 2)
 
 ## Epic 4 — Attitude Control Quality
 
@@ -94,9 +95,20 @@ Make the autopilot feel good. Current PD-style reaction-wheel torque tends to ov
 ## Epic 5 — Glue & Polish
 
 - [ ] Input-context stack actually implemented (currently flat handlers)
-- [ ] Replace placeholder README with project README
+- [x] Replace placeholder README with project README
 - [ ] Persist last-selected scenario / camera target
 - [ ] Map-view performance pass (orbit lines for 12+ bodies)
+
+---
+
+## Epic 6 — A Mission
+
+- [x] Reference body switches in flight (`src/sim/referenceBody.ts`)
+- [x] "Land on the Moon" with success, failure and retry (`/mission/moon-landing`)
+- [ ] Craft that can fly the whole trip from the launch pad (needs ~15 km/s, the lifter has ~11.5)
+- [ ] Moon terrain with relief, landing legs, tipping over
+- [ ] Reentry heating
+- [ ] Vehicle builder
 
 ---
 
@@ -104,6 +116,6 @@ Make the autopilot feel good. Current PD-style reaction-wheel torque tends to ov
 
 1. ~~Epic 3 (hold modes)~~ — done.
 2. Epic 1 (orbit view interaction) — small, unblocks Epic 2.
-3. Epic 2 (maneuver nodes) — the main gameplay loop.
+3. ~~Epic 2 (maneuver nodes)~~ — playable; drag handles and automatic throttle-up remain.
 4. Epic 4 (control quality) — easier to tune once you can place a node and watch the craft fail to hit it.
 5. Epic 5 — incremental throughout.

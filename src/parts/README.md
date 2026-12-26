@@ -10,6 +10,8 @@ to sculpt them.
 3. **Save to repo** — writes `public/models/parts/<id>.glb` and `<id>.params.json`
    through the dev-only write endpoint (`vite/devWritePlugin.ts`)
 4. Reload `/mission/two-stage-ascent` and press `m` to see it in flight
+   (flight reads the saved radius and length too: stacking, ground clearance and
+   drag follow them; mass and fuel capacity stay as authored in the scenario)
 5. Commit the `.glb` and `.params.json` alongside any builder change
 
 ## Conventions
