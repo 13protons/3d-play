@@ -1,8 +1,9 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RenderPipeline as WebGPURenderPipeline } from 'three/webgpu'
+import { HalfFloatType } from 'three'
 import type { Node, WebGPURenderer } from 'three/webgpu'
-import { float, pass, vec3 } from 'three/tsl'
+import { float, pass, rtt, vec3 } from 'three/tsl'
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js'
 import { lensflare } from 'three/examples/jsm/tsl/display/LensflareNode.js'
 import { useCameraStore } from '../state/camera'
@@ -11,6 +12,9 @@ import { evaluateCurve } from '../sim/curves'
 import { buildGodRays, type GodRaysControls } from './godRays'
 import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
+
+/** God rays are a soft glow, so marching them at half resolution is enough. */
+const GOD_RAYS_SCALE = 0.5
 
 /**
  * Render the scene through a WebGPU post-processing node graph instead of the
@@ -63,24 +67,30 @@ export function RenderPipeline({
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
 
-  const { pipeline, disposables, godRays } = useMemo(() => {
+  const dpr = useThree((s) => s.viewport.dpr)
+
+  const { pipeline, disposables, godRays, raysTexture } = useMemo(() => {
     const pipeline = new WebGPURenderPipeline(gl)
-    const scenePass = pass(scene, camera)
+    // MSAA belongs here, where there are edges; the canvas only receives a full-screen quad.
+    const scenePass = pass(scene, camera, { samples: 4 })
     const sceneColor = scenePass.getTextureNode('output')
     // These nodes own GPU render targets that pipeline.dispose() does NOT free (it only disposes
     // the output quad material). Track them so the cleanup below releases them too.
     const disposables: Array<{ dispose: () => void }> = [scenePass]
     let godRays: GodRaysControls | null = null
+    let raysTexture: ReturnType<typeof rtt> | null = null
     let output = sceneColor as ReturnType<typeof sceneColor.add>
     if (withGodRays) {
       const rays = buildGodRays(scenePass.getTextureNode('depth'), { reversedDepth })
       godRays = rays.controls
-      // @types/three TSL gap: Fn() returns an untyped Node; it is a valid vec4 producer.
-      output = output.add(rays.node as unknown as Node<'color'>)
+      raysTexture = rtt(rays.node, 1, 1, { type: HalfFloatType })
+      const target = raysTexture.renderTarget
+      if (target) disposables.push(target)
+      output = output.add(raysTexture as unknown as Node<'color'>)
     }
     if (!withBloom && !withLensFlare) {
       pipeline.outputNode = output
-      return { pipeline, disposables, godRays }
+      return { pipeline, disposables, godRays, raysTexture }
     }
     const bloomPass = bloom(sceneColor, 0.8, 0.8, 2.0)
     disposables.push(bloomPass)
@@ -101,7 +111,7 @@ export function RenderPipeline({
       output = output.add(flare as unknown as Node<'color'>)
     }
     pipeline.outputNode = output
-    return { pipeline, disposables, godRays }
+    return { pipeline, disposables, godRays, raysTexture }
   }, [gl, scene, camera, withBloom, withLensFlare, withGodRays, reversedDepth])
 
   useEffect(
@@ -111,6 +121,13 @@ export function RenderPipeline({
     },
     [pipeline, disposables],
   )
+
+  useEffect(() => {
+    raysTexture?.setSize(
+      Math.ceil(size.width * dpr * GOD_RAYS_SCALE),
+      Math.ceil(size.height * dpr * GOD_RAYS_SCALE),
+    )
+  }, [raysTexture, size, dpr])
 
   useFrame(() => {
     if (godRays) updateGodRaysUniforms(godRays, camera, size.width / size.height, godRaysOrigin)

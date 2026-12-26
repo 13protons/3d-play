@@ -4,6 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
 import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { useGraphicsStore } from '../state/graphics';
 import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
@@ -623,6 +624,7 @@ function VehicleViewControls() {
 
 export function VehicleScene() {
   const active = useModeStore((s) => s.activeView === 'vehicle');
+  const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
 
   return (
     <div
@@ -647,7 +649,8 @@ export function VehicleScene() {
         }}
         // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
         frameloop={active ? 'always' : 'never'}
-        gl={makeWebGPURenderer({ reversedDepthBuffer: true })}
+        dpr={[1, resolutionCap]}
+        gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
         style={{ width: '100%', height: '100%' }}
       >
         <PerfLogger view='vehicle' />
