@@ -250,14 +250,16 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
     let ms = clamp(((A_R + h) * sunMu + d * dot(dir, sun)) / (A_R + hp), -1.0, 1.0);
     let st = aSunT(hp, ms, tT, sT);
     let peak = max(st.r, max(st.g, st.b));
-    color *= mix(vec3<f32>(0.55, 0.7, 1.0), st / max(peak, 1e-4), smoothstep(0.0, 0.08, peak));
+    // Blend over the whole low-sun range: a quicker switch draws a line along the terminator.
+    color *= mix(vec3<f32>(0.55, 0.7, 1.0), st / max(peak, 1e-4), smoothstep(0.0, 0.5, peak));
   }
   return vec4<f32>(color * T + L, scene.a);
 }`
 
 const towardSunWgsl = /* wgsl */ `
 fn aTowardSun(h: f32, sunMu: f32, tV: texture_2d<f32>, sV: sampler) -> vec3<f32> {
-  let theta = acos(clamp(sunMu, -1.0, 1.0));
+  // A half-set sun still shines past the limb, not through the shorter path to the ground.
+  let theta = min(acos(clamp(sunMu, -1.0, 1.0)), aHorizon(h));
   if (theta < aThetaTop(h)) { return vec3<f32>(1.0); }
   return textureSampleLevel(tV, sV, vec2<f32>(0.5, aThetaToV(theta, h, ${VIEW_T_H}.0)), 0.0).rgb;
 }`
