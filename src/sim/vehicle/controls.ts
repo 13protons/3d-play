@@ -397,7 +397,8 @@ export function slewAxisTorque(
   const angularAccelMax = maxTorque / momentOfInertia
   const magnitude = Math.abs(error)
   // Brake curve far out; linear ramp near the target; never exceed the rate cap.
-  const brakeRate = Math.sqrt(2 * angularAccelMax * SLEW_BRAKE_SAFETY * magnitude)
+  // Guarded at zero error: the gimbal passes an unlimited budget, and Infinity × 0 is NaN.
+  const brakeRate = magnitude > 0 ? Math.sqrt(2 * angularAccelMax * SLEW_BRAKE_SAFETY * magnitude) : 0
   const linearRate = SLEW_LINEAR_RATE_GAIN * magnitude
   const speed = Math.min(maxAngularRate, brakeRate, linearRate)
   const desiredRate = Math.sign(error) * speed

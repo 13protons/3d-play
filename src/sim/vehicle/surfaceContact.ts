@@ -25,6 +25,25 @@ export function isLandingDescent(
   return contact.type !== 'flying' && radialVelocity < 0
 }
 
+/**
+ * A touchdown is only a landing if the craft isn't also skidding: contact is
+ * classified on radial speed alone, so a craft grazing the ground at orbital
+ * speed would otherwise "land". Speeds are relative to the rotating surface.
+ */
+export function crashIfSkidding(
+  contact: SurfaceContact,
+  relativePosition: Vec3,
+  relativeVelocity: Vec3,
+  surfaceSpin: Vec3,
+  speedThreshold: number,
+): SurfaceContact {
+  if (contact.type !== 'landed') return contact
+  const overGround = subtract(relativeVelocity, cross(surfaceSpin, relativePosition))
+  const normal = contact.surfaceNormal
+  const sideways = subtract(overGround, scale(normal, dot(overGround, normal)))
+  return mag(sideways) > speedThreshold ? { ...contact, type: 'crashed' } : contact
+}
+
 export type SurfaceResponse = 'fly' | 'crash' | 'park' | 'rest'
 
 /**

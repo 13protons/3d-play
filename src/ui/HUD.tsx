@@ -1,11 +1,20 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useCameraStore } from '../state/camera'
 import { useManeuverStore } from '../state/maneuver'
 import { useModeStore } from '../state/mode'
 import { useAutopilotStore } from '../state/autopilot'
 import { useInputStore } from '../state/input'
-import { maneuverBurnDirection, type ManeuverDeltaV, type ManeuverNode } from '../sim/maneuverNode'
+import {
+  anomalyAtTime,
+  applyManeuverDeltaV,
+  maneuverBurnDirection,
+  stateAtAnomaly,
+  type ManeuverDeltaV,
+  type ManeuverNode,
+} from '../sim/maneuverNode'
+import { closestApproach, type Encounter } from '../sim/orbital/encounter'
+import { stateToElements } from '../sim/orbital/kepler'
 import { attitudeDiagnostics, type AttitudeAxisDiagnostic } from './attitudeDiagnostics'
 import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
@@ -233,6 +242,7 @@ function FlightReadouts() {
   const parentCurve = curves[firstVehicle.parentId]
   const maneuverNodes = useManeuverStore.getState().nodes
   const node = maneuverNodes[firstVehicle.id]
+  const deliveredDeltaV = useManeuverStore.getState().delivered[firstVehicle.id] ?? 0
   const activeAutopilotMode = useAutopilotStore.getState().modes[firstVehicle.id] ?? 'off'
   const showAttitudeDiagnostics = useModeStore.getState().showAttitudeDiagnostics
   const showFlightDebug = useModeStore.getState().showRotationAxes
@@ -291,10 +301,8 @@ function FlightReadouts() {
           vesselId={firstVehicle.id}
           node={node}
           simTime={simTime}
-          mass={vehicleControl?.mass}
-          fuelMass={vehicleControl?.fuelMass}
-          maxThrust={vehicleControl?.maxThrust}
-          isp={vehicleControl?.isp}
+          delivered={deliveredDeltaV}
+          control={vehicleControl}
         />
       )}
       {vehicleControl && relativePosition && flightReadout && (
@@ -315,8 +323,7 @@ function FlightReadouts() {
             mass: vehicleControl.mass,
           })}
           atmosphereRatio={vehicleControl.pressureRatio ?? 0}
-          // TODO: fraction of the maneuver-node ΔV delivered (remaining/total) once wired.
-          maneuverRatio={0}
+          maneuverRatio={node ? Math.min(1, Math.max(0, deliveredDeltaV / (nodeDeltaV(node) || 1))) : 0}
           surfaceState={vehicleControl.surfaceState}
           autopilotMode={activeAutopilotMode}
           maneuverDirection={node ? maneuverBurnDirection(node) ?? undefined : undefined}
@@ -397,14 +404,22 @@ function AttitudeAxisRow({ row }: { row: AttitudeAxisDiagnostic }) {
  * propellant can still deliver, and live consumption (flow + time to depletion
  * while burning). Mirrors the old MASS card but as a standalone floating panel.
  */
+function availableDeltaV({ mass, fuelMass, isp, stages }: VehicleControlMeta): number | null {
+  // Per-stage ΔV when the craft is multi-part; otherwise the single-body budget.
+  if (stages?.length) return stages.reduce((sum, s) => sum + s.deltaV, 0)
+  if (mass === undefined || fuelMass === undefined || !isp) return null
+  return deltaVBudget(mass, mass - fuelMass, isp)
+}
+
+function nodeDeltaV({ deltaV }: ManeuverNode): number {
+  return Math.hypot(deltaV.prograde, deltaV.normal, deltaV.radial)
+}
+
 function ResourcesPanel({ control }: { control: VehicleControlMeta }) {
-  const { mass, fuelMass, isp, currentThrust, stages } = control
+  const { mass, fuelMass, isp, currentThrust } = control
   if (mass === undefined || fuelMass === undefined) return null
   const flow = isp && currentThrust ? currentThrust / exhaustVelocity(isp) : 0
-  // Per-stage ΔV when the craft is multi-part; otherwise the single-body budget.
-  const totalDv = stages?.length
-    ? stages.reduce((sum, s) => sum + s.deltaV, 0)
-    : isp ? deltaVBudget(mass, mass - fuelMass, isp) : 0
+  const totalDv = availableDeltaV(control) ?? 0
   const burnLeft = flow > 0 ? fuelMass / flow : null
   const rows: { label: string; value: string; warn?: boolean }[] = [
     { label: 'MASS', value: `${thousands(mass)} kg` },
@@ -566,28 +581,65 @@ interface ManeuverNodePanelProps {
   vesselId: string
   node: ManeuverNode
   simTime: number
-  mass?: number
-  fuelMass?: number
-  maxThrust?: number
-  isp?: number
+  /** m/s already burned toward this node. */
+  delivered: number
+  control?: VehicleControlMeta
 }
 
-function ManeuverNodePanel({ vesselId, node, simTime, mass, fuelMass, maxThrust, isp }: ManeuverNodePanelProps) {
+const ENCOUNTER_HORIZON_SECONDS = 30 * 86400
+/** Real-time margin before the burn for the craft to swing onto its heading. */
+const BURN_LEAD_SECONDS = 30
+
+/**
+ * Closest pass to a moon (or planet) of the current reference body if the node
+ * is flown as planned. Bodies are read at call time, so call once per node edit.
+ */
+function plannedEncounter(node: ManeuverNode): Encounter | null {
+  const { bodies, curves, vehicles, getSimTime } = useTrajectoriesStore.getState()
+  const parentId = vehicles[node.vesselId]?.parentId
+  const now = getSimTime()
+  const anomaly = anomalyAtTime(node.referenceElements, node.referenceSimTime, node.simTime)
+  if (!parentId || anomaly === null) return null
+  const atNode = stateAtAnomaly(node.referenceElements, anomaly)
+  const velocity = applyManeuverDeltaV(atNode, node.deltaV)
+  const after = stateToElements(atNode.position, velocity, node.referenceElements.mu)
+  const period = after.e < 1 ? 2 * Math.PI * Math.sqrt(after.a ** 3 / after.mu) : Infinity
+  return closestApproach({
+    bodies: Object.values(bodies).flatMap((body) => {
+      const curve = curves[body.id]
+      if (!curve) return []
+      const position = evaluateCurve(curve, now)
+      return [{ id: body.id, gm: body.gm, radius: body.radius, position, velocity: evaluateCurveVelocity(curve, now) }]
+    }),
+    parentId,
+    targetIds: Object.values(bodies).filter((body) => body.parentId === parentId).map((body) => body.id),
+    craft: { position: atNode.position, velocity },
+    coastSeconds: Math.max(0, node.simTime - now),
+    // shortcut: looks 30 days ahead at most, raise it when flying between planets.
+    horizonSeconds: Math.min(period, ENCOUNTER_HORIZON_SECONDS),
+  })
+}
+
+function ManeuverNodePanel({ vesselId, node, simTime, delivered, control }: ManeuverNodePanelProps) {
   const updateDeltaV = useManeuverStore((s) => s.updateDeltaV)
   const clearNode = useManeuverStore((s) => s.clearNode)
   const dt = node.simTime - simTime
-  const totalDeltaV = Math.hypot(node.deltaV.prograde, node.deltaV.normal, node.deltaV.radial)
+  const totalDeltaV = nodeDeltaV(node)
+  const remainingDeltaV = Math.max(0, totalDeltaV - delivered)
+  const { mass, maxThrust, isp } = control ?? {}
+  const encounter = useMemo(() => plannedEncounter(node), [node])
+  const encounterName = useTrajectoriesStore((s) => (encounter ? s.bodies[encounter.bodyId]?.name : undefined))
   // Burn time accounts for mass lost as propellant burns (Tsiolkovsky), not the
   // naive m·ΔV/F. ΔV budget is what the remaining fuel can actually deliver.
   const burnDuration =
-    totalDeltaV > 0 && mass && maxThrust && maxThrust > 0 && isp && isp > 0
-      ? burnTimeForDeltaV(totalDeltaV, maxThrust, isp, mass)
+    remainingDeltaV > 0 && mass && maxThrust && maxThrust > 0 && isp && isp > 0
+      ? burnTimeForDeltaV(remainingDeltaV, maxThrust, isp, mass)
       : null
-  const dvAvailable =
-    mass !== undefined && fuelMass !== undefined && isp
-      ? deltaVBudget(mass, mass - fuelMass, isp)
-      : null
-  const insufficientFuel = dvAvailable !== null && totalDeltaV > dvAvailable
+  const dvAvailable = control ? availableDeltaV(control) : null
+  const insufficientFuel = dvAvailable !== null && remainingDeltaV > dvAvailable
+  // Half the burn on each side of the node.
+  const burnStart = node.simTime - (burnDuration !== null && Number.isFinite(burnDuration) ? burnDuration / 2 : 0)
+  const warpTo = burnStart - BURN_LEAD_SECONDS
 
   // Use refs so the hold-to-repeat callbacks always see the latest deltaV
   // instead of capturing stale values from when the button was first pressed.
@@ -604,8 +656,8 @@ function ManeuverNodePanel({ vesselId, node, simTime, mass, fuelMass, maxThrust,
       style={{
         position: 'absolute',
         right: 16,
-        top: 96,
-        width: 240,
+        top: 160,
+        width: 370,
         padding: 12,
         background: 'rgba(0,0,0,0.6)',
         border: '1px solid rgba(255,204,0,0.4)',
@@ -639,6 +691,9 @@ function ManeuverNodePanel({ vesselId, node, simTime, mass, fuelMass, maxThrust,
       <div style={{ marginTop: 4, fontSize: 11 }}>
         Total ΔV: <span style={{ color: '#ffcc00' }}>{totalDeltaV.toFixed(1)} m/s</span>
       </div>
+      <div style={{ marginTop: 2, fontSize: 11 }}>
+        Remaining: <span style={{ color: '#ffcc00' }}>{remainingDeltaV.toFixed(1)} m/s</span>
+      </div>
       {dvAvailable !== null && (
         <div style={{ marginTop: 2, fontSize: 11 }}>
           ΔV avail:{' '}
@@ -651,12 +706,31 @@ function ManeuverNodePanel({ vesselId, node, simTime, mass, fuelMass, maxThrust,
       {burnDuration !== null && (
         <div style={{ marginTop: 2, fontSize: 11 }}>
           Burn time: <span style={{ color: '#ffcc00' }}>{formatBurnDuration(burnDuration)}</span>
+          {burnStart > simTime && <> · start in {formatTime(burnStart - simTime)}</>}
         </div>
       )}
+      {encounter && (
+        <div style={{ marginTop: 2, fontSize: 11 }}>
+          {encounterName}:{' '}
+          <span style={{ color: '#ffcc00' }}>
+            {encounter.altitude <= 0 ? 'impact' : `passes at ${thousands(encounter.altitude / 1000)} km`}
+          </span>{' '}
+          {formatTime(encounter.seconds)} after burn
+        </div>
+      )}
+      <button
+        type="button"
+        disabled={warpTo <= simTime}
+        onClick={() => useInputStore.getState().push({ type: 'warp-to', targetTime: warpTo, simTime })}
+        style={{ ...deltaButtonStyle, marginTop: 8, width: '100%', padding: '4px 0', opacity: warpTo > simTime ? 1 : 0.4 }}
+      >
+        WARP TO BURN
+      </button>
       <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {DELTA_V_AXES.map(({ key, positive, negative }) => (
           <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div style={{ width: 56, opacity: 0.7 }}>{positive}/{negative}</div>
+            <HoldButton onAction={() => adjust(key, -100)}>−100</HoldButton>
             <HoldButton onAction={() => adjust(key, -10)}>−10</HoldButton>
             <HoldButton onAction={() => adjust(key, -1)}>−1</HoldButton>
             <div style={{ flex: 1, textAlign: 'center', color: node.deltaV[key] !== 0 ? '#ffcc00' : '#ccc' }}>
@@ -664,6 +738,7 @@ function ManeuverNodePanel({ vesselId, node, simTime, mass, fuelMass, maxThrust,
             </div>
             <HoldButton onAction={() => adjust(key, 1)}>+1</HoldButton>
             <HoldButton onAction={() => adjust(key, 10)}>+10</HoldButton>
+            <HoldButton onAction={() => adjust(key, 100)}>+100</HoldButton>
           </div>
         ))}
       </div>

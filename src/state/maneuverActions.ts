@@ -29,11 +29,13 @@ export function placeManeuverNode(
   // a full lap. But guard against landing in the past relative to now.
   if (simTime <= currentSimTime) return
 
-  useManeuverStore.getState().setNode({
+  const { nodes, setNode } = useManeuverStore.getState()
+  setNode({
     id: `${vehicleId}-node`,
     vesselId: vehicleId,
     simTime,
-    deltaV: { prograde: 0, normal: 0, radial: 0 },
+    // Moving a node keeps its burn, so a transfer window can be searched for.
+    deltaV: nodes[vehicleId]?.deltaV ?? { prograde: 0, normal: 0, radial: 0 },
     referenceElements: snapshot.elements,
     referenceSimTime: snapshot.simTime,
   })

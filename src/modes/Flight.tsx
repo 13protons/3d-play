@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Scene } from '../render/Scene'
 import { VehicleScene } from '../render/VehicleScene'
 import { HUD } from '../ui/HUD'
+import { MissionPanel } from '../ui/MissionPanel'
 import { useInputStore } from '../state/input'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
@@ -195,6 +196,8 @@ export function Flight() {
       </div>
       <VehicleScene />
       <HUD />
+      {/* A router reload re-runs the mission loader from a clean slate. */}
+      <MissionPanel onRetry={() => navigate(0)} onExit={exitFlight} />
       {paused && <PauseMenu onResume={resumeFlight} onExit={exitFlight} />}
     </div>
   )

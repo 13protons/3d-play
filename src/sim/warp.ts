@@ -12,3 +12,11 @@ export function prevWarpRate(current: number): number {
   if (idx === -1) return WARP_RATES[0]
   return WARP_RATES[Math.max(idx - 1, 0)]
 }
+
+/**
+ * Fastest rate that still leaves about half a second of real time before the
+ * target, so an automatic warp steps down as it closes in and ends at 1×.
+ */
+export function warpRateToward(remainingSeconds: number): number {
+  return WARP_RATES.findLast((rate) => rate <= remainingSeconds * 2) ?? WARP_RATES[0]
+}

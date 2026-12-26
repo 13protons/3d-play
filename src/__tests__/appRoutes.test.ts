@@ -44,6 +44,7 @@ describe('appRoutes', () => {
 
   it('exports the currently available scenarios', () => {
     expect(scenarios.map((scenario) => scenario.id)).toEqual([
+      'moon-landing',
       'sun-earth-moon',
       'inner-solar-system',
       'full-solar-system',
