@@ -113,9 +113,9 @@ export function FlightDebugOverlay({ vehicleId, scale, engines }: FlightDebugOve
           <meshBasicMaterial color={COLORS.cop} depthTest={false} />
         </mesh>
       )}
-      <WebGPULine points={[[-AXIS_LEN, 0, 0], [AXIS_LEN, 0, 0]]} color={COLORS.axisX} lineWidth={1.5} depthTest={false} depthWrite={false} />
-      <WebGPULine points={[[0, -AXIS_LEN, 0], [0, AXIS_LEN, 0]]} color={COLORS.axisY} lineWidth={1.5} depthTest={false} depthWrite={false} />
-      <WebGPULine points={[[0, 0, -AXIS_LEN], [0, 0, AXIS_LEN]]} color={COLORS.axisZ} lineWidth={1.5} depthTest={false} depthWrite={false} />
+      <WebGPULine points={[[-AXIS_LEN, 0, 0], [AXIS_LEN, 0, 0]]} color={COLORS.axisX} lineWidth={1.5} depthTest={false} depthWrite />
+      <WebGPULine points={[[0, -AXIS_LEN, 0], [0, AXIS_LEN, 0]]} color={COLORS.axisY} lineWidth={1.5} depthTest={false} depthWrite />
+      <WebGPULine points={[[0, 0, -AXIS_LEN], [0, 0, AXIS_LEN]]} color={COLORS.axisZ} lineWidth={1.5} depthTest={false} depthWrite />
 
       {engines.map((e, i) => {
         const dir = dirRay(e.direction, 3)
@@ -125,14 +125,14 @@ export function FlightDebugOverlay({ vehicleId, scale, engines }: FlightDebugOve
               <sphereGeometry args={[0.5, 12, 8]} />
               <meshBasicMaterial color={COLORS.engine} depthTest={false} transparent opacity={e.stage === stage ? 1 : 0.4} />
             </mesh>
-            {dir && <WebGPULine points={dir} color={COLORS.engine} lineWidth={1} depthTest={false} depthWrite={false} />}
+            {dir && <WebGPULine points={dir} color={COLORS.engine} lineWidth={1} depthTest={false} depthWrite />}
           </group>
         )
       })}
 
-      {thrustRay && <WebGPULine points={thrustRay} color={COLORS.thrust} lineWidth={3} depthTest={false} depthWrite={false} />}
-      {torqueRay && <WebGPULine points={torqueRay} color={COLORS.torque} lineWidth={3} depthTest={false} depthWrite={false} />}
-      {dragRay && <WebGPULine points={dragRay} color={COLORS.drag} lineWidth={3} depthTest={false} depthWrite={false} />}
+      {thrustRay && <WebGPULine points={thrustRay} color={COLORS.thrust} lineWidth={3} depthTest={false} depthWrite />}
+      {torqueRay && <WebGPULine points={torqueRay} color={COLORS.torque} lineWidth={3} depthTest={false} depthWrite />}
+      {dragRay && <WebGPULine points={dragRay} color={COLORS.drag} lineWidth={3} depthTest={false} depthWrite />}
     </group>
   )
 }

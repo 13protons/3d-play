@@ -183,6 +183,7 @@ export function PlanetTerrainTiles({
         tileIds={tileIds}
         version={version}
         renderOrigin={renderOrigin}
+        rim={vehicleId ? 'none' : 'haze'}
       />
     </group>
   )
@@ -195,6 +196,7 @@ function TerrainTileBatchMesh({
   tileIds,
   version,
   renderOrigin,
+  rim,
 }: {
   body: BodyMeta
   cache: TerrainTileCache
@@ -202,6 +204,7 @@ function TerrainTileBatchMesh({
   tileIds: TerrainTileId[]
   version: number
   renderOrigin: Vec3
+  rim: 'none' | 'haze'
 }) {
   const geometry = useMemo(() => {
     const tiles = cachedTerrainTilesForIds({
@@ -250,7 +253,7 @@ function TerrainTileBatchMesh({
   // no frame where the offset and the geometry disagree.
   return (
     <mesh ref={meshRef} geometry={geometry} position={renderOrigin}>
-      <BodyMaterial body={body} rim='haze' />
+      <BodyMaterial body={body} rim={rim} />
     </mesh>
   )
 }

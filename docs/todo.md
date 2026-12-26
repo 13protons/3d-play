@@ -20,6 +20,9 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 - [ ] A craft that can fly the whole trip from the launch pad: needs about 15 km/s, the lifter has about 11.5.
 - [ ] Reentry heating.
 - [ ] Run `npm run check` and `npm run build` on pull requests. GitHub has no checks today.
+- [ ] Browsers without WebGPU get a black daytime sky. The atmosphere shaders are WebGPU-only. (`src/render/sky/atmosphere.ts`)
+- [ ] The haze treats the ground as a smooth sphere. Use the real distance once terrain has relief. (`src/render/sky/atmosphere.ts`)
+- [ ] Only the planet you are at gets the full atmosphere; others keep the simple rim glow.
 
 ## Watch for
 

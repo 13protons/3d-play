@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useCameraStore } from '../state/camera'
 import { useManeuverStore } from '../state/maneuver'
+import { useGraphicsStore } from '../state/graphics'
 import { useModeStore } from '../state/mode'
 import { useAutopilotStore } from '../state/autopilot'
 import { useInputStore } from '../state/input'
@@ -157,6 +158,8 @@ function DebugMenu() {
   const toggleRotationAxes = useModeStore((s) => s.toggleRotationAxes)
   const toggleAttitudeDiagnostics = useModeStore((s) => s.toggleAttitudeDiagnostics)
   const togglePerfLogging = useModeStore((s) => s.togglePerfLogging)
+  const resolutionCap = useGraphicsStore((s) => s.resolutionCap)
+  const cycleResolution = useGraphicsStore((s) => s.cycleResolution)
 
   return (
     <div style={{ position: 'relative', display: 'inline-block', pointerEvents: 'auto' }}>
@@ -212,6 +215,9 @@ function DebugMenu() {
           </button>
           <button onClick={togglePerfLogging} style={controlStyle(perfLogging)}>
             Perf Log: {perfLogging ? 'On' : 'Off'}
+          </button>
+          <button onClick={cycleResolution} style={controlStyle(false)}>
+            Max Resolution: {resolutionCap}x
           </button>
         </div>
       )}

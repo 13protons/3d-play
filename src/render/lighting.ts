@@ -179,6 +179,10 @@ export function sunCoverageFraction(
 // distantBodyApparentScale ramp, in distance/radius: at NEAR the body is
 // clearly "where you are" and draws true; by FAR it's celestial scenery and
 // gets the full perceptual exaggeration.
+// Perceptual exaggeration cap for distant bodies (sun, moon, far planets) —
+// see distantBodyApparentScale. One shared factor keeps eclipse coverage
+// honest: sun and occluder inflate together.
+export const DISTANT_BODY_APPARENT_SCALE = 2.5
 const APPARENT_SCALE_NEAR_RATIO = 10
 const APPARENT_SCALE_FAR_RATIO = 50
 

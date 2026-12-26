@@ -3,7 +3,7 @@ import type { MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { AdditiveBlending, InstancedBufferAttribute, Sprite } from 'three'
 import { PointsNodeMaterial } from 'three/webgpu'
-import { add, float, instancedBufferAttribute, mix, mul, oneMinus, pow, smoothstep, sub, uniform, uv } from 'three/tsl'
+import { add, float, instancedBufferAttribute, mix, mul, oneMinus, pow, screenDPR, smoothstep, sub, uniform, uv } from 'three/tsl'
 import { buildStarInstanceData, loadStarCatalog } from './starCatalog'
 import type { StarInstanceData } from './starCatalog'
 import { NAKED_EYE_LIMIT } from './sunHorizon'
@@ -40,11 +40,13 @@ const STAR_HDR_GAIN = 6.0 // brightest stars reach ~8× → above the bloom thre
 
 interface StarUniforms {
   limit: { value: number }
+  dpr: { value: number }
 }
 
 /** Build the instanced-Sprite material from per-star instance data. */
 function createMagnitudeStarMaterial(data: StarInstanceData): PointsNodeMaterial {
   const limit = uniform(NAKED_EYE_LIMIT)
+  const dpr = uniform(1)
 
   // Instanced attributes (one value per star, indexed by instanceIndex). Real InstancedBuffer-
   // Attribute objects so BufferAttributeNode flags them instanced.
@@ -71,9 +73,13 @@ function createMagnitudeStarMaterial(data: StarInstanceData): PointsNodeMaterial
   material.positionNode = positionNode
   material.colorNode = mul(starColor, mul(brightness, disc))
   // Faint stars are 1px; bright stars fatten up, and shrink back as they fade past the limit.
-  material.sizeNode = add(1.0, mul(visible, mul(pow(bright01, STAR_SIZE_CURVE), STAR_SIZE_SPREAD)))
+  const size = add(1.0, mul(visible, mul(pow(bright01, STAR_SIZE_CURVE), STAR_SIZE_SPREAD)))
+  // The material multiplies by screenDPR, which three keeps current only for the canvas that
+  // built its shader last. Cancel it and use this canvas's own ratio.
+  material.sizeNode = size.mul(dpr).div(screenDPR)
   material.sizeAttenuation = false
   material.userData.limit = limit
+  material.userData.dpr = dpr
   return material
 }
 
@@ -117,11 +123,12 @@ export function MagnitudeStars({
     }
   }, [state])
 
-  useFrame(() => {
+  useFrame(({ viewport }) => {
     const sprite = ref.current
     if (!sprite) return
     const u = (sprite.material as PointsNodeMaterial).userData as StarUniforms
     u.limit.value = limitRef ? limitRef.current : limit
+    u.dpr.value = viewport.dpr
   })
 
   if (!state) return null

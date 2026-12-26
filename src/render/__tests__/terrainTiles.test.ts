@@ -100,12 +100,37 @@ describe('generatedTerrainTileSource', () => {
       y: 0,
     }, { bodyRadius: 250 })
 
-    for (let i = 0; i < tile.positions.length; i += 3) {
+    // The first 9x9 vertices are the surface; the skirt follows.
+    for (let i = 0; i < 81 * 3; i += 3) {
       expect(Math.hypot(
         tile.positions[i],
         tile.positions[i + 1],
         tile.positions[i + 2],
       )).toBeCloseTo(250, 3)
+    }
+  })
+
+  it('hangs an outward-facing skirt that covers the gap to a tile two levels coarser', async () => {
+    const id = { bodyId: 'earth', face: 'pz', lod: 6, x: 20, y: 11 } as const
+    const { positions, indices } = await generatedTerrainTileSource.getTile(id, { bodyRadius: 6_371_000 })
+    const at = (i: number) => [0, 1, 2].map((k) => positions[i * 3 + k])
+    const minus = (a: number[], b: number[]) => a.map((v, k) => v - b[k])
+    const dot = (a: number[], b: number[]) => a.reduce((sum, v, k) => sum + v * b[k], 0)
+    const cross = (a: number[], b: number[]) =>
+      [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+    expect(indices).toHaveLength(192 * 3)
+
+    const middle = at(40)
+    for (let i = 128 * 3; i < indices.length; i += 3) {
+      const [a, b, c] = [at(indices[i]), at(indices[i + 1]), at(indices[i + 2])]
+      expect(dot(cross(minus(b, a), minus(c, a)), minus(a, middle))).toBeGreaterThan(0)
+    }
+
+    // One segment of a tile two levels coarser spans half of this tile's edge.
+    const chordMiddle = at(0).map((v, k) => (v + at(4)[k]) / 2)
+    for (let i = 81; i < 81 + 32; i++) {
+      expect(Math.hypot(...at(i))).toBeLessThan(Math.hypot(...chordMiddle))
     }
   })
 
@@ -118,7 +143,7 @@ describe('generatedTerrainTileSource', () => {
       y: 0,
     }, { bodyRadius: 100 })
 
-    const rowStride = Math.sqrt(tile.uvs.length / 2)
+    const rowStride = 9
     const center = ((Math.floor(rowStride / 2) * rowStride) + Math.floor(rowStride / 2)) * 2
 
     expect(tile.uvs[center]).toBeCloseTo(0.25, 6)
@@ -169,7 +194,7 @@ describe('generatedTerrainTileSource', () => {
       y: 8,
     }, { bodyRadius: 100 })
 
-    const rowStride = Math.sqrt(tile.uvs.length / 2)
+    const rowStride = 9
     let maxAdjacentDelta = 0
     for (let y = 0; y < rowStride; y++) {
       for (let x = 0; x < rowStride - 1; x++) {
@@ -191,7 +216,7 @@ describe('generatedTerrainTileSource', () => {
       y: 7,
     }, { bodyRadius: 100 })
 
-    const rowStride = Math.sqrt(tile.uvs.length / 2)
+    const rowStride = 9
     let maxAdjacentDelta = 0
     for (let y = 0; y < rowStride - 1; y++) {
       for (let x = 0; x < rowStride; x++) {

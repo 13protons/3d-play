@@ -35,9 +35,9 @@ import type { Node, TextureNode } from 'three/webgpu'
  * uniforms driven by the caller (see RenderPipeline + sunScreenState).
  */
 
-// March steps per pixel. Kept low — this runs full-screen and dominates the
-// pass's cost; the per-pixel jitter turns undersampling into noise instead of
-// banding, so 20 reads like 2× as many un-jittered steps.
+// March steps per pixel. Kept low — the march is the costliest post effect; the
+// per-pixel jitter turns undersampling into noise instead of banding, so 20
+// reads like 2× as many un-jittered steps.
 const SAMPLES = 20
 // Fraction of the pixel→sun distance covered by the march (1 = all the way).
 const DENSITY = 0.92
