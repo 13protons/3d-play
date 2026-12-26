@@ -1,11 +1,12 @@
 import type { TerrainCubeFace, TerrainTileData, TerrainTileId, TerrainTileSource, Vec3 } from './types'
+import { tileEdgeMeters } from './terrainLodPolicy'
 import { terrainTileColumnCount } from './tileId'
 
 const TILE_SEGMENTS = 8
 
 export const generatedTerrainTileSource: TerrainTileSource = {
   async getTile(id, context) {
-    return generateTerrainTile(id, context.bodyRadius)
+    return withSkirt(generateTerrainTile(id, context.bodyRadius), tileEdgeMeters(context.bodyRadius, id.lod) / 100)
   },
 }
 
@@ -78,6 +79,47 @@ export function generateTerrainTile(id: TerrainTileId, bodyRadius: number): Terr
   }
 
   return { id, positions, normals, uvs, indices, minHeight: 0, maxHeight: 0 }
+}
+
+/**
+ * Hang a wall from the tile's edge. A coarser neighbour cuts straight across this tile's curved
+ * edge, which leaves slivers of sky between them.
+ */
+function withSkirt(tile: TerrainTileData, drop: number): TerrainTileData {
+  const n = TILE_SEGMENTS
+  const stride = n + 1
+  // The edge vertices in order, counter-clockwise seen from above.
+  const rim: number[] = []
+  for (let i = 0; i < n; i++) rim.push(i * stride)
+  for (let i = 0; i < n; i++) rim.push(n * stride + i)
+  for (let i = n; i > 0; i--) rim.push(i * stride + n)
+  for (let i = n; i > 0; i--) rim.push(i)
+
+  const surfaceCount = tile.positions.length / 3
+  const positions = new Float32Array(tile.positions.length + rim.length * 3)
+  const normals = new Float32Array(positions.length)
+  const uvs = new Float32Array(tile.uvs.length + rim.length * 2)
+  const indices = new Uint32Array(tile.indices.length + rim.length * 6)
+  positions.set(tile.positions)
+  normals.set(tile.normals)
+  uvs.set(tile.uvs)
+  indices.set(tile.indices)
+
+  rim.forEach((top, i) => {
+    const bottom = surfaceCount + i
+    for (let axis = 0; axis < 3; axis++) {
+      const normal = tile.normals[top * 3 + axis]
+      positions[bottom * 3 + axis] = tile.positions[top * 3 + axis] - normal * drop
+      normals[bottom * 3 + axis] = normal
+    }
+    uvs[bottom * 2] = tile.uvs[top * 2]
+    uvs[bottom * 2 + 1] = tile.uvs[top * 2 + 1]
+
+    const next = (i + 1) % rim.length
+    indices.set([rim[next], top, bottom, rim[next], bottom, surfaceCount + next], tile.indices.length + i * 6)
+  })
+
+  return { ...tile, positions, normals, uvs, indices }
 }
 
 export function cubeFaceUvToDirection(face: TerrainCubeFace, u: number, v: number): Vec3 {
