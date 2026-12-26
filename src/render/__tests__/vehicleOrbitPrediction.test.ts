@@ -4,7 +4,6 @@ import {
   predictionStateForReferenceFrame,
   shouldPredictVehicleOrbit,
   shouldRenderVehicleOrbitPrediction,
-  shouldRecomputeVehicleOrbitPrediction,
   vehicleOrbitLineStyle,
 } from '../vehicleOrbitPredictionMath'
 
@@ -13,30 +12,6 @@ describe('shouldRenderVehicleOrbitPrediction', () => {
     expect(shouldRenderVehicleOrbitPrediction('vehicle', 10)).toBe(false)
     expect(shouldRenderVehicleOrbitPrediction('orbital', 0)).toBe(false)
     expect(shouldRenderVehicleOrbitPrediction('orbital', 3)).toBe(true)
-  })
-})
-
-describe('shouldRecomputeVehicleOrbitPrediction', () => {
-  it('always recomputes while accelerating', () => {
-    expect(shouldRecomputeVehicleOrbitPrediction(100, 101, 5, true)).toBe(true)
-  })
-
-  it('uses a short simulated interval while coasting', () => {
-    expect(shouldRecomputeVehicleOrbitPrediction(null, 100, 5, false)).toBe(true)
-    expect(shouldRecomputeVehicleOrbitPrediction(100, 104.9, 5, false)).toBe(false)
-    expect(shouldRecomputeVehicleOrbitPrediction(100, 105, 5, false)).toBe(true)
-  })
-
-  it('recomputes when simulated time rewinds', () => {
-    expect(shouldRecomputeVehicleOrbitPrediction(100, 99, 5, false)).toBe(true)
-  })
-
-  it('recomputes when prediction inputs are replaced while coasting', () => {
-    const oldCurve = { id: 'vehicle' }
-    const newCurve = { id: 'vehicle' }
-
-    expect(shouldRecomputeVehicleOrbitPrediction(100, 101, 5, false, [oldCurve], [oldCurve])).toBe(false)
-    expect(shouldRecomputeVehicleOrbitPrediction(100, 101, 5, false, [oldCurve], [newCurve])).toBe(true)
   })
 })
 
@@ -50,6 +25,18 @@ describe('isVehicleActivelyAccelerating', () => {
       surfaceState: 'flying',
       currentThrust: 0,
     })).toBe(false)
+  })
+
+  it('counts drag, which bends the orbit with the engine off', () => {
+    expect(isVehicleActivelyAccelerating({
+      throttle: 0,
+      orientation: [0, 0, 0, 1],
+      angularVelocity: [0, 0, 0],
+      attitudeTargetKind: 'manual',
+      surfaceState: 'flying',
+      currentThrust: 0,
+      aeroForceWorld: [0, -500, 0],
+    })).toBe(true)
   })
 
   it('forces immediate recompute while thrust is being applied', () => {

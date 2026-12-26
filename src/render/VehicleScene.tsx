@@ -645,6 +645,8 @@ export function VehicleScene() {
           far: 1e9,
           fov: 50,
         }}
+        // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
+        frameloop={active ? 'always' : 'never'}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true })}
         style={{ width: '100%', height: '100%' }}
       >

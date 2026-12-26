@@ -1,36 +1,63 @@
 import { describe, expect, it } from 'vitest'
 import {
+  orbitGapIsStale,
   orbitLineStyleForBody,
   predictionTrueAnomalies,
+  recomputeInterval,
   shouldRecomputeOrbitPrediction,
   splitOrbitLineSegments,
   usesUniformOrbitLineOpacity,
 } from '../orbitPredictionMath'
 
 describe('shouldRecomputeOrbitPrediction', () => {
+  const body = { id: 'earth' }
+  const curve = { id: 'earth' }
+  const last = { time: 100, inputs: [body], curves: [curve] }
+
   it('recomputes when no prediction has been computed yet', () => {
-    expect(shouldRecomputeOrbitPrediction(null, 120, 600)).toBe(true)
+    expect(shouldRecomputeOrbitPrediction(null, { ...last, time: 120 }, 600)).toBe(true)
   })
 
-  it('waits until the simulated interval has elapsed', () => {
-    expect(shouldRecomputeOrbitPrediction(100, 699.9, 600)).toBe(false)
-    expect(shouldRecomputeOrbitPrediction(100, 700, 600)).toBe(true)
+  it('waits for the interval even though every sim tick delivers new curves', () => {
+    const tick = (time: number) => ({ time, inputs: [body], curves: [{ id: 'earth' }] })
+    expect(shouldRecomputeOrbitPrediction(last, tick(699.9), 600)).toBe(false)
+    expect(shouldRecomputeOrbitPrediction(last, tick(700), 600)).toBe(true)
   })
 
   it('recomputes when simulated time rewinds', () => {
-    expect(shouldRecomputeOrbitPrediction(100, 99, 600)).toBe(true)
+    expect(shouldRecomputeOrbitPrediction(last, { ...last, time: 99 }, 600)).toBe(true)
   })
 
-  it('recomputes when prediction inputs are replaced before the interval elapses', () => {
-    const oldCurve = { id: 'earth' }
-    const newCurve = { id: 'earth' }
+  it('recomputes when an input is replaced', () => {
+    expect(shouldRecomputeOrbitPrediction(last, { ...last, time: 101, inputs: [{ id: 'earth' }] }, 600)).toBe(true)
+  })
 
-    expect(shouldRecomputeOrbitPrediction(100, 101, 600, [oldCurve], [oldCurve])).toBe(false)
-    expect(shouldRecomputeOrbitPrediction(100, 101, 600, [oldCurve], [newCurve])).toBe(true)
+  it('recomputes when a paused scene is restarted with new curves', () => {
+    const restarted = { ...last, time: 100.1, curves: [{ id: 'earth' }] }
+    expect(shouldRecomputeOrbitPrediction(last, restarted, 600, true)).toBe(true)
+    expect(shouldRecomputeOrbitPrediction(last, last, 600, true)).toBe(false)
   })
 
   it('uses uniform material opacity instead of per-vertex opacity', () => {
     expect(usesUniformOrbitLineOpacity()).toBe(true)
+  })
+})
+
+describe('recomputeInterval', () => {
+  it('stretches with time warp so lines are not rebuilt every tick', () => {
+    expect(recomputeInterval(5, 1)).toBe(5)
+    expect(recomputeInterval(5, 10000)).toBe(2500)
+  })
+})
+
+describe('orbitGapIsStale', () => {
+  it('follows a body that has visibly moved out of the gap in its line', () => {
+    expect(orbitGapIsStale({ moved: 300, bodyRadius: 1000, movedPx: 50 })).toBe(true)
+  })
+
+  it('ignores movement within the gap margin or too small to see', () => {
+    expect(orbitGapIsStale({ moved: 100, bodyRadius: 1000, movedPx: 50 })).toBe(false)
+    expect(orbitGapIsStale({ moved: 300, bodyRadius: 1000, movedPx: 0.5 })).toBe(false)
   })
 })
 

@@ -18,29 +18,13 @@ export function shouldRenderVehicleOrbitPrediction(
   return activeView === 'orbital' && pointCount > 2
 }
 
-export function shouldRecomputeVehicleOrbitPrediction(
-  lastComputedSimTime: number | null,
-  currentSimTime: number,
-  intervalSeconds: number,
-  accelerating: boolean,
-  lastInputs: readonly unknown[] = [],
-  currentInputs: readonly unknown[] = lastInputs,
-): boolean {
-  return (
-    accelerating ||
-    lastComputedSimTime === null ||
-    !sameInputs(lastInputs, currentInputs) ||
-    currentSimTime < lastComputedSimTime ||
-    currentSimTime - lastComputedSimTime >= intervalSeconds
-  )
-}
-
-function sameInputs(left: readonly unknown[], right: readonly unknown[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index])
-}
-
 export function isVehicleActivelyAccelerating(control?: VehicleControlMeta): boolean {
-  return (control?.currentThrust ?? 0) > ACTIVE_THRUST_EPSILON || (control?.throttle ?? 0) > ACTIVE_THRUST_EPSILON
+  return (
+    (control?.currentThrust ?? 0) > ACTIVE_THRUST_EPSILON ||
+    (control?.throttle ?? 0) > ACTIVE_THRUST_EPSILON ||
+    // The worker only reports drag inside the atmosphere.
+    control?.aeroForceWorld !== undefined
+  )
 }
 
 export function shouldPredictVehicleOrbit({
