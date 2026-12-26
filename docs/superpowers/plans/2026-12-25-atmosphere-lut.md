@@ -1,6 +1,6 @@
 # Vehicle-View Atmosphere Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make the lookup-texture atmosphere the only sky in the vehicle view, for Earth, Mars and Venus.
 
@@ -37,18 +37,18 @@
 - `AtmosphereRenderConfig.mie: { scattering: RGB; absorption: RGB; scaleHeight: number; anisotropy: RGB }`
 - `AtmosphereRenderConfig.absorption?: { coefficients: RGB; centerHeight: number; halfWidth: number }` (metres and per-metre)
 
-- [ ] Write `atmosphere.test.ts` over the three JSON files: every coefficient finite and ≥ 0, heights > 0, each anisotropy in [0, 1). For Earth, integrate extinction along the overhead and horizontal sun paths: overhead transmits > 0.6 in every channel; horizontal red is > 5× blue. Run it: fails, `mie.scattering` is missing.
-- [ ] Update the type, files and shader (`mie` becomes `vec3`). Earth: mie scattering 3.996e-6, absorption 0.44e-6, g 0.8; ozone 0.65e-6, 1.881e-6, 0.085e-6 at 25 km ± 15 km. Mars and Venus keep today's look until Task 4.
-- [ ] Remove `ATMO_LUT`. `RenderPipeline` builds the atmosphere only when `gl.backend.isWebGPUBackend`.
-- [ ] `npm run check`; browser: `/mission/two-stage-ascent` without a flag matches the spike. Commit.
+- [x] Write `atmosphere.test.ts` over the three JSON files: every coefficient finite and ≥ 0, heights > 0, each anisotropy in [0, 1). For Earth, integrate extinction along the overhead and horizontal sun paths: overhead transmits > 0.6 in every channel; horizontal red is > 5× blue. Run it: fails, `mie.scattering` is missing.
+- [x] Update the type, files and shader (`mie` becomes `vec3`). Earth: mie scattering 3.996e-6, absorption 0.44e-6, g 0.8; ozone 0.65e-6, 1.881e-6, 0.085e-6 at 25 km ± 15 km. Mars and Venus keep today's look until Task 4.
+- [x] Remove `ATMO_LUT`. `RenderPipeline` builds the atmosphere only when `gl.backend.isWebGPUBackend`.
+- [x] `npm run check`; browser: `/mission/two-stage-ascent` without a flag matches the spike. Commit.
 
 ### Task 2: Delete the old sky
 
 **Files:** delete `AtmosphereLimb.tsx`, `AtmosphereShell.tsx`, `atmosphereScatter.ts`; modify `VehicleSky.tsx`, `VehicleScene.tsx`, `BodyMaterial.tsx`, `PlanetTerrainTiles.tsx`, `trajectories.ts`, the planet files.
 
-- [ ] `VehicleSky` keeps only the stars and their brightness limit. `PlanetTerrainTiles` uses `'none'` in the vehicle view and keeps `'haze'` on the orbital map; the vehicle's parent body uses `'none'`, other bodies `'limb'`.
-- [ ] Replace `sky` with `hazeColor: string` (the old `sky.horizon`, read only by the orbital map's tint). Remove `sunIntensity`, `viewSamples`, `lightSamples`.
-- [ ] `npm run check`; browser: Earth from the Moon keeps its edge, the orbital map is unchanged. Commit.
+- [x] `VehicleSky` keeps only the stars and their brightness limit. `PlanetTerrainTiles` uses `'none'` in the vehicle view and keeps `'haze'` on the orbital map; the vehicle's parent body uses `'none'`, other bodies `'limb'`.
+- [x] Replace `sky` with `hazeColor: string` (the old `sky.horizon`, read only by the orbital map's tint). Remove `sunIntensity`, `viewSamples`, `lightSamples`.
+- [x] `npm run check`; browser: Earth from the Moon keeps its edge, the orbital map is unchanged. Commit.
 
 ### Task 3: Tile skirts
 
@@ -56,19 +56,19 @@
 
 **Interfaces — produces:** `withSkirt(tile: TerrainTileData, drop: number): TerrainTileData`, applied in `getTile` with `drop = tileEdgeMeters(radius, lod) / 100`. The far-away sphere (`bodySurfaceGeometry`) does not use it.
 
-- [ ] Write tests: a tile from the source has 192 triangles; every skirt triangle faces away from the tile centre; its lowest vertices sit below the straight edge of a tile two levels coarser. Run: fails.
-- [ ] Implement, pass, `npm run check`.
-- [ ] Browser: no specks at 1 km; time before and after. Commit.
+- [x] Write tests: a tile from the source has 192 triangles; every skirt triangle faces away from the tile centre; its lowest vertices sit below the straight edge of a tile two levels coarser. Run: fails.
+- [x] Implement, pass, `npm run check`.
+- [x] Browser: no specks at 1 km; time before and after. Commit.
 
 ### Task 4: Mars and Venus
 
 **Files:** the two planet files.
 
-- [ ] Add `setBody` to the browser helper so the craft can be placed at either planet. Tune `mie` and Rayleigh density (same ratios) against surface, mid-altitude and low-sun views: Mars butterscotch by day, Venus dim ochre. Daytime wins over Mars's blue sunset.
-- [ ] `npm run check`. Commit.
+- [x] Add `setBody` to the browser helper so the craft can be placed at either planet. Tune `mie` and Rayleigh density (same ratios) against surface, mid-altitude and low-sun views: Mars butterscotch by day, Venus dim ochre. Daytime wins over Mars's blue sunset.
+- [x] `npm run check`. Commit.
 
 ### Task 5: Full checks
 
-- [ ] Fly the ascent from pad through staging; watch for steps, flicker and hazed debug lines (move those to the flame layer if hazed).
-- [ ] Six Earth views, the Moon, the orbital map, first-load stall, frame cost against the limits above.
-- [ ] Tests, typecheck, lint and build. Record known gaps in `docs/todo.md`. Commit.
+- [x] Fly the ascent from pad through staging; watch for steps, flicker and hazed debug lines (move those to the flame layer if hazed).
+- [x] Six Earth views, the Moon, the orbital map, first-load stall, frame cost against the limits above.
+- [x] Tests, typecheck, lint and build. Record known gaps in `docs/todo.md`. Commit.
