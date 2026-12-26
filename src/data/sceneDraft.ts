@@ -14,11 +14,13 @@
  */
 
 import type {
+  PartInstance,
   SectorPosition,
   VehicleAero,
   VehicleAttitude,
   VehicleEngine,
 } from '../sim/types'
+import type { PartDefinition } from '../sim/vehicle/parts'
 
 type Vec3 = [number, number, number]
 import { toAbsolute } from '../sim/coordinates'
@@ -71,6 +73,8 @@ export interface SceneVehicle {
   engine?: VehicleEngine
   attitude?: VehicleAttitude
   aero?: VehicleAero
+  parts?: PartInstance[]
+  partDefs?: [id: string, def: PartDefinition][]
 }
 
 export interface SceneDraft {
@@ -231,6 +235,8 @@ export function buildDraftFromScenario(
         engine?: VehicleEngine
         attitude?: VehicleAttitude
         aero?: VehicleAero
+        parts?: PartInstance[]
+        partDefs?: [id: string, def: PartDefinition][]
       }
     | undefined
 
@@ -282,6 +288,8 @@ export function buildDraftFromScenario(
       engine: raw?.engine,
       attitude: raw?.attitude,
       aero: raw?.aero,
+      parts: raw?.parts,
+      partDefs: raw?.partDefs,
     },
   }
 }
@@ -381,6 +389,8 @@ export function resolveScene(
   if (draft.vehicle.engine) vehicle.engine = draft.vehicle.engine
   if (draft.vehicle.attitude) vehicle.attitude = draft.vehicle.attitude
   if (draft.vehicle.aero) vehicle.aero = draft.vehicle.aero
+  if (draft.vehicle.parts) vehicle.parts = draft.vehicle.parts
+  if (draft.vehicle.partDefs) vehicle.partDefs = draft.vehicle.partDefs
 
   return {
     id: draft.id,

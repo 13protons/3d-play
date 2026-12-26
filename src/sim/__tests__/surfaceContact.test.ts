@@ -60,6 +60,129 @@ describe('surfaceResponse', () => {
     // it would flicker between landed and flying every step. It rests until thrust beats gravity.
     expect(surfaceResponse(landed, true, true)).toBe('rest')
   })
+
+  it('crashes even when the end-of-step velocity points back out of the surface', () => {
+    // A fast impactor can cross the surface AND pass its deepest point inside a single outer
+    // integration step, so by the end of the step its radial velocity points OUTWARD. The
+    // movingIntoSurface gate is computed from that end-of-step velocity, so it would veto a
+    // correctly detected crash — the craft ends up inside the planet and is then flung out at
+    // ~1000 km/s. A detected crash is a fact about the segment and can never be vetoed.
+    expect(surfaceResponse(crashed, false, false)).toBe('crash')
+    expect(surfaceResponse(crashed, true, false)).toBe('crash')
+  })
+})
+
+describe('surfaceResponse + classifySurfaceContactAlongSegment (worker gate, end to end)', () => {
+  // Mirrors src/sim/vehicle/worker.ts: classify along the segment, then derive
+  // movingIntoSurface from the END-OF-STEP relative velocity and gate on it.
+  function step({
+    previousRelativePosition,
+    currentRelativePosition,
+    relativeVelocity,
+    elapsedSeconds = 1,
+    parentRadius = 10,
+    thrustProducing = false,
+  }: {
+    previousRelativePosition: [number, number, number]
+    currentRelativePosition: [number, number, number]
+    relativeVelocity: [number, number, number]
+    elapsedSeconds?: number
+    parentRadius?: number
+    thrustProducing?: boolean
+  }) {
+    const contact = classifySurfaceContactAlongSegment({
+      previousRelativePosition,
+      currentRelativePosition,
+      relativeVelocity,
+      elapsedSeconds,
+      parentRadius,
+      landingSpeedThreshold: 10,
+    })
+    const m = Math.hypot(...currentRelativePosition) || 1
+    const movingIntoSurface =
+      (relativeVelocity[0] * currentRelativePosition[0] +
+        relativeVelocity[1] * currentRelativePosition[1] +
+        relativeVelocity[2] * currentRelativePosition[2]) / m < 0
+    return { contact, movingIntoSurface, response: surfaceResponse(contact, thrustProducing, movingIntoSurface) }
+  }
+
+  it('crashes an impactor that passes clean through the body in one step', () => {
+    // Enters at +x, exits at −x: at the end of the step it is receding, so the
+    // end-of-step radial velocity is outward.
+    const { contact, movingIntoSurface, response } = step({
+      previousRelativePosition: [20, 0, 0],
+      currentRelativePosition: [-20, 0, 0],
+      relativeVelocity: [-100, 0, 0],
+    })
+    expect(contact.type).toBe('crashed')
+    expect(movingIntoSurface).toBe(false)
+    expect(response).toBe('crash')
+  })
+
+  it('crashes an impactor still inside the body but already rebounding outward', () => {
+    // Crossed in at 100 m/s and is being flung back out (the runaway 1/r² interior
+    // field) — deepest point already passed, so end-of-step radial velocity is outward,
+    // yet it is unambiguously a crash.
+    const { contact, movingIntoSurface, response } = step({
+      previousRelativePosition: [20, 0, 0],
+      currentRelativePosition: [5, 0, 0],
+      relativeVelocity: [100, 0, 0],
+    })
+    expect(contact.type).toBe('crashed')
+    expect(movingIntoSurface).toBe(false)
+    expect(response).toBe('crash')
+  })
+
+  it('still lets a healthy-TWR ascent inside the contact radius fly (regression guard)', () => {
+    // The contact radius GROWS as fuel drains and the CoM rises, so a climbing craft sits
+    // briefly "within" it. A purely outward segment can only ever be classified `landed`
+    // (the crossing is outward, so the chord's radial speed is positive), never `crashed`,
+    // so hoisting the crash check above the gate cannot regress this.
+    for (const thrustProducing of [true, false]) {
+      const climbing = step({
+        previousRelativePosition: [9.5, 0, 0],
+        currentRelativePosition: [10.5, 0, 0],
+        relativeVelocity: [1, 0, 0],
+        thrustProducing,
+      })
+      expect(climbing.contact.type).not.toBe('crashed')
+      expect(climbing.response).toBe('fly')
+
+      // Fast climb-out: radial speed far above the landing threshold, still not a crash.
+      const fast = step({
+        previousRelativePosition: [1, 0, 0],
+        currentRelativePosition: [500, 0, 0],
+        relativeVelocity: [499, 0, 0],
+        thrustProducing,
+      })
+      expect(fast.contact.type).not.toBe('crashed')
+      expect(fast.response).toBe('fly')
+    }
+  })
+
+  it('never classifies a purely outward segment as crashed, at any speed or obliquity', () => {
+    // Property check backing the regression guard above: for a segment whose radial
+    // component is outward everywhere, the sphere crossing is an exit, and at an exit
+    // dot(crossingPoint, delta) > 0 — so the chord's radial speed is positive and
+    // Math.min(radialSpeed, 0) === 0 → 'landed'.
+    for (const startR of [0.1, 5, 9.99, 10]) {
+      for (const speed of [0.001, 1, 100, 1e5]) {
+        for (const tangential of [0, 1, 50]) {
+          const prev: [number, number, number] = [startR, 0, 0]
+          const cur: [number, number, number] = [startR + speed, tangential, 0]
+          const contact = classifySurfaceContactAlongSegment({
+            previousRelativePosition: prev,
+            currentRelativePosition: cur,
+            relativeVelocity: [speed, tangential, 0],
+            elapsedSeconds: 1,
+            parentRadius: 10,
+            landingSpeedThreshold: 10,
+          })
+          expect(contact.type, `start=${startR} speed=${speed} tan=${tangential}`).not.toBe('crashed')
+        }
+      }
+    }
+  })
 })
 
 describe('restingContactState', () => {

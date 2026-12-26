@@ -14,7 +14,9 @@ import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
 import { computeFlightReferenceFrame, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
 import {
+  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
+  partEnvMapIntensityForSunlight,
   projectDistantSphere,
   type SunOccluder,
   sunCoverageFraction,
@@ -22,6 +24,7 @@ import {
   vehicleSceneSunLightIntensity,
   vehicleSceneSunLightPosition,
 } from './lighting';
+import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
 import { AtmosphereLimb } from './sky/AtmosphereLimb';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -65,6 +68,15 @@ const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 // it at the ground, so it can't break the ground plane. (Orbit-around-the-craft can't
 // fully reach the zenith; this just gets as close as the geometry allows.)
 const VEHICLE_VIEW_MIN_DISTANCE = 2.5;
+
+// Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
+// toward the south) and height (along radial-out) from the tracked point — the craft's
+// centre of mass. ~9.3 m out at ~15° elevation: a ~24 m stack drawn at
+// VEHICLE_RENDER_SCALE spans the frame from just under the top HUD to just above the
+// nav ball, its widest part ~50 css px across (was ~20 at the old 18/22 standoff), with
+// the horizon in the upper quarter so a launch still reads as a launch. Well clear of
+// the SURFACE_CAMERA_MIN_HEIGHT clamp, which only engages below ~4 m under the craft.
+const VEHICLE_DEFAULT_STANDOFF = { tangent: 9, height: 2.5 };
 
 /**
  * Walk up from vehicleParentId to root, collecting ancestors and their direct children.
@@ -308,6 +320,15 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     // popping; partial eclipse phases dim the world proportionally.
     const target = vehicleSceneSunLightIntensity(sunCoverage);
     light.intensity += (target - light.intensity) * Math.min(1, delta * SUN_LIGHT_EASE_RATE);
+    // The parts' environment map is a static gradient that knows nothing about the
+    // sun, so on its own it leaves the craft fully lit inside the planet's shadow.
+    // Ride the already-eased light so reflection and direct light dim together.
+    setPartEnvMapIntensity(
+      partEnvMapIntensityForSunlight(
+        PART_ENV_MAP_INTENSITY,
+        light.intensity / VEHICLE_SUN_LIGHT_MAX_INTENSITY,
+      ),
+    );
   });
 
   return (
@@ -555,10 +576,22 @@ function VehicleViewControls() {
       camera.up.lerp(targetUpRef.current, cameraUpLerpAlpha(delta)).normalize();
     }
     if (frame.mode === 'surface' && !surfaceCameraInitializedRef.current) {
-      // Default to an elevated view from the south (north toward screen-top).
+      // Default to a low three-quarter view from the south (north toward screen-top),
+      // at VEHICLE_DEFAULT_STANDOFF: close enough that the parts' baked detail (rib
+      // rings, bell nozzles, heat shield) reads without orbiting in, and shallow
+      // enough that the horizon lands in the upper quarter of the frame — at the old
+      // ~51° elevation the horizon sat outside the 25° half-FOV at every distance, so
+      // the craft floated on a featureless ground wash.
       const tangent = surfaceFrame(relativePosition, parentRotationAxis);
       const south: Vec3 = tangent ? [-tangent.north[0], -tangent.north[1], -tangent.north[2]] : [0, 0, 0];
-      camera.position.set(...surfaceCameraPosition(frame.radialOut, south, 18, 22));
+      camera.position.set(
+        ...surfaceCameraPosition(
+          frame.radialOut,
+          south,
+          VEHICLE_DEFAULT_STANDOFF.tangent,
+          VEHICLE_DEFAULT_STANDOFF.height,
+        ),
+      );
       surfaceCameraInitializedRef.current = true;
     }
     // Keep the camera outside the planet (its centre is at -relativePosition in this
@@ -603,7 +636,15 @@ export function VehicleScene() {
       }}
     >
       <Canvas
-        camera={{ position: [0, 10, 30], near: 0.1, far: 1e9, fov: 50 }}
+        camera={{
+          // Same standoff as the surface default, so a scenario that starts in orbit
+          // (where the surface initialization never runs) frames the craft just as
+          // close. The old [0, 10, 30] sat ~32 m out — the craft was a ~20 px sliver.
+          position: [0, VEHICLE_DEFAULT_STANDOFF.height, VEHICLE_DEFAULT_STANDOFF.tangent],
+          near: 0.1,
+          far: 1e9,
+          fov: 50,
+        }}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true })}
         style={{ width: '100%', height: '100%' }}
       >

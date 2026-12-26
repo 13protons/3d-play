@@ -14,6 +14,7 @@ import {
 import type { PartDefinition } from '../parts'
 import { MAT3_ZERO, type Mat3, type Quaternion, type Vec3 } from '../mat3'
 import type { PartInstance } from '../../types'
+import twoStageAscent from '../../../../public/data/scenarios/two-stage-ascent.json'
 
 const IDENTITY_Q: Quaternion = [0, 0, 0, 1]
 
@@ -60,6 +61,71 @@ describe('resolvePartTransforms', () => {
     ]
     const transforms = resolvePartTransforms(parts)
     expectVec3Close(transforms.get('child')!.position, [0, 0, 7])
+  })
+})
+
+/**
+ * Parts are centre-origin: the geometry is centred on the part's own origin and
+ * runs `length` along local +Z. Stacking two such parts flush therefore needs
+ * `localPosition.z = (parentLength + childLength) / 2` — the *half-sum*, not the
+ * parent's full length. Authoring the full length leaves a dead-air gap of
+ * `(parentLength − childLength) / 2` at every joint, which is exactly the bug
+ * this guards. The shipped scenario is the fixture on purpose: the defect lived
+ * in the data, not in the resolver.
+ */
+describe('two-stage-ascent scenario stacks flush', () => {
+  const vehicle = twoStageAscent.vehicles[0]
+
+  const parts: PartInstance[] = vehicle.parts.map((p) => part({
+    instanceId: p.instanceId,
+    defId: p.defId,
+    parentInstanceId: p.parentInstanceId,
+    myAttachPointId: p.myAttachPointId,
+    localPosition: p.localPosition as Vec3,
+    localRotation: p.localRotation as Quaternion,
+    stage: p.stage,
+    active: p.active,
+  }))
+
+  const lengthByDefId = new Map(
+    (vehicle.partDefs as unknown as [string, { render: { length: number } }][])
+      .map(([id, def]) => [id, def.render.length]),
+  )
+
+  const transforms = resolvePartTransforms(parts)
+
+  /** Centre and the two axial faces of a part, in the vehicle body frame. */
+  function extent(instanceId: string): { centre: number, aft: number, forward: number } {
+    const instance = parts.find((p) => p.instanceId === instanceId)!
+    const length = lengthByDefId.get(instance.defId)!
+    const centre = transforms.get(instanceId)!.position[2]
+    return { centre, aft: centre - length / 2, forward: centre + length / 2 }
+  }
+
+  it('uses the expected part lengths (guards the arithmetic below)', () => {
+    expect(lengthByDefId.get('booster')).toBe(12)
+    expect(lengthByDefId.get('upper')).toBe(8)
+    expect(lengthByDefId.get('capsule')).toBe(4)
+  })
+
+  it('resolves each part centre to the running half-sum of the stack', () => {
+    // booster at the body origin; upper at (12+8)/2 = 10; capsule at 10 + (8+4)/2 = 16.
+    expect(extent('booster').centre).toBeCloseTo(0, 9)
+    expect(extent('upper').centre).toBeCloseTo(10, 9)
+    expect(extent('capsule').centre).toBeCloseTo(16, 9)
+  })
+
+  it('leaves no gap or overlap at the booster/upper joint', () => {
+    expect(extent('upper').aft).toBeCloseTo(extent('booster').forward, 9)
+  })
+
+  it('leaves no gap or overlap at the upper/capsule joint', () => {
+    expect(extent('capsule').aft).toBeCloseTo(extent('upper').forward, 9)
+  })
+
+  it('spans a contiguous 24 m from the booster aft face to the capsule tip', () => {
+    expect(extent('booster').aft).toBeCloseTo(-6, 9)
+    expect(extent('capsule').forward).toBeCloseTo(18, 9)
   })
 })
 
