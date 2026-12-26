@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { WebGPULine } from './WebGPULine'
 import type { Group } from 'three'
 import { useCameraStore } from '../state/camera'
@@ -8,11 +8,16 @@ import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
 import { sampleOrbitAtTrueAnomalies, stateToElements } from '../sim/orbital/kepler'
 import type { TrajectoryCurve } from '../sim/types'
+import { projectedRadiusPx } from './lod'
 import {
+  ORBIT_GAP_RADII,
+  orbitGapIsStale,
   orbitLineStyleForBody,
   predictionTrueAnomalies,
+  recomputeInterval,
   shouldRecomputeOrbitPrediction,
   splitOrbitLineSegments,
+  type PredictionSample,
 } from './orbitPredictionMath'
 
 const ORBIT_SEGMENTS = 192
@@ -30,8 +35,8 @@ interface PredictionGeometry {
 
 export function OrbitPrediction({ bodyId }: OrbitPredictionProps) {
   const groupRef = useRef<Group>(null)
-  const lastComputedSimTimeRef = useRef<number | null>(null)
-  const lastPredictionInputsRef = useRef<readonly unknown[]>([])
+  const lastRef = useRef<(PredictionSample & { relPos: [number, number, number] }) | null>(null)
+  const viewportHeight = useThree((s) => s.size.height)
   const [prediction, setPrediction] = useState<PredictionGeometry | null>(null)
   const body = useTrajectoriesStore((s) => s.bodies[bodyId])
   const parentId = body?.parentId
@@ -41,7 +46,7 @@ export function OrbitPrediction({ bodyId }: OrbitPredictionProps) {
     [bodyId, followTargetId],
   )
 
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const group = groupRef.current
     if (!group || !parentId) return
 
@@ -80,27 +85,34 @@ export function OrbitPrediction({ bodyId }: OrbitPredictionProps) {
       parentPos[2] - camZ,
     )
 
-    const predictionInputs = [bodyCurve, parentCurve, parentBody, body] as const
-    if (!shouldRecomputeOrbitPrediction(
-      lastComputedSimTimeRef.current,
-      t,
-      RECOMPUTE_INTERVAL_SECONDS,
-      lastPredictionInputsRef.current,
-      predictionInputs,
-    )) {
-      return
-    }
-
-    lastComputedSimTimeRef.current = t
-    lastPredictionInputsRef.current = predictionInputs
     const bodyPos = evaluateCurve(bodyCurve, t)
-    const bodyVel = hermiteVelocity(bodyCurve, t)
-    const parentVel = hermiteVelocity(parentCurve, t)
     const relPos: [number, number, number] = [
       bodyPos[0] - parentPos[0],
       bodyPos[1] - parentPos[1],
       bodyPos[2] - parentPos[2],
     ]
+    const last = lastRef.current
+    const current = { time: t, inputs: [parentBody, body], curves: [bodyCurve, parentCurve], relPos }
+    if (!shouldRecomputeOrbitPrediction(
+      last,
+      current,
+      recomputeInterval(RECOMPUTE_INTERVAL_SECONDS, store.warpRate),
+      store.paused,
+    )) {
+      const moved = last ? Math.hypot(...relPos.map((v, i) => v - last.relPos[i])) : 0
+      const distance = Math.hypot(
+        bodyPos[0] - camX - camera.position.x,
+        bodyPos[1] - camY - camera.position.y,
+        bodyPos[2] - camZ - camera.position.z,
+      )
+      const fov = 'fov' in camera ? (camera.fov * Math.PI) / 180 : Math.PI / 3
+      const movedPx = projectedRadiusPx(moved, distance, viewportHeight / (2 * Math.tan(fov / 2)))
+      if (!orbitGapIsStale({ moved, bodyRadius: body.radius, movedPx })) return
+    }
+
+    lastRef.current = current
+    const bodyVel = hermiteVelocity(bodyCurve, t)
+    const parentVel = hermiteVelocity(parentCurve, t)
     const relVel: [number, number, number] = [
       bodyVel[0] - parentVel[0],
       bodyVel[1] - parentVel[1],
@@ -115,7 +127,7 @@ export function OrbitPrediction({ bodyId }: OrbitPredictionProps) {
       FOCUS_SEGMENTS,
     )
     const points = sampleOrbitAtTrueAnomalies(elements, anomalies)
-    const segments = splitOrbitLineSegments(points, relPos, body.radius * 1.2)
+    const segments = splitOrbitLineSegments(points, relPos, body.radius * ORBIT_GAP_RADII)
     setPrediction({
       segments,
     })

@@ -155,10 +155,9 @@ export function ManeuverNodeOverlay({ vehicleId }: ManeuverNodeOverlayProps) {
           {overlay.previewPoints && (
             <WebGPULine
               points={overlay.previewPoints}
-              color="#ffcc00"
+              // Dimmed by colour: a transparent fat line makes three copy the whole frame.
+              color="#e0b300"
               lineWidth={1.5}
-              opacity={0.75}
-              transparent
             />
           )}
         </>

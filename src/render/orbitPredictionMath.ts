@@ -24,19 +24,44 @@ const DIM_ORBIT_COLORS = new Map([
   ['neptune', '#1a2f6c'],
 ])
 
+export interface PredictionSample {
+  time: number
+  inputs: readonly unknown[]
+  /** Replaced on every sim tick, so a new identity only matters while paused. */
+  curves: readonly unknown[]
+}
+
 export function shouldRecomputeOrbitPrediction(
-  lastComputedSimTime: number | null,
-  currentSimTime: number,
+  last: PredictionSample | null,
+  current: PredictionSample,
   intervalSeconds: number,
-  lastInputs: readonly unknown[] = [],
-  currentInputs: readonly unknown[] = lastInputs,
+  paused = false,
 ): boolean {
   return (
-    lastComputedSimTime === null ||
-    !sameInputs(lastInputs, currentInputs) ||
-    currentSimTime < lastComputedSimTime ||
-    currentSimTime - lastComputedSimTime >= intervalSeconds
+    last === null ||
+    !sameInputs(last.inputs, current.inputs) ||
+    current.time < last.time ||
+    current.time - last.time >= intervalSeconds ||
+    // Editor restarts swap the scene while paused, with no clock to trigger a refresh.
+    (paused && !sameInputs(last.curves, current.curves))
   )
+}
+
+/** Sim seconds between rebuilds: at high warp, at most about four a second. */
+export function recomputeInterval(baseSeconds: number, warpRate: number): number {
+  return Math.max(baseSeconds, warpRate * 0.25)
+}
+
+/** The gap cut around a body, as a multiple of its radius. */
+export const ORBIT_GAP_RADII = 1.2
+
+/** Whether a body has visibly moved out of the gap cut for it in its orbit line. */
+export function orbitGapIsStale({ moved, bodyRadius, movedPx }: {
+  moved: number
+  bodyRadius: number
+  movedPx: number
+}): boolean {
+  return moved > bodyRadius * (ORBIT_GAP_RADII - 1) && movedPx > 1
 }
 
 function sameInputs(left: readonly unknown[], right: readonly unknown[]): boolean {

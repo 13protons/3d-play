@@ -20,10 +20,14 @@ import {
   rotationAxisFromAxialTilt,
 } from '../sim/vehicle/referenceFrame'
 import {
+  recomputeInterval,
+  shouldRecomputeOrbitPrediction,
+  type PredictionSample,
+} from './orbitPredictionMath'
+import {
   isVehicleActivelyAccelerating,
   predictionStateForReferenceFrame,
   shouldPredictVehicleOrbit,
-  shouldRecomputeVehicleOrbitPrediction,
   shouldRenderVehicleOrbitPrediction,
   vehicleOrbitLineStyle,
 } from './vehicleOrbitPredictionMath'
@@ -36,8 +40,8 @@ interface VehicleOrbitPredictionProps {
 
 export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProps) {
   const groupRef = useRef<Group>(null)
-  const lastComputedSimTimeRef = useRef<number | null>(null)
-  const lastPredictionInputsRef = useRef<readonly unknown[]>([])
+  const lastRef = useRef<PredictionSample | null>(null)
+  const surfaceModeRef = useRef(false)
   const [prediction, setPrediction] = useState<VehicleOrbitPredictionResult | null>(null)
   const vehicle = useTrajectoriesStore((s) => s.vehicles[vehicleId])
   const style = useMemo(
@@ -76,20 +80,22 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
     const vehicleVelocity = hermiteVelocity(vehicleCurve, t)
     const vehiclePos = evaluateCurve(vehicleCurve, t) as [number, number, number]
     const controls = store.vehicleControls[vehicleId]
-    const accelerating = isVehicleActivelyAccelerating(controls)
-    const predictionInputs = [vehicleCurve, parentCurve, parentBody, controls] as const
-    if (!shouldRecomputeVehicleOrbitPrediction(
-      lastComputedSimTimeRef.current,
-      t,
-      RECOMPUTE_INTERVAL_SECONDS,
-      accelerating,
-      lastPredictionInputsRef.current,
-      predictionInputs,
+    const current = {
+      time: t,
+      inputs: [parentBody, controls?.surfaceState],
+      curves: [vehicleCurve, parentCurve],
+    }
+    // A surface-relative line turns with the ground, so the craft leaves a stale one at once.
+    const changing = !store.paused && (surfaceModeRef.current || isVehicleActivelyAccelerating(controls))
+    if (!changing && !shouldRecomputeOrbitPrediction(
+      lastRef.current,
+      current,
+      recomputeInterval(RECOMPUTE_INTERVAL_SECONDS, store.warpRate),
+      store.paused,
     )) {
       return
     }
-    lastComputedSimTimeRef.current = t
-    lastPredictionInputsRef.current = predictionInputs
+    lastRef.current = current
 
     const parentVelocity = hermiteVelocity(parentCurve, t)
     const relativePosition: [number, number, number] = [
@@ -112,6 +118,7 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
       parentRotationAxis,
       surfaceState: controls?.surfaceState ?? 'flying',
     })
+    surfaceModeRef.current = referenceFrame.mode === 'surface'
     const predictionState = predictionStateForReferenceFrame({
       mode: referenceFrame.mode,
       vehiclePosition: vehiclePos,
@@ -192,26 +199,15 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
   if (!vehicle) return null
 
   return (
-    <group ref={groupRef} visible={false}>
+    // On the group: R3F drops a primitive's click registration when its object is rebuilt.
+    <group ref={groupRef} visible={false} onClick={handleOrbitClick}>
       {prediction && prediction.points.length > 2 && (
-        <>
-          <WebGPULine
-            points={prediction.points}
-            color={style.color}
-            lineWidth={style.lineWidth}
-            opacity={style.opacity}
-          />
-          {/* Wider invisible hit-line so the orbit is easy to click. */}
-          <WebGPULine
-            points={prediction.points}
-            color={style.color}
-            lineWidth={16}
-            transparent
-            opacity={0}
-            depthTest={false}
-            onClick={handleOrbitClick}
-          />
-        </>
+        <WebGPULine
+          points={prediction.points}
+          color={style.color}
+          lineWidth={style.lineWidth}
+          opacity={style.opacity}
+        />
       )}
     </group>
   )

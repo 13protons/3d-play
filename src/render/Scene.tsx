@@ -1,4 +1,6 @@
 import { Canvas } from '@react-three/fiber';
+import type { RaycasterParameters } from 'three';
+import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { MagnitudeStars } from './sky/MagnitudeStars';
 import { RenderPipeline } from './RenderPipeline';
@@ -15,10 +17,15 @@ import { PerfLogger } from './PerfLogger';
 import { countRender } from './perfCounters';
 import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles';
 
+// Makes the 3px orbit line clickable within about 8px. An invisible wider line would do it
+// too, but a transparent fat line makes three copy the whole frame.
+const LINE_RAYCASTER = { params: { Line2: { threshold: 13 } } as RaycasterParameters }
+
 export function Scene() {
   countRender('Scene');
   const bodies = useTrajectoriesStore((s) => s.bodies);
   const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const active = useModeStore((s) => s.activeView === 'orbital');
   const bodyIds = Object.keys(bodies);
 
   return (
@@ -29,7 +36,10 @@ export function Scene() {
         far: 1e15,
         fov: 50,
       }}
+      // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
+      frameloop={active ? 'always' : 'never'}
       gl={makeWebGPURenderer()}
+      raycaster={LINE_RAYCASTER}
       style={{
         position: 'absolute',
         top: 0,

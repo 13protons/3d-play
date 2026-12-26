@@ -71,6 +71,8 @@ export function WebGPULine({
     material.depthWrite = depthWrite
     const line = new Line2(geometry, material)
     line.frustumCulled = false
+    // Without depth writes, any planet drawn later would paint over a line in front of it.
+    line.renderOrder = 1
     return line
   }, [points, color, lineWidth, opacity, transparent, depthTest, depthWrite])
 
