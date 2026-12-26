@@ -23,7 +23,7 @@ import { TooltipOverlay } from './Tooltip'
 import type { VehicleControlMeta } from '../state/trajectories'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
-import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity } from '../sim/vehicle/thrust'
+import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity, massFlowRate } from '../sim/vehicle/thrust'
 import { NavballCluster } from './Navball'
 import { computeForceLoadRatio } from './navballInstrumentMath'
 import {
@@ -601,7 +601,7 @@ const BURN_LEAD_SECONDS = 30
  * is flown as planned. Bodies are read at call time, so call once per node edit.
  */
 function plannedEncounter(node: ManeuverNode): Encounter | null {
-  const { bodies, curves, vehicles, getSimTime } = useTrajectoriesStore.getState()
+  const { bodies, curves, vehicles, vehicleControls, getSimTime } = useTrajectoriesStore.getState()
   const parentId = vehicles[node.vesselId]?.parentId
   const now = getSimTime()
   const anomaly = anomalyAtTime(node.referenceElements, node.referenceSimTime, node.simTime)
@@ -609,6 +609,13 @@ function plannedEncounter(node: ManeuverNode): Encounter | null {
   const atNode = stateAtAnomaly(node.referenceElements, anomaly)
   const velocity = applyManeuverDeltaV(atNode, node.deltaV)
   const after = stateToElements(atNode.position, velocity, node.referenceElements.mu)
+  // A long burn misses by thousands of km if treated as instant, so fly it: half on each side of the node.
+  const { mass = 0, maxThrust = 0, isp = 0 } = vehicleControls[node.vesselId] ?? {}
+  const direction = maneuverBurnDirection(node)
+  const seconds = burnTimeForDeltaV(nodeDeltaV(node), maxThrust, isp, mass)
+  const startTime = node.simTime - seconds / 2
+  const startAnomaly = anomalyAtTime(node.referenceElements, node.referenceSimTime, startTime)
+  const burning = direction !== null && startAnomaly !== null && Number.isFinite(seconds)
   const period = after.e < 1 ? 2 * Math.PI * Math.sqrt(after.a ** 3 / after.mu) : Infinity
   return closestApproach({
     bodies: Object.values(bodies).flatMap((body) => {
@@ -619,8 +626,9 @@ function plannedEncounter(node: ManeuverNode): Encounter | null {
     }),
     parentId,
     targetIds: Object.values(bodies).filter((body) => body.parentId === parentId).map((body) => body.id),
-    craft: { position: atNode.position, velocity },
-    coastSeconds: Math.max(0, node.simTime - now),
+    craft: burning ? stateAtAnomaly(node.referenceElements, startAnomaly) : { position: atNode.position, velocity },
+    burn: burning ? { direction, seconds, thrust: maxThrust, massFlow: massFlowRate(maxThrust, isp, 1), mass } : undefined,
+    coastSeconds: Math.max(0, (burning ? startTime : node.simTime) - now),
     // shortcut: looks 30 days ahead at most, raise it when flying between planets.
     horizonSeconds: Math.min(period, ENCOUNTER_HORIZON_SECONDS),
   })

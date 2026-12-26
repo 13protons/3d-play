@@ -43,6 +43,22 @@ describe('closestApproach', () => {
     expect(result!.altitude).toBeLessThan(0)
   })
 
+  it('covers the ground a long burn covers, not an instant kick', () => {
+    // No gravity: speed gained and distance covered follow the rocket equation exactly.
+    const burn = { direction: [1, 0, 0] as [number, number, number], seconds: 1000, thrust: 3000, massFlow: 0.9, mass: 1000 }
+    const exhaust = burn.thrust / burn.massFlow
+    const speed = exhaust * Math.log(10)
+    const covered = exhaust * burn.seconds - exhaust * (100 / burn.massFlow) * Math.log(10)
+    const bodies: EncounterBody[] = [
+      { id: 'earth', gm: 0, radius: 1, position: [0, 0, 0], velocity: [0, 0, 0] },
+      { id: 'moon', gm: 0, radius: 1_737_000, position: [50_000_000, 0, 0], velocity: [0, 0, 0] },
+    ]
+    const result = closestApproach({ bodies, parentId: 'earth', targetIds: ['moon'], craft: { position: [100, 0, 0], velocity: [0, 0, 0] }, burn, coastSeconds: 0, horizonSeconds: 86400 })
+    const expected = (50_000_000 - 1_737_000 - 100 - covered) / speed
+    expect(result!.altitude).toBeLessThanOrEqual(0)
+    expect(Math.abs(result!.seconds - expected)).toBeLessThan(15)
+  })
+
   it('returns null with nothing to meet', () => {
     expect(closestApproach({ bodies: system(0), parentId: 'earth', targetIds: [], craft, coastSeconds: 0, horizonSeconds: 1000 })).toBeNull()
   })
