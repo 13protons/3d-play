@@ -20,7 +20,7 @@ import { G } from '../sim/constants'
 import { computeAttitudeTarget } from '../sim/autopilot'
 import { maneuverBurnDirection } from '../sim/maneuverNode'
 import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
-import { warpRateToward } from '../sim/warp'
+import { maxWarpRate, warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { rotationAxisFromAxialTilt } from '../sim/vehicle/referenceFrame'
 import { shouldStabilizeAngularVelocityForWarp } from '../sim/vehicle/controls'
@@ -463,11 +463,10 @@ export async function startSimWithScenario(scenario: {
       return
     }
 
-    if (warpTarget !== null) {
-      const rate = warpRateToward(warpTarget - simTime)
-      if (rate !== warpRate) applyWarp(rate)
-      if (rate === 1) warpTarget = null
-    }
+    const wantedRate = warpTarget === null ? warpRate : warpRateToward(warpTarget - simTime)
+    const rate = Math.min(wantedRate, updateWarpLimit())
+    if (rate !== warpRate) applyWarp(rate)
+    if (rate === 1) warpTarget = null
 
     // Compute target time, never stepping past an automatic warp's destination
     const targetTime = Math.min(simTime + wallDelta * warpRate, warpTarget ?? Infinity)
@@ -540,6 +539,25 @@ function changeReferenceBody(parentId: string): void {
   useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
   warpTarget = null
   if (warpRate !== 1) applyWarp(1)
+}
+
+/** Fastest warp allowed where the craft is now, published for the HUD. */
+function updateWarpLimit(): number {
+  const { curves, vehicleControls, maxWarpRate: previous } = useTrajectoriesStore.getState()
+  const vehicleCurve = activeVehicleId ? curves[activeVehicleId] : undefined
+  const parentCurve = activeVehicleParentId ? curves[activeVehicleParentId] : undefined
+  const radius = activeVehicleParentId ? bodySurfaceMap.get(activeVehicleParentId)?.radius : undefined
+  let limit = Infinity
+  if (activeVehicleId && vehicleCurve && parentCurve && radius !== undefined) {
+    const { p1, v1, t1 } = vehicleCurve
+    const [x, y, z] = subtractVector(p1, evaluateCurve(parentCurve, t1))
+    const [vx, vy, vz] = subtractVector(v1, evaluateCurveVelocity(parentCurve, t1))
+    const distance = Math.hypot(x, y, z)
+    const descentSpeed = -(x * vx + y * vy + z * vz) / distance
+    limit = maxWarpRate(distance - radius, descentSpeed, vehicleControls[activeVehicleId]?.surfaceState === 'flying')
+  }
+  if (limit !== previous) useTrajectoriesStore.setState({ maxWarpRate: limit })
+  return limit
 }
 
 function applyWarp(rate: number): void {

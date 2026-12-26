@@ -21,7 +21,7 @@
     "loadRadiusMultiplier": 1.25,
     "model": "exponential",
     "surfaceDensity": 1.225,
-    "scaleHeight": 8500,
+    "scaleHeight": 7200,
     "maxAltitude": 120000
   }
 }

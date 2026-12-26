@@ -70,6 +70,21 @@ describe('vehicle worker reference body', () => {
   })
 })
 
+describe('vehicle worker time warp', () => {
+  // 100,000x covers about a third of a low orbit per frame.
+  it('keeps a low orbit instead of cutting through the planet between frames', () => {
+    launch('earth', [6_371_000 + 150_000, 0, 0], [0, 0, 7830])
+    fly(17_000, 1700)
+    expect(lastControls().surfaceState).toBe('flying')
+  })
+
+  it('still crashes a falling craft', () => {
+    launch('earth', [6_371_000 + 150_000, 0, 0], [0, 0, 6000])
+    fly(1700, 1700)
+    expect(lastControls().surfaceState).toBe('crashed')
+  })
+})
+
 describe('vehicle worker touchdown', () => {
   it('treats a fast sideways touchdown as a crash', () => {
     launch('moon', [MOON_X - MOON_RADIUS - 5, 0, 0], [2, 0, 500])

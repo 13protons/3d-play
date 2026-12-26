@@ -60,6 +60,7 @@ export function HUD() {
   // <FlightReadouts/>, which runs on its own throttled cadence (see below) so
   // per-tick sim writes don't re-render this whole component ~300x/s.
   const warpRate = useTrajectoriesStore((s) => s.warpRate)
+  const warpLimited = useTrajectoriesStore((s) => s.maxWarpRate < 100000 && s.warpRate >= s.maxWarpRate)
   const bodies = useTrajectoriesStore((s) => s.bodies)
   const vehicles = useTrajectoriesStore((s) => s.vehicles)
   const followTargetId = useCameraStore((s) => s.followTargetId)
@@ -90,6 +91,7 @@ export function HUD() {
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>WARP</div>
           <div>{warpRate}x</div>
+          {warpLimited && <div style={{ opacity: 0.6, fontSize: 11 }}>max this close</div>}
         </div>
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>FOLLOWING</div>
