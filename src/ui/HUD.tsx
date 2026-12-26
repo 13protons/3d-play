@@ -511,7 +511,7 @@ function StagingPanel({ control }: { control: VehicleControlMeta }) {
  * Live physics telemetry to corroborate the unit tests — thrust/Isp/pressure for
  * the atmospheric model, torque + angular rate for gimbal vectoring, drag, and
  * the CoM. Pairs with the 3D FlightDebugOverlay; both gated by the Flight Debug
- * toggle. Bottom-left, viewport-fixed.
+ * toggle. Left side, above the navball.
  */
 function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
   const mag = (v?: [number, number, number]): number => (v ? Math.hypot(v[0], v[1], v[2]) : 0)
@@ -532,7 +532,7 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
       style={{
         position: 'fixed',
         left: 16,
-        bottom: 16,
+        bottom: 224, // clear of the navball
         width: 190,
         padding: 12,
         background: 'rgba(0,0,0,0.6)',

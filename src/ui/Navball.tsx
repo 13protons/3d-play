@@ -556,16 +556,14 @@ export function NavballCluster({
     <div
       style={{
         position: 'fixed',
-        left: '50%',
-        bottom: 14, // bottom shelf overhangs ~2px below the instrument → ~12px viewport gap
-        transform: 'translateX(-50%)',
+        left: 72, // the autopilot buttons overhang ~56px to the left → ~16px viewport gap
+        bottom: 18, // bottom shelf overhangs ~2px below the instrument → ~16px viewport gap
         pointerEvents: 'none',
         zIndex: 10, // keep the cluster (and its hover targets) above the 3D canvas
       }}
     >
-      {/* The instrument is the only in-flow child, so translateX(-50%) above
-          centers the navball itself on the page. The side columns are anchored
-          to this box absolutely, so their widths never shift the navball. */}
+      {/* The side columns are anchored to this box absolutely, so their widths
+          never shift the navball. */}
       <div style={{ position: 'relative', width: 190 }}>
         {onSelectMode && (
           <div
