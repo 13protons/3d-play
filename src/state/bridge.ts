@@ -7,15 +7,20 @@ import { useCameraStore } from './camera'
 import { useTrajectoriesStore } from './trajectories'
 import { useInputStore } from './input'
 import { useManeuverStore } from './maneuver'
+import { useMissionStore, type Mission } from './mission'
+import { useOrbitPredictionStore } from './orbitPrediction'
 import { useVehicleStore } from './vehicle'
 import { useAutopilotStore } from './autopilot'
 import type { AtmosphereRenderConfig, BodyMeta } from './trajectories'
-import type { PartInstance, SectorPosition, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources } from '../sim/types'
+import type { PartInstance, PlannedBurn, SectorPosition, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources } from '../sim/types'
 import type { BodyResolveMeta } from '../data/sceneDraft'
 import type { TrajectoryCurve } from '../sim/types'
 import type { PartDefinition } from '../sim/vehicle/parts'
 import { G } from '../sim/constants'
 import { computeAttitudeTarget } from '../sim/autopilot'
+import { maneuverBurnDirection } from '../sim/maneuverNode'
+import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
+import { warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { rotationAxisFromAxialTilt } from '../sim/vehicle/referenceFrame'
 import { shouldStabilizeAngularVelocityForWarp } from '../sim/vehicle/controls'
@@ -74,6 +79,8 @@ let lastWallTime = 0
 let paused = false
 // One-shot sim-seconds to advance while paused (editor "step forward").
 let pendingStepSeconds = 0
+// Sim time an automatic warp is heading for; any manual warp change cancels it.
+let warpTarget: number | null = null
 
 // Worker state machine
 type WorkerState = 'idle' | 'busy'
@@ -171,8 +178,10 @@ export async function startSimWithScenario(scenario: {
   coordinateFrame?: string
   bodies: Record<string, { position: SectorPosition; velocity: [number, number, number]; rotationPhase?: number }>
   vehicles?: Record<string, unknown>[]
+  mission?: Mission
 }): Promise<void> {
   useVehicleStore.getState().reset()
+  useMissionStore.getState().start(scenario.mission ?? null)
   const isJplEclipticFrame = scenario.coordinateFrame === 'jpl-ecliptic'
 
   const bodyIds = Object.keys(scenario.bodies)
@@ -304,6 +313,10 @@ export async function startSimWithScenario(scenario: {
       useCameraStore.getState().setFollowTarget(firstVehicleId)
     }
     for (const v of vehicles as Record<string, unknown>[]) {
+      if (v.parts && v.partDefs) {
+        const partDefs = v.partDefs as [string, PartDefinition][]
+        Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, await loadSavedPartSizes(partDefs)))
+      }
       if (v.resources) {
         const resourcesInput = v.resources as { dryMass: number; fuelMass: number }
         const resources: VehicleResources = {
@@ -353,6 +366,8 @@ export async function startSimWithScenario(scenario: {
       const msg = e.data
       if (msg.type === 'vehicle-trajectories') {
         useTrajectoriesStore.getState().mergeCurves(msg.curves)
+        // Before the next dispatch, which reads how much of the burn is left.
+        if (msg.burnDeltaV !== undefined) recordBurn(msg.burnDeltaV)
         vehicleState = 'idle'
         // Flush a target queued while the worker was busy (C1: never drop one).
         if (pendingVehicleTarget !== null) {
@@ -362,6 +377,8 @@ export async function startSimWithScenario(scenario: {
         }
       }
       if (msg.type === 'vehicle-controls') {
+        if (msg.parentId !== activeVehicleParentId) changeReferenceBody(msg.parentId)
+        useMissionStore.getState().report(msg.parentId, msg.surfaceState)
         useTrajectoriesStore.getState().setVehicleControl(msg.id, {
           throttle: msg.throttle,
           orientation: msg.orientation,
@@ -401,6 +418,10 @@ export async function startSimWithScenario(scenario: {
       bodyCurves: latestOrbitalCurves,
       bodyGMs,
       bodySurfaces,
+      bodySois: bodyDefs.map((def) => [
+        def.id as string,
+        (def.physics as Record<string, unknown>).soiRadius as number | undefined,
+      ]),
       resources: useVehicleStore.getState().models[v.id as string]?.resources,
       engine: useVehicleStore.getState().models[v.id as string]?.engine,
       attitude: useVehicleStore.getState().models[v.id as string]?.attitude,
@@ -442,9 +463,14 @@ export async function startSimWithScenario(scenario: {
       return
     }
 
-    // Compute target time
-    const simDelta = wallDelta * warpRate
-    const targetTime = simTime + simDelta
+    if (warpTarget !== null) {
+      const rate = warpRateToward(warpTarget - simTime)
+      if (rate !== warpRate) applyWarp(rate)
+      if (rate === 1) warpTarget = null
+    }
+
+    // Compute target time, never stepping past an automatic warp's destination
+    const targetTime = Math.min(simTime + wallDelta * warpRate, warpTarget ?? Infinity)
 
     // Dispatch orbital worker if idle
     if (orbitalWorker && orbitalState === 'idle') {
@@ -474,7 +500,62 @@ function dispatchVehicle(targetTime: number): void {
     type: 'advance',
     targetTime,
     bodyCurves: latestOrbitalCurves,
+    burn: plannedBurn(),
   })
+}
+
+/** The burn in progress: a node exists and the craft is holding its direction. */
+function plannedBurn(): PlannedBurn | undefined {
+  if (!activeVehicleId || useAutopilotStore.getState().modes[activeVehicleId] !== 'maneuver') return undefined
+  const { nodes, delivered } = useManeuverStore.getState()
+  const node = nodes[activeVehicleId]
+  const direction = node && maneuverBurnDirection(node)
+  if (!direction) return undefined
+  const total = Math.hypot(node.deltaV.prograde, node.deltaV.normal, node.deltaV.radial)
+  return { direction, remaining: Math.max(0, total - (delivered[activeVehicleId] ?? 0)) }
+}
+
+/** Count delivered ΔV; once the burn is complete, drop the node and hold attitude. */
+function recordBurn(deltaV: number): void {
+  const burn = plannedBurn()
+  if (!activeVehicleId || !burn) return
+  useManeuverStore.getState().deliver(activeVehicleId, deltaV)
+  if (burn.remaining - deltaV > 1e-6) return
+  useManeuverStore.getState().clearNode(activeVehicleId)
+  useAutopilotStore.getState().setMode(activeVehicleId, 'damp')
+}
+
+/**
+ * The craft crossed into another body's sphere of influence. The planned node
+ * and the predicted orbit were relative to the old body, so they no longer mean
+ * anything; warp drops so the crossing isn't missed.
+ */
+function changeReferenceBody(parentId: string): void {
+  if (!activeVehicleId) return
+  activeVehicleParentId = parentId
+  const store = useTrajectoriesStore.getState()
+  store.setVehicles(Object.values(store.vehicles).map((vehicle) =>
+    vehicle.id === activeVehicleId ? { ...vehicle, parentId } : vehicle))
+  useManeuverStore.getState().clearNode(activeVehicleId)
+  useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
+  warpTarget = null
+  if (warpRate !== 1) applyWarp(1)
+}
+
+function applyWarp(rate: number): void {
+  warpRate = rate
+  useTrajectoriesStore.getState().setWarpRate(rate)
+  vehicleWorker?.postMessage({ type: 'set-warp', rate })
+}
+
+/** Dimensions saved from the parts sandbox, for the meshes this craft uses. */
+async function loadSavedPartSizes(
+  partDefs: [string, PartDefinition][],
+): Promise<Record<string, Partial<PartSize>>> {
+  const meshIds = [...new Set(partDefs.flatMap(([, def]) => def.meshId ?? []))]
+  const entries = await Promise.all(meshIds.map(async (id) =>
+    [id, (await fetchJsonOrNull(`/models/parts/${id}.params.json`)) ?? {}] as const))
+  return Object.fromEntries(entries)
 }
 
 function dispatchAutopilotTarget(targetTime: number): void {
@@ -530,10 +611,10 @@ function flushCommands(): void {
   const commands = useInputStore.getState().drain()
   for (const cmd of commands) {
     if (cmd.type === 'set-warp') {
-      warpRate = cmd.rate
-      useTrajectoriesStore.getState().setWarpRate(cmd.rate)
-      if (vehicleWorker) vehicleWorker.postMessage({ type: 'set-warp', rate: cmd.rate })
+      warpTarget = null
+      applyWarp(cmd.rate)
     }
+    if (cmd.type === 'warp-to') warpTarget = cmd.targetTime
     if (cmd.type === 'set-throttle' && vehicleWorker) {
       vehicleWorker.postMessage({ type: 'set-throttle', value: cmd.value })
     }
@@ -571,11 +652,14 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   warpRate = 1
   paused = false
   pendingStepSeconds = 0
+  warpTarget = null
   orbitalState = 'idle'
   vehicleState = 'idle'
   pendingTargetTime = null
   latestOrbitalCurves = []
   bodySurfaceMap.clear()
+  if (activeVehicleId) useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
+  useManeuverStore.getState().reset()
   activeVehicleId = null
   activeVehicleParentId = null
   // preserveScene (the editor's restart-on-apply): keep the trajectory store
@@ -588,6 +672,7 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   useTrajectoriesStore.getState().reset()
   useVehicleStore.getState().reset()
   useAutopilotStore.getState().reset()
+  useMissionStore.getState().start(null)
 }
 
 export function pauseSim(): void {

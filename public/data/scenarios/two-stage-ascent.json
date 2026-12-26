@@ -33,7 +33,7 @@
       },
       "aero": {
         "model": "simple-drag",
-        "dragCoefficient": 2.2,
+        "dragCoefficient": 0.4,
         "referenceArea": 12,
         "referenceLength": 4,
         "centerOfPressureBody": [0, 0, 0]

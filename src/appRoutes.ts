@@ -26,6 +26,7 @@ export const spikeAtmospherePath = '/_spike/atmosphere';
 export const spikePartsPath = '/_spike/parts';
 
 export const scenarios = [
+  { id: 'moon-landing', label: 'Mission: Land on the Moon' },
   { id: 'sun-earth-moon', label: 'Launch: Sun-Earth-Moon' },
   { id: 'inner-solar-system', label: 'Launch: Inner Solar System' },
   { id: 'full-solar-system', label: 'Launch: Full Solar System' },

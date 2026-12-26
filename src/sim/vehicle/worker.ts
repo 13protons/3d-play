@@ -7,6 +7,7 @@
 
 import type { AttitudeTarget, TrajectoryCurve, VehicleWorkerInbound } from '../types'
 import { toAbsolute } from '../coordinates'
+import { dominantBody } from '../referenceBody'
 import { evaluateCurve, evaluateCurveVelocity } from '../curves'
 import { advanceTo } from '../integrator/adaptive'
 import { pointMassDerivatives } from '../integrator/derivatives'
@@ -37,6 +38,7 @@ import type { VehicleAttitude } from '../types'
 import {
   classifySurfaceContact,
   classifySurfaceContactAlongSegment,
+  crashIfSkidding,
   restingContactState,
   rotatingSurfaceState,
   surfaceResponse,
@@ -66,6 +68,7 @@ let bodySurfaces = new Map<string, BodySurface>()
  * Derived from bodySurfaces at init so the per-step derivative build stays allocation-light.
  */
 let bodyRadii = new Map<string, number>()
+let bodySois: [string, number | undefined][] = []
 let resources: VehicleResources | undefined
 let engine: VehicleEngine | undefined
 let attitude: VehicleAttitude | undefined
@@ -107,6 +110,7 @@ function emitControls(): void {
   postMessage({
     type: 'vehicle-controls',
     id: vehicleId,
+    parentId,
     throttle,
     orientation,
     angularVelocity,
@@ -137,7 +141,7 @@ function emitControls(): void {
   })
 }
 
-function emitCurves(prevTime: number, prevState: Float64Array): void {
+function emitCurves(prevTime: number, prevState: Float64Array, burnDeltaV?: number): void {
   if (!stateVec) return
 
   const curve: TrajectoryCurve = {
@@ -155,6 +159,7 @@ function emitCurves(prevTime: number, prevState: Float64Array): void {
     type: 'vehicle-trajectories',
     simTime,
     curves: [curve],
+    burnDeltaV,
   })
 }
 
@@ -175,6 +180,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       { radius, angularVelocity, rotationAxis: rotationAxisFromAxialTilt(axialTilt), atmosphere },
     ]))
     bodyRadii = new Map(msg.bodySurfaces.map(([id, radius]) => [id, radius]))
+    bodySois = msg.bodySois ?? []
     resources = msg.resources
     engine = msg.engine
     attitude = msg.attitude
@@ -340,6 +346,18 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
     aeroForceWorld = [0, 0, 0]
 
+    if (surfaceContact.type === 'flying') {
+      const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
+      parentId = dominantBody(
+        position,
+        bodySois.flatMap(([id, soiRadius]) => {
+          const curve = msg.bodyCurves.find((c) => c.id === id)
+          return curve ? [{ id, position: evaluateCurve(curve, simTime), soiRadius }] : []
+        }),
+        parentId,
+      )
+    }
+
     // Aggregate the structure for this step: mass / CoM / inertia all follow the
     // current fuel. Propellant limits thrust — full throttle while fuel lasts,
     // scaled down on the step that empties the tank, zero when dry. Net thrust
@@ -365,6 +383,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     lastPressureRatio = pressureRatio
 
     let effectiveThrottle = throttle
+    let burnDeltaV: number | undefined
     thrustForceBody = [0, 0, 0]
     thrustTorqueBody = [0, 0, 0]
     inertiaTensorStep = undefined
@@ -400,6 +419,22 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, gx, gy, pressureRatio)
       thrustForceBody = thrust.force
       thrustTorqueBody = thrust.torque
+
+      // Planned burn: shorten the last step's thrust so the burn ends on the
+      // exact ΔV instead of overshooting by up to a frame, then cut the engine.
+      if (msg.burn && effectiveThrottle > 0) {
+        const force = mat3MulVec(mat3FromQuaternion(orientation), thrustForceBody)
+        const [dx, dy, dz] = msg.burn.direction
+        burnDeltaV = ((force[0] * dx + force[1] * dy + force[2] * dz) / agg.mass) * elapsedSeconds
+        if (burnDeltaV > 0 && burnDeltaV >= msg.burn.remaining) {
+          const scale = msg.burn.remaining / burnDeltaV
+          thrustForceBody = [thrustForceBody[0] * scale, thrustForceBody[1] * scale, thrustForceBody[2] * scale]
+          thrustTorqueBody = [thrustTorqueBody[0] * scale, thrustTorqueBody[1] * scale, thrustTorqueBody[2] * scale]
+          effectiveThrottle *= scale
+          burnDeltaV = msg.burn.remaining
+          throttle = 0
+        }
+      }
     }
 
     // Under power = actually producing thrust force this step (engine + fuel + throttle). This,
@@ -514,7 +549,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       ]
       // The base touches when the tracked CoM descends to body radius + clearance.
       const contactRadius = parentSurface.radius + (structure?.groundClearance() ?? 0)
-      const contact = classifySurfaceContactAlongSegment({
+      const segmentContact = classifySurfaceContactAlongSegment({
         previousRelativePosition,
         currentRelativePosition: relativePosition,
         relativeVelocity,
@@ -522,6 +557,14 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
         parentRadius: contactRadius,
         landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
       })
+      const { rotationAxis: axis, angularVelocity: spin } = parentSurface
+      const contact = crashIfSkidding(
+        segmentContact,
+        relativePosition,
+        relativeVelocity,
+        [axis[0] * spin, axis[1] * spin, axis[2] * spin],
+        LANDING_SPEED_THRESHOLD,
+      )
       // The surface only pushes back when the craft is moving into it; an ascending craft flies
       // regardless of thrust (the contact radius grows as fuel drains, so a climbing craft sits
       // briefly "within" it). thrustProducing governs the parked↔dynamic state; this gates the
@@ -561,7 +604,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       }
     }
 
-    emitCurves(prevTime, prevState)
+    emitCurves(prevTime, prevState, burnDeltaV)
     emitControls()
   }
 }

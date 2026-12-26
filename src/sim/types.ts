@@ -40,6 +40,7 @@ export type VehicleCommand =
 /** Commands routed to the orbital worker */
 export type SimCommand =
   | { type: 'set-warp'; rate: number; simTime: number }
+  | { type: 'warp-to'; targetTime: number; simTime: number }
 
 export type Command = VehicleCommand | SimCommand
 
@@ -95,6 +96,13 @@ export interface VehicleAttitude {
   reactionWheelTorque: [number, number, number]
 }
 
+export interface PlannedBurn {
+  /** World-space unit vector. */
+  direction: [number, number, number]
+  /** m/s still to deliver. */
+  remaining: number
+}
+
 /** Per-stage ΔV readout (upper stages count as payload for the lower ones). */
 export interface StageSummary {
   stage: number
@@ -123,6 +131,8 @@ export type VehicleWorkerInbound =
       bodyCurves: TrajectoryCurve[]
       bodyGMs: [string, number][]  // [id, G*M] pairs (Map not transferable)
       bodySurfaces: [id: string, radius: number, angularVelocity: number, axialTilt: number, atmosphere?: InlineAtmosphere][]
+      /** Sphere-of-influence radii; the worker re-picks its reference body from these. */
+      bodySois?: [id: string, soiRadius: number | undefined][]
       resources?: VehicleResources
       engine?: VehicleEngine
       attitude?: VehicleAttitude
@@ -139,6 +149,8 @@ export type VehicleWorkerInbound =
       type: 'advance'
       targetTime: number
       bodyCurves: TrajectoryCurve[]
+      /** Planned burn in progress: the engine cuts once `remaining` m/s is delivered. */
+      burn?: PlannedBurn
     }
   | { type: 'set-warp'; rate: number }
   | { type: 'set-throttle'; value: number }
@@ -152,6 +164,8 @@ export type VehicleWorkerOutbound =
       type: 'vehicle-trajectories'
       simTime: number
       curves: TrajectoryCurve[]
+      /** ΔV (m/s) delivered along the planned burn during this step. */
+      burnDeltaV?: number
     }
   | {
       type: 'vehicle-position'
@@ -172,6 +186,8 @@ export type VehicleWorkerOutbound =
   | {
       type: 'vehicle-controls'
       id: string
+      /** Body the craft is currently flown relative to. */
+      parentId: string
       throttle: number
       orientation: [number, number, number, number]
       angularVelocity: [number, number, number]
