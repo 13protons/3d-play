@@ -1,9 +1,9 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RenderPipeline as WebGPURenderPipeline } from 'three/webgpu'
-import { HalfFloatType } from 'three'
+import { HalfFloatType, Layers } from 'three'
 import type { Node, WebGPURenderer } from 'three/webgpu'
-import { float, pass, rtt, vec3 } from 'three/tsl'
+import { float, pass, rtt, vec3, vec4 } from 'three/tsl'
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js'
 import { lensflare } from 'three/examples/jsm/tsl/display/LensflareNode.js'
 import { useCameraStore } from '../state/camera'
@@ -12,6 +12,8 @@ import { evaluateCurve } from '../sim/curves'
 import { buildGodRays, type GodRaysControls } from './godRays'
 import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
+import { buildAtmosphere } from './sky/atmosphere'
+import { RENDER_LAYERS } from './renderLayers'
 
 /** God rays are a soft glow, so marching them at half resolution is enough. */
 const GOD_RAYS_SCALE = 0.5
@@ -69,14 +71,38 @@ export function RenderPipeline({
 
   const dpr = useThree((s) => s.viewport.dpr)
 
-  const { pipeline, disposables, godRays, raysTexture } = useMemo(() => {
+  // The atmosphere shaders are WGSL, so three's WebGL2 fallback goes without.
+  const hasWgsl = 'isWebGPUBackend' in gl.backend
+  const airBody = useTrajectoriesStore((s) => {
+    if (!hasWgsl || godRaysOrigin !== 'vehicle') return undefined
+    const vehicle = Object.values(s.vehicles)[0]
+    const parent = vehicle && s.bodies[vehicle.parentId]
+    return parent?.atmosphereRender ? parent : undefined
+  })
+
+  const { pipeline, disposables, godRays, raysTexture, air } = useMemo(() => {
     const pipeline = new WebGPURenderPipeline(gl)
     // MSAA belongs here, where there are edges; the canvas only receives a full-screen quad.
     const scenePass = pass(scene, camera, { samples: 4 })
-    const sceneColor = scenePass.getTextureNode('output')
+    const rawColor = scenePass.getTextureNode('output')
+    const air = airBody ? buildAtmosphere(airBody, rawColor, scenePass.getTextureNode('depth')) : null
+    // Flames leave no depth in the scene pass, so the haze would treat them as distant sky.
+    const plumePass = air ? pass(scene, camera, { samples: 4 }) : null
+    let sceneColor = rawColor
+    if (air && plumePass) {
+      const layers = new Layers()
+      layers.set(RENDER_LAYERS.plume)
+      plumePass.setLayers(layers)
+      // Reversed depth: larger is nearer.
+      const inFront = plumePass.getTextureNode('depth').r.greaterThanEqual(scenePass.getTextureNode('depth').r)
+      const plume = plumePass.getTextureNode('output').rgb.mul(inFront.select(float(1), float(0)))
+      sceneColor = (air.node as typeof rawColor).add(vec4(plume, 0)) as unknown as typeof rawColor
+    }
     // These nodes own GPU render targets that pipeline.dispose() does NOT free (it only disposes
     // the output quad material). Track them so the cleanup below releases them too.
     const disposables: Array<{ dispose: () => void }> = [scenePass]
+    if (air) disposables.push(air)
+    if (plumePass) disposables.push(plumePass)
     let godRays: GodRaysControls | null = null
     let raysTexture: ReturnType<typeof rtt> | null = null
     let output = sceneColor as ReturnType<typeof sceneColor.add>
@@ -90,7 +116,7 @@ export function RenderPipeline({
     }
     if (!withBloom && !withLensFlare) {
       pipeline.outputNode = output
-      return { pipeline, disposables, godRays, raysTexture }
+      return { pipeline, disposables, godRays, raysTexture, air }
     }
     const bloomPass = bloom(sceneColor, 0.8, 0.8, 2.0)
     disposables.push(bloomPass)
@@ -111,8 +137,8 @@ export function RenderPipeline({
       output = output.add(flare as unknown as Node<'color'>)
     }
     pipeline.outputNode = output
-    return { pipeline, disposables, godRays, raysTexture }
-  }, [gl, scene, camera, withBloom, withLensFlare, withGodRays, reversedDepth])
+    return { pipeline, disposables, godRays, raysTexture, air }
+  }, [gl, scene, camera, withBloom, withLensFlare, withGodRays, reversedDepth, airBody])
 
   useEffect(
     () => () => {
@@ -121,6 +147,12 @@ export function RenderPipeline({
     },
     [pipeline, disposables],
   )
+
+  // With no air there is no flame pass, so the main pass draws them.
+  useEffect(() => {
+    if (air) camera.layers.disable(RENDER_LAYERS.plume)
+    else camera.layers.enable(RENDER_LAYERS.plume)
+  }, [air, camera])
 
   useEffect(() => {
     raysTexture?.setSize(
@@ -131,6 +163,7 @@ export function RenderPipeline({
 
   useFrame(() => {
     if (godRays) updateGodRaysUniforms(godRays, camera, size.width / size.height, godRaysOrigin)
+    air?.update(gl, camera)
     pipeline.render()
   }, 1)
 

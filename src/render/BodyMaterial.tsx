@@ -27,12 +27,11 @@ import type { BodyMeta } from '../state/trajectories'
  *  - `'limb'` (default): the from-orbit limb glow — a fairly broad, bright rim that reads as
  *    the atmosphere ringing the planet disk. Right for the orbital view and the flying-high
  *    fallback sphere.
- *  - `'haze'`: a thin, gentle distance haze for the surface terrain — concentrated at the
- *    horizon and tinted to the sky's own horizon colour, so far ground softly fades into the
- *    dome instead of ending at a hard line. Avoids the broad blue-white wash `'limb'` produces
- *    on flat grazing ground.
+ *  - `'haze'`: a thin, gentle distance haze for the orbital map's terrain tiles. Avoids the
+ *    broad blue-white wash `'limb'` produces on flat grazing ground.
+ *  - `'none'`: the body the vehicle is at, whose air is drawn by sky/atmosphere.ts.
  */
-type RimMode = 'limb' | 'haze'
+type RimMode = 'limb' | 'haze' | 'none'
 
 interface BodyMaterialProps {
   body: BodyMeta
@@ -222,16 +221,16 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
 
   const atmosphere = body.atmosphereRender
-  if (atmosphere) {
+  if (atmosphere && rim !== 'none') {
     // fresnel → 1 at grazing incidence (the horizon / the planet's limb); gate to the lit side.
     const fresnel = positionWorld.sub(cameraPosition).normalize().dot(normalWorldGeometry).abs().oneMinus()
     const dayGate = sunOrientation.smoothstep(-0.5, 1)
     if (rim === 'haze') {
       // Thin, gentle horizon haze: high fresnel power keeps it near the limb, low strength keeps
-      // it subtle, tinted to the sky's own horizon colour so far ground fades into the dome.
+      // it subtle.
       // @types/three TSL gap: `color()` is typed Node<"color">, which mix() rejects (it wants
       // vec4-or-less). Coerce to vec3 — same runtime value (a colour is a vec3).
-      const haze = atmosphere.sky ? vec3(color(atmosphere.sky.horizon)) : vec3(...dayRimColor(atmosphere.rayleigh.coefficients))
+      const haze = atmosphere.hazeColor ? vec3(color(atmosphere.hazeColor)) : vec3(...dayRimColor(atmosphere.rayleigh.coefficients))
       const hazeMix = dayGate.mul(fresnel.pow(3)).mul(0.35).clamp(0, 1)
       lit = mix(lit, haze, hazeMix)
     } else {

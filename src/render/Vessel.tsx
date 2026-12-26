@@ -125,6 +125,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     const lit = controls.throttle > 0
     for (const f of flames.current.values()) {
       f.mesh.visible = lit && f.stage === stage
+      f.mesh.layers.set(RENDER_LAYERS.plume)
     }
   })
 
@@ -162,7 +163,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
                     map={PLUME_TEXTURE}
                     color="#ffd0a0"
                     transparent
-                    depthWrite={false}
+                    // The flame pass compares this depth with the scene's.
+                    depthWrite
                     blending={AdditiveBlending}
                     side={DoubleSide}
                   />

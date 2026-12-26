@@ -47,35 +47,22 @@ export interface AtmosphereRenderConfig {
     coefficients: [number, number, number]
     scaleHeight: number
   }
+  /** Dust and droplets. Per-metre, RGB, so dust can have a colour. */
   mie: {
-    coefficient: number
+    scattering: [number, number, number]
+    absorption: [number, number, number]
     scaleHeight: number
     /** Henyey-Greenstein anisotropy g (forward-scatter sun glow), 0..1. */
-    anisotropy: number
+    anisotropy: [number, number, number]
   }
-  sunIntensity: number
-  viewSamples: number
-  lightSamples: number
-  /**
-   * Cheap analytic sky-dome palette for the from-the-ground (vehicle) view — the
-   * good-enough stand-in for full scattering. Hex colours; absent on bodies with no
-   * walkable sky. Earth is blue day / red dusk; Mars inverts it (butterscotch day,
-   * blue dusk); Venus is uniformly ochre. See src/render/sky/VehicleSky.tsx.
-   */
-  sky?: AtmosphereSkyColors
-}
-
-export interface AtmosphereSkyColors {
-  /** Overhead day-sky colour. */
-  zenith: string
-  /** Pale haze colour at the horizon by day. */
-  horizon: string
-  /** Whitening immediately around the sun disc. */
-  sunHalo: string
-  /** Bright band toward the sun at low sun (Earth orange; Mars blue). */
-  lowSunGlow: string
-  /** Deep colour the sky base shifts toward near the horizon toward a low sun. */
-  lowSunDeep: string
+  /** A layer that only absorbs, fading linearly to nothing at `halfWidth` (Earth's ozone). */
+  absorption?: {
+    coefficients: [number, number, number]
+    centerHeight: number
+    halfWidth: number
+  }
+  /** Tint far ground fades toward on the orbital map. */
+  hazeColor?: string
 }
 
 export interface BodyMeta {

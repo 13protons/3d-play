@@ -17,6 +17,7 @@ import { computeFlightReferenceFrame, rotationAxisFromAxialTilt, surfaceFrame } 
 import {
   VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
+  DISTANT_BODY_APPARENT_SCALE,
   partEnvMapIntensityForSunlight,
   projectDistantSphere,
   type SunOccluder,
@@ -27,7 +28,6 @@ import {
 } from './lighting';
 import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
-import { AtmosphereLimb } from './sky/AtmosphereLimb';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
 import {
@@ -47,10 +47,6 @@ import { RenderPipeline } from './RenderPipeline';
 import { makeWebGPURenderer } from './webgpuRenderer';
 
 const SUN_RENDER_DISTANCE = 5e8;
-// Perceptual exaggeration cap for distant bodies (sun, moon, far planets) —
-// see distantBodyApparentScale. One shared factor keeps eclipse coverage
-// honest: sun and occluder inflate together.
-const DISTANT_BODY_APPARENT_SCALE = 2.5;
 
 // How far the vehicle camera may orbit out from the craft, as a multiple of the
 // parent body's radius. Tiny bodies cap on radius; larger ones hit the absolute
@@ -123,6 +119,7 @@ function VehicleBody({
   const camera = useThree((s) => s.camera);
   const viewport = useThree((s) => s.size);
   const body = useTrajectoriesStore((s) => s.bodies[bodyId]);
+  const isParent = useTrajectoriesStore((s) => s.vehicles[vehicleId]?.parentId === bodyId);
   const radius = body?.radius;
   const surfaceGeometry = useMemo(() => (radius != null ? createBodySurfaceGeometry(radius) : undefined), [radius]);
 
@@ -265,7 +262,7 @@ function VehicleBody({
           ref={meshRef}
           geometry={surfaceGeometry}
         >
-          <BodyMaterial body={body} />
+          <BodyMaterial body={body} rim={isParent ? 'none' : 'limb'} />
         </mesh>
       </group>
     </group>
@@ -477,15 +474,6 @@ function VehicleSceneContent() {
             visibleBodyIds={visibleBodyIds}
           />
         ))}
-      {/* Stylized atmosphere limb halo (analytic occlusion, reversed-Z-safe — validated in
-          src/spike/AtmosphereSpike). depthTest on: terrain occludes the over-ground bleed (reads
-          as a limb halo) and the vehicle occludes it; fades in with altitude. */}
-      {firstVehicle && (
-        <AtmosphereLimb
-          bodyId={firstVehicle.parentId}
-          vehicleId={firstVehicle.id}
-        />
-      )}
       {firstVehicle && (
         <PlanetTerrainTiles
           bodyId={firstVehicle.parentId}
