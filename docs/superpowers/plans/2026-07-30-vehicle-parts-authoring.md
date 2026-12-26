@@ -1294,6 +1294,8 @@ git commit -m "feat(parts): live lil-gui params with a saved params sidecar"
 
 ## Task 8: Full-stack assembly preview
 
+> **Skipped (2026-12-25).** The flight view already shows the assembled stack.
+
 **Files:**
 - Create: `src/parts/AssemblyPreview.tsx`
 - Modify: `src/sim/vehicle/mat3.ts` (add `quaternionFromMat3`)

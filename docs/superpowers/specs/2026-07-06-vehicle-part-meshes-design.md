@@ -1,5 +1,10 @@
 # Vehicle Part Meshes — procedural sandbox → baked assets
 
+> **Superseded in part** by
+> [2026-07-30-vehicle-parts-authoring-design.md](2026-07-30-vehicle-parts-authoring-design.md):
+> the manual "export, then move the .glb" step is replaced by a dev-only write
+> endpoint, and a missing mesh now degrades to its primitive.
+
 Replace the flat primitive shapes that render vehicle parts today with believable
 rocket hardware. Parts are **sculpted procedurally in an authoring sandbox**, then
 **baked to static `.glb` meshes** that ship in the repo. Gameplay **loads the baked
