@@ -37,7 +37,7 @@ const GOD_RAYS_SCALE = 0.5
  *    sensible standing on the ground (vehicle view); in the orbital map it keys off the bright
  *    HUD markers / node glyphs / orbit lines and smears them into ghosts, so it stays off.
  *    Implies bloom (the flare reads the bloom texture as its bright-source input).
- *  - `withGodRays`: screen-space crepuscular rays marched toward the sun's projected
+ *  - `withGodRays`: a soft glow around the sun's projected
  *    position, occluded by scene depth (see godRays.ts). The sun's screen uv and an
  *    off-screen fade are updated per frame from the sim state before the pipeline renders.
  *
