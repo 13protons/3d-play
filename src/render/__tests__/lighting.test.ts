@@ -134,6 +134,22 @@ describe('sunCoverageFraction', () => {
     ).toBe(0)
   })
 
+  it('puts a craft in low orbit in shadow as soon as the planet hides the sun', () => {
+    // 250 km up, Earth hides everything within asin(6371/6621) = 74 degrees of straight down.
+    const earth = { id: 'earth', position: [0, 0, 0] as [number, number, number], radius: 6_371_000 }
+    const coverageAt = (degreesPastNoon: number) => {
+      const angle = (degreesPastNoon * Math.PI) / 180
+      return sunCoverageFraction(
+        [6_621_000 * Math.cos(angle), 0, 6_621_000 * Math.sin(angle)],
+        [1.496e11, 0, 0],
+        6.96e8,
+        [earth],
+      )
+    }
+    expect(coverageAt(105)).toBe(0)
+    expect(coverageAt(107)).toBe(1)
+  })
+
   it('is 1 during totality (larger occluder centred on the sun)', () => {
     // Occluder at 10 units, radius 0.2 → angular 0.02, twice the sun's 0.01.
     expect(

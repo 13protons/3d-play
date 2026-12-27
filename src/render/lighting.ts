@@ -152,7 +152,8 @@ export function sunCoverageFraction(
     const oz = occluder.position[2] - observerPosition[2]
     const occDistance = Math.hypot(ox, oy, oz)
     if (occDistance === 0 || occDistance >= sunDistance) continue
-    const r = occluder.radius / occDistance // occluder angular radius
+    // asin, not the small-angle ratio: from low orbit a planet fills most of the sky.
+    const r = Math.asin(Math.min(1, occluder.radius / occDistance)) // occluder angular radius
 
     const cos = (sx * ox + sy * oy + sz * oz) / (sunDistance * occDistance)
     const d = Math.acos(Math.min(1, Math.max(-1, cos))) // angular separation

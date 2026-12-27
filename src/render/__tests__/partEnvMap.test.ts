@@ -44,6 +44,14 @@ describe('partEnvMapPixels', () => {
     expect(zenith).toBeGreaterThan(nadir * 2)
   })
 
+  it('has no hard horizon, which smooth metal would show as a line across the craft', () => {
+    const data = partEnvMapPixels()
+    for (let row = 1; row < PART_ENV_MAP_HEIGHT; row++) {
+      const step = luminance(pixel(data, PART_ENV_MAP_WIDTH, row)) - luminance(pixel(data, PART_ENV_MAP_WIDTH, row - 1))
+      expect(Math.abs(step)).toBeLessThan(12)
+    }
+  })
+
   it('is rotationally uniform, so vehicle heading cannot swing the reflection', () => {
     const width = 8
     const data = partEnvMapPixels(width, 4)
