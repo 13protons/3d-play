@@ -178,7 +178,7 @@ describe('tile selection', () => {
     expect(holding(cover(5000), from(300_000))).toBe(0)
   })
 
-  it('asks first for what the path needs soonest, coarse to fine, then for the largest errors', () => {
+  it('asks for the coarsest tiles, then what the path needs soonest, coarse to fine, then the largest errors', () => {
     const start = selectTiles(view(above(direction(7), 1000)), BODY, () => undefined)
     expect(start.missing).toHaveLength(start.cover.length)
     expect(start.cover.every((id) => id.lod === 2)).toBe(true)
@@ -194,23 +194,23 @@ describe('tile selection', () => {
     const smooth = { radius: RADIUS, lowest: -1, highest: 1 }
     const { missing } = selectTiles({ ...interest, maxTiles: 400 }, smooth, (id) => id.lod < 8 && key(id) !== far ? everywhere(id) : undefined)
     const place = (at: Vec3, lod: number) => missing.findIndex((id) => key(id) === key(tileAt('moon', at, lod)))
-    expect(place(near(0), 8)).toBeGreaterThanOrEqual(0)
+    expect(place(near(-1), 2)).toBe(0)
+    expect(place(near(0), 8)).toBeGreaterThan(0)
     expect(place(near(0.01), 8)).toBeGreaterThan(place(near(0), 8))
     expect(place(near(0.02), 8)).toBeGreaterThan(place(near(0.01), 8))
-    expect(place(near(-1), 2)).toBeGreaterThan(place(near(0.02), 8))
-    // Off the path: the missing root, then children of the parents with the largest error.
-    const rest = missing.slice(place(near(-1), 2) + 1).map((id) => {
+    // Off the path: children of the parents with the largest error.
+    const rest = missing.slice(place(near(0.02), 8) + 1).map((id) => {
       const parent = tileParent(id)!
       return everywhere(parent).heightError / Math.max(1, distanceToTile(interest.eye, parent, RADIUS, everywhere(parent)))
     })
     expect(new Set(rest).size).toBeGreaterThan(1)
     expect(rest).toEqual([...rest].sort((x, y) => y - x))
 
-    // On the ground at a cube corner three roots are needed at once; the one not held comes before finer tiles.
+    // On the ground at a cube corner three faces are needed at once; the one held least comes first.
     const corner = faceToDirection('px', 1, 1)
-    const touching = selectTiles(contact(above(corner, 0), []), smooth, (id) => id.face !== 'pz' && id.face !== 'nz' && id.lod < 6 ? everywhere(id) : undefined)
-    expect(touching.missing[0].lod).toBe(2)
-    expect(touching.missing[1].lod).toBe(6)
+    const touching = selectTiles({ ...contact(above(corner, 0), []), maxTiles: 400 }, smooth, (id) => id.lod < (tileAt('moon', corner, 0).face === id.face ? 6 : 4) ? everywhere(id) : undefined)
+    const levels = touching.missing.slice(0, 3).map((id) => id.lod)
+    expect(levels).toEqual([4, 4, 6])
   })
 
   it('settles on the tiles it would choose with every tile held', () => {
@@ -272,8 +272,8 @@ describe('tile selection on the real Moon', () => {
   async function settle(interest: TerrainInterest, batch = Infinity) {
     const held = new Map<string, TerrainTile>()
     for (;;) {
-      const { cover, missing } = selectTiles(interest, ground, (id) => held.get(key(id)))
-      if (!missing.length) return { cover, order: [...held.values()].map(({ id }) => id) }
+      const { cover, missing, maxErrorRadians } = selectTiles(interest, ground, (id) => held.get(key(id)))
+      if (!missing.length) return { cover, maxErrorRadians, order: [...held.values()].map(({ id }) => id) }
       for (const id of missing.slice(0, batch)) held.set(key(id), await build(id))
     }
   }
@@ -301,7 +301,7 @@ describe('tile selection on the real Moon', () => {
     const eye = above(down, maxHeight + 1000)
     const landing = [{ position: above(down, minHeight), secondsAhead: 5 }]
     const dive = [{ position: above(down, minHeight), secondsAhead: 20 }]
-    for (const [interest, most] of [[view(eye, { path: landing }), 60], [contact(above(down, maxHeight + 50_000), dive), 30]] as const) {
+    for (const [interest, most] of [[view(eye, { path: landing }), 60], [contact(above(down, maxHeight + 50_000), dive), 130]] as const) {
       const { cover, order } = await settle(interest, 1)
       expect(levelAt(cover, down)).toBe(16)
       expect(cover.length).toBeLessThanOrEqual(interest.maxTiles)
@@ -311,5 +311,24 @@ describe('tile selection on the real Moon', () => {
       for (const id of cover) for (let at: TileId | null = id; at && at.lod >= 2; at = tileParent(at)) needed.add(key(at))
       expect(new Set(order.map(key))).toEqual(needed)
     }
+  }, 60_000)
+  it('keeps the whole view sharp on a low, fast pass, and the ground under the craft finest', async () => {
+    // 1.7 km/s for 20 s, always 100 m over the ground: far more of the finest ground than the budget holds.
+    const [start, side] = [direction(7), direction(8)]
+    const away = side.map((value, i) => value - start[i] * cosine(side, start)) as Vec3
+    const path: TerrainInterest['path'] = []
+    for (let i = 0; i < 64; i++) {
+      const secondsAhead = (i * 20) / 63
+      const at = start.map((value, k) => value + (away[k] / Math.hypot(...away)) * Math.tan((1700 * secondsAhead) / RADIUS)) as Vec3
+      await ground.prepare(tileAt('moon', at, 16), 3)
+      path.push({ position: above(at, ground.height(at, 3) + 100), secondsAhead })
+    }
+    const interest = view(path[0].position, { path })
+    const { cover, maxErrorRadians, order } = await settle(interest, 1)
+    expect(cover.length).toBeLessThanOrEqual(400)
+    expect(levelAt(cover, start)).toBe(16)
+    expect(maxErrorRadians).toBeLessThan(12 * PIXEL)
+    expect(order.findLastIndex((id) => id.lod === 2) + 1).toBeLessThanOrEqual(16)
+    expect(order.findIndex((id) => key(id) === key(tileAt('moon', start, 16))) + 1).toBeLessThanOrEqual(80)
   }, 60_000)
 })

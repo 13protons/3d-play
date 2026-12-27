@@ -24,7 +24,11 @@ interface Candidate {
   neededIn: number
   /** The tile's error over its distance; until it is held, its parent's, by which it was asked for. */
   error: number
+  turn: number
 }
+
+/** Whose turn it is to be split and built. The coarsest tiles come first, or there would be no ground at all. */
+const TURN = { coarsest: 0, path: 1, error: 2, restOfPath: 3 }
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
@@ -125,23 +129,31 @@ export function selectTiles(
     return Infinity
   }
 
+  const onPath = ({ neededIn }: Candidate) => neededIn < Infinity
+  const tooCoarse = ({ error }: Candidate) => error > maxErrorRadians
+  const bySoonest = (a: Candidate, b: Candidate) => a.neededIn === b.neededIn ? 0 : a.neededIn - b.neededIn
+  const byError = (a: Candidate, b: Candidate) => b.error - a.error
+
   const cover: TileId[] = []
   const missing: Candidate[] = []
   const open: Candidate[] = []
   const wholeBody: HeldTile = { heightError: highest - lowest, minHeight: lowest, maxHeight: highest }
-  const add = (id: TileId, parent?: Candidate) => {
+  const add = (id: TileId, turn: number, parent?: Candidate) => {
     const tile = held(id)
     // The parent's heights hold for a tile that is not here yet.
     const known = tile ?? parent?.tile ?? wholeBody
+    const needed = parent?.neededIn === Infinity ? Infinity : neededIn(id, known)
     const candidate: Candidate = {
       id,
       tile,
-      neededIn: parent?.neededIn === Infinity ? Infinity : neededIn(id, known),
+      neededIn: needed,
       // Under a metre away counts as a metre, so that the error stays a number to compare.
       error: !tile && parent ? parent.error : known.heightError / Math.max(1, distanceToTile(eye, id, radius, known)),
+      // A tile off the path, split off beside one on it, can wait for its error's turn.
+      turn: parent && needed === Infinity ? Math.max(turn, TURN.error) : turn,
     }
     if (!tile) missing.push(candidate)
-    if (tile && id.lod < FINEST_LEVEL && (candidate.neededIn < Infinity || candidate.error > maxErrorRadians)) open.push(candidate)
+    if (tile && id.lod < FINEST_LEVEL && (onPath(candidate) || tooCoarse(candidate))) open.push(candidate)
     else cover.push(id)
   }
 
@@ -150,33 +162,35 @@ export function selectTiles(
     for (let y = 0; y < count; y++) {
       for (let x = 0; x < count; x++) {
         const id = { bodyId, face, lod: COARSEST_LEVEL, x, y }
-        if (inSight(id)) add(id)
+        if (inSight(id)) add(id, TURN.coarsest)
       }
     }
   }
 
   // Ties go to the one added first, which depends on nothing but the arguments.
-  const urgency = (a: Candidate, b: Candidate) =>
-    (a.neededIn === b.neededIn ? 0 : a.neededIn - b.neededIn) || b.error - a.error
   // shortcut: looks through every open tile for each split, use a heap past about 2000 tiles
-  while (open.length) {
-    let next = 0
-    for (let i = 1; i < open.length; i++) if (urgency(open[i], open[next]) < 0) next = i
-    const parent = open[next]
-    const children = tileChildren(parent.id).filter(inSight)
-    if (cover.length + open.length - 1 + children.length > maxTiles) break
-    open.splice(next, 1)
-    for (const child of children) add(child, parent)
+  const split = (turn: number, limit: number, wanted: (one: Candidate) => boolean, urgency: (a: Candidate, b: Candidate) => number) => {
+    for (;;) {
+      const parent = open.reduce<Candidate | null>((first, one) => wanted(one) && (!first || urgency(one, first) < 0) ? one : first, null)
+      if (!parent) return
+      const children = tileChildren(parent.id).filter(inSight)
+      if (cover.length + open.length - 1 + children.length > limit) return
+      open.splice(open.indexOf(parent), 1)
+      for (const child of children) add(child, turn, parent)
+    }
   }
+  const pathFirst = (a: Candidate, b: Candidate) => bySoonest(a, b) || byError(a, b)
+  // The path may take only half before the rest of the view has had its share, or a low, fast pass would take it all.
+  split(TURN.path, maxTiles / 2, onPath, pathFirst)
+  split(TURN.error, maxTiles, tooCoarse, byError)
+  split(TURN.restOfPath, maxTiles, onPath, pathFirst)
 
-  // What the path needs goes coarse to fine. The rest starts with the coarsest level, then keeps the order of
-  // splitting, so that no tile is built which the budget would drop later.
-  const step = ({ id, neededIn }: Candidate) => neededIn < Infinity ? id.lod : Math.min(id.lod, COARSEST_LEVEL + 1)
-  const sooner = (a: Candidate, b: Candidate) =>
-    (a.neededIn === b.neededIn ? step(a) - step(b) : a.neededIn - b.neededIn) || b.error - a.error
+  // Built in the order they were split, so that hardly any tile is built which the budget would drop later.
+  const buildOrder = (a: Candidate, b: Candidate) =>
+    a.turn - b.turn || (a.turn === TURN.error ? 0 : bySoonest(a, b) || a.id.lod - b.id.lod) || byError(a, b)
   return {
     cover: [...cover, ...open.map(({ id }) => id)],
-    missing: missing.sort(sooner).map(({ id }) => id),
+    missing: missing.sort(buildOrder).map(({ id }) => id),
     maxErrorRadians: open.reduce((most, { error }) => Math.max(most, error), maxErrorRadians),
   }
 }

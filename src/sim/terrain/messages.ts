@@ -27,7 +27,10 @@ export interface TerrainInterest {
   eye: Vec3
   /** Where the craft will be, soonest first; may be empty. */
   path: { position: Vec3; secondsAhead: number }[]
-  /** A tile's heightError over its distance from the eye, at most. */
+  /**
+   * A tile's heightError over its distance from the eye, at most. It is served before all but the
+   * soonest of the path, so contact must ask loosely, 0.1 or so, to keep its budget for the path.
+   */
   maxErrorRadians: number
   /** The finest level is wanted within this many metres of the eye and of the whole path. */
   finestWithin: number
