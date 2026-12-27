@@ -5,7 +5,7 @@ import type { BodyManifest, Ground } from './ground'
 import type { LoadBytes } from './mapLayers'
 import { retryDelay } from './messages'
 import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile } from './messages'
-import { selectTiles } from './select'
+import { COARSEST_LEVEL, selectTiles } from './select'
 import type { HeldTile } from './select'
 import { buildTile, pointSpacing } from './tile'
 
@@ -20,8 +20,10 @@ const MAX_BUILT = 1000
 interface Body {
   /** Null while it opens. */
   ground: Ground | null
-  /** Files on their way, and whether each has failed so far. */
-  files: Map<string, boolean>
+  /** Whether a `describe` waits for it to open. */
+  asked: boolean
+  /** Files on their way, and why each has failed, if it has. */
+  files: Map<string, string | null>
 }
 
 interface Want {
@@ -57,7 +59,11 @@ export class TerrainServer {
   }
 
   receive(request: TerrainRequest): void {
-    if (request.type === 'describe') this.describe(request.bodyId)
+    if (request.type === 'describe') {
+      const body = this.open(request.bodyId)
+      if (body.ground) this.describe(body, body.ground)
+      else body.asked = true
+    }
     else if (request.type === 'interest') this.want(request.interest)
     else if (request.type === 'cancel') {
       if (this.isNew(request.id, request.revision)) this.wants.delete(request.id)
@@ -89,14 +95,13 @@ export class TerrainServer {
     // The turn goes on, or interests that change faster than it ends would only ever get tiles for the path.
     const kept = last?.interest.bodyId === interest.bodyId ? last : { turn: [], missing: [], used: new Set<string>(), lastCover: '' }
     this.wants.set(interest.id, { ...kept, interest, stale: true })
-    if (!this.bodies.has(interest.bodyId)) this.describe(interest.bodyId)
+    this.open(interest.bodyId)
   }
 
-  private describe(bodyId: string): void {
+  private open(bodyId: string): Body {
     const known = this.bodies.get(bodyId)
-    if (known?.ground) this.sayReady(known.ground)
-    if (known) return
-    const body: Body = { ground: null, files: new Map() }
+    if (known) return known
+    const body: Body = { ground: null, asked: false, files: new Map() }
     this.bodies.set(bodyId, body)
     const path = `/data/bodies/${bodyId}/manifest.json`
     void this.fetch(bodyId, body, path, async () => {
@@ -106,39 +111,44 @@ export class TerrainServer {
       } catch (error) {
         throw new Error(`Could not open ${path}: ${error}`, { cause: error })
       }
-      this.sayReady(body.ground)
     })
+    return body
   }
 
-  private sayReady({ bodyId, version, radius, lowest, highest }: Ground): void {
-    this.reply({ type: 'body', bodyId, version, radius, lowest, highest })
+  private describe({ files }: Body, { bodyId, version, radius, lowest, highest }: Ground): void {
+    const trouble = [...files.values()].find((reason) => reason !== null) ?? null
+    this.reply({ type: 'body', bodyId, sequence: ++this.sequence, version, radius, lowest, highest, trouble })
   }
 
   /** Tries until the file is here or no longer wanted. */
   private async fetch(bodyId: string, body: Body, path: string, load: () => Promise<void>): Promise<void> {
     if (body.files.has(path)) return
-    body.files.set(path, false)
+    const opening = !body.ground
+    body.files.set(path, null)
     for (let failures = 1; ; failures++) {
       try {
         await load()
         break
       } catch (error) {
-        if (failures === 1) this.reply({ type: 'error', bodyId, message: (error as Error).message })
-        body.files.set(path, true)
+        const { message } = error as Error
+        if (failures === 1) this.reply({ type: 'error', bodyId, sequence: ++this.sequence, message })
+        body.files.set(path, message)
         await new Promise((resolve) => { setTimeout(resolve, retryDelay(failures)) })
-        if (body.ground && !this.isWanted(body.ground, path)) break
+        if (!this.isWanted(bodyId, body, path)) break
       }
     }
     const failed = body.files.get(path)
     body.files.delete(path)
-    if (failed && body.ground && ![...body.files.values()].includes(true)) this.sayReady(body.ground)
+    if (!body.ground) this.bodies.delete(bodyId)
+    else if (opening || failed) this.describe(body, body.ground)
     for (const want of this.wants.values()) want.stale = true
     this.wake()
   }
 
-  private isWanted(ground: Ground, path: string): boolean {
-    return [...this.wants.values()].some(({ interest, missing }) =>
-      interest.bodyId === ground.bodyId && missing.some((id) => this.filesFor(ground, id).includes(path)))
+  private isWanted(bodyId: string, { ground, asked }: Body, path: string): boolean {
+    const wants = [...this.wants.values()].filter(({ interest }) => interest.bodyId === bodyId)
+    if (!ground) return asked || wants.length > 0
+    return wants.some(({ missing }) => missing.some((id) => this.filesFor(ground, id).includes(path)))
   }
 
   /** The tile to build first for this one: its highest ancestor that is not here, or itself. */
@@ -202,9 +212,11 @@ export class TerrainServer {
     want.used = used
     // A parent drawn for one missing child hides the ground under the other three, so in a view a family once
     // begun goes first. A fast flight would otherwise leave its last child, and so all of it, for good.
-    const begun = new Set(want.interest.cullBeyondHorizon ? missing.filter((one) =>
-      tileChildren(tileParent(one)!).some((child) => this.sent.has(tileKey(child, ground.version)))) : [])
-    want.missing = [...begun, ...missing.filter((one) => !begun.has(one))]
+    // Only the coarsest tiles come before, as nothing can stand in for them.
+    const isBegun = (one: TileId) => tileChildren(tileParent(one)!).some((child) => this.sent.has(tileKey(child, ground.version)))
+    want.missing = want.interest.cullBeyondHorizon
+      ? [...new Set([...missing.filter(({ lod }) => lod === COARSEST_LEVEL), ...missing.filter(isBegun), ...missing])]
+      : missing
     for (const one of want.missing) {
       if (want.turn.length === TURN) break
       if (this.canBuild(body, ground, one)) want.turn.push(one)
@@ -224,8 +236,10 @@ export class TerrainServer {
     const recall = (key: string) => {
       const tile = this.built.get(key)
       // To the end of the line.
-      if (tile) this.built.delete(key)
-      if (tile) this.built.set(key, tile)
+      if (tile) {
+        this.built.delete(key)
+        this.built.set(key, tile)
+      }
       return tile
     }
     const key = tileKey(id, ground.version)

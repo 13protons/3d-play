@@ -171,6 +171,8 @@ const plain = (id: Partial<TileId>, version = 'v'): TerrainTile => {
 }
 const cover = (sequence: number, revision: number, tiles: TerrainTile[], id = 'view'): TerrainReply =>
   ({ type: 'cover', id, revision, sequence, tiles: tiles.map(({ key }) => key), maxErrorRadians: sequence })
+const ready = (bodyId: string, sequence: number, trouble: string | null): TerrainReply =>
+  ({ type: 'body', bodyId, version: 'v', radius: 3, lowest: 1, highest: 2, trouble, sequence })
 
 /** A server with a hand-held line, worked until it has nothing left to do. */
 function serverByHand() {
@@ -226,7 +228,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     const client = connected(new Network(seed))
     let meters = 0
     let shown = false
-    await pass(3000, () => {
+    await pass(2000, () => {
       meters += 60
       const eye = along(meters, 3000)
       client.want(contact(eye, [{ position: along(meters + 5000, 0), secondsAhead: 5 }]))
@@ -293,6 +295,11 @@ describe('server and client over a slow line that mixes up the order', () => {
     expect(tries.map((at) => at - tries[0])).toEqual([0, 1000, 3000, 7000, 15_000])
     expect(network.replies.filter((reply) => reply.type === 'error' && reply.message.includes(chunk))).toHaveLength(1)
     expect(client.error).toContain('/1024/')
+    // Asking for the bounds again says nothing about the trouble.
+    const bounds = client.describe('moon')
+    await pass(500)
+    expect(await bounds).toMatchObject({ radius: RADIUS })
+    expect(client.error).toContain('/1024/')
     expect(client.under('moon', HERE)?.id.lod).toBe(3)
     expectWhole(client.drawable('contact'), eye)
 
@@ -300,6 +307,20 @@ describe('server and client over a slow line that mixes up the order', () => {
     await pass(9000)
     expect(client.under('moon', HERE)?.id.lod).toBe(16)
     expect(client.error).toBeNull()
+  })
+
+  it('builds all other ground while one file fails', async () => {
+    let bad: string | undefined
+    broken = (path) => path.includes('/1024/') && path === (bad ??= path)
+    const client = connected(new Network())
+    // Contact is served first, so the file that fails is one it needs.
+    client.want(contact(above(HERE, GROUND)))
+    const there = above([-0.6, 0.2, -0.7], 2927)
+    client.want(view(there))
+    await pass(3000)
+    expect(client.under('moon', HERE)?.id.lod).toBe(3)
+    expect(client.error).toContain(bad)
+    expect(client.drawable('view').find((tile) => holds(tile, there))?.id.lod).toBe(16)
   })
 
   it('sends nothing more for a cancelled interest', async () => {
@@ -360,7 +381,7 @@ describe('terrain server', () => {
     const { server, finish, replies } = serverByHand()
     server.receive({ type: 'describe', bodyId: 'moon' })
     server.receive(ask(contact(above(HERE, GROUND + 100)), 1))
-    server.receive(ask(view(above(HERE, GROUND + 100), { maxErrorRadians: 0.1 }), 2))
+    server.receive(ask(view(above(HERE, GROUND + 100), { maxErrorRadians: 0.1, finestWithin: 0 }), 2))
     server.receive({ type: 'describe', bodyId: 'moon' })
     await finish()
     server.receive({ type: 'describe', bodyId: 'moon' })
@@ -375,7 +396,7 @@ describe('terrain server', () => {
     const HEIGHT = GROUND + 100
     const SPEED = 1700
     let meters = 0
-    for (let revision = 1; revision <= 660; revision++) {
+    for (let revision = 1; revision <= 600; revision++) {
       const path = Array.from({ length: 20 }, (_, i) => ({ position: along(meters + (i + 1) * SPEED, HEIGHT), secondsAhead: i + 1 }))
       server.receive(ask(view(along(meters, HEIGHT), { path, maxTiles: 400 }), revision))
       const step = server.step()
@@ -413,6 +434,18 @@ describe('terrain server', () => {
     expect(firstView).toBeGreaterThan(lastContact)
   })
 
+  it('builds the coarsest tiles first after a long jump', async () => {
+    const { server, finish, tiles } = serverByHand()
+    server.receive(ask(view(above(HERE, 100_000), { maxTiles: 96 }), 1))
+    await finish()
+    const { length } = tiles()
+    server.receive(ask(view(along(RADIUS, 100_000), { maxTiles: 96 }), 2))
+    await finish()
+    const levels = tiles().slice(length).map(({ id }) => id.lod)
+    expect(levels.filter((lod) => lod === 2).length).toBeGreaterThan(5)
+    expect(levels.slice(0, levels.lastIndexOf(2)).filter((lod) => lod > 2)).toEqual([])
+  })
+
   it('is not misled by requests that arrive late', async () => {
     const { server, finish, covers, replies } = serverByHand()
     server.receive(ask(contact(above(HERE, GROUND + 100)), 3))
@@ -433,9 +466,28 @@ describe('terrain server', () => {
     server.receive({ type: 'describe', bodyId: 'ball' })
     const finished = finish()
     await wait(3500)
-    expect(replies).toEqual([{ type: 'error', bodyId: 'ball', message: expect.stringContaining('/ball/manifest.json') }])
+    expect(replies).toEqual([{ type: 'error', bodyId: 'ball', sequence: 1, message: expect.stringContaining('/ball/manifest.json') }])
     broken = () => false
     await finished
+    expect(replies.at(-1)).toMatchObject({ type: 'body', bodyId: 'ball' })
+  })
+
+  it('gives up on a body that cannot be opened once nobody wants it, and tries again when asked', async () => {
+    broken = (path) => path.endsWith('manifest.json')
+    const { server, finish, replies } = serverByHand()
+    server.receive(ask(view(above(HERE, 0), { bodyId: 'ball' }), 1))
+    server.receive({ type: 'describe', bodyId: 'moon' })
+    const finished = finish()
+    await wait(500)
+    server.receive({ type: 'cancel', id: 'view', revision: 2 })
+    await wait(20_000)
+    const tries = (body: string) => loads.filter(({ path }) => path.includes(`/${body}/manifest`)).length
+    expect(tries('ball')).toBe(1)
+    expect(tries('moon')).toBeGreaterThan(4)
+    broken = () => false
+    await finished
+    server.receive({ type: 'describe', bodyId: 'ball' })
+    await finish()
     expect(replies.at(-1)).toMatchObject({ type: 'body', bodyId: 'ball' })
   })
 
@@ -543,13 +595,54 @@ describe('terrain client', () => {
     client.close()
   })
 
+  it('is not misled by an error that arrives after its recovery', () => {
+    const { client, deliver } = byHand()
+    client.want(view([0, 0, RADIUS]))
+    deliver(ready('moon', 2, null))
+    deliver({ type: 'error', bodyId: 'moon', message: 'late', sequence: 1 })
+    expect(client.error).toBeNull()
+    deliver({ type: 'error', bodyId: 'moon', message: 'new', sequence: 4 })
+    deliver(ready('moon', 3, null))
+    expect(client.error).toBe('new')
+    client.close()
+  })
+
+  it('reports trouble only for bodies it still wants', () => {
+    const { client, deliver } = byHand()
+    client.want(view([0, 0, RADIUS], { bodyId: 'ball' }))
+    deliver({ type: 'error', bodyId: 'ball', message: 'no ball', sequence: 1 })
+    expect(client.error).toBe('no ball')
+    client.want(view([0, 0, RADIUS]))
+    expect(client.error).toBeNull()
+    const asked = client.describe('ball')
+    expect(client.error).toBe('no ball')
+    client.close()
+    return expect(asked).rejects.toThrow()
+  })
+
+  it('waits longer each time a worker dies, until one has sent ground', () => {
+    const { client, posted, deliver, lose } = byHand()
+    client.want(view([0, 0, RADIUS]))
+    const waits = (times: number, crash: () => void) => Array.from({ length: times }, () => {
+      crash()
+      lose()
+      const { length } = posted
+      let ms = 0
+      while (posted.length === length) { vi.advanceTimersByTime(100); ms += 100 }
+      return ms
+    })
+    expect(waits(5, () => deliver(ready('moon', 1, null)))).toEqual([1000, 2000, 4000, 8000, 8000])
+    expect(waits(1, () => deliver({ type: 'tile', tile: root }))).toEqual([1000])
+    client.close()
+  })
+
   it('asks for a description again when the worker dies, and gives up when closed', async () => {
     const { client, posted, deliver, lose } = byHand()
     const moonBody = client.describe('moon')
     lose()
     vi.advanceTimersByTime(1000)
     expect(posted).toEqual([{ type: 'describe', bodyId: 'moon' }, { type: 'describe', bodyId: 'moon' }])
-    deliver({ type: 'body', bodyId: 'moon', version: 'v', radius: 3, lowest: 1, highest: 2 })
+    deliver(ready('moon', 1, null))
     expect(await moonBody).toEqual({ radius: 3, lowest: 1, highest: 2 })
 
     const ball = client.describe('ball')

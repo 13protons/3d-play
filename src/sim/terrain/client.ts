@@ -45,7 +45,8 @@ export class TerrainClient {
   private readonly tiles = new Map<string, TerrainTile>()
   private readonly versions = new Map<string, string>()
   private readonly questions = new Map<string, Question>()
-  private readonly failures = new Map<string, string>()
+  /** Why each body's ground is late, or null, and the reply that said so. */
+  private readonly troubles = new Map<string, { sequence: number; message: string | null }>()
   private readonly listeners = new Set<(tile: TerrainTile) => void>()
 
   constructor(connect: () => TerrainTransport) {
@@ -53,9 +54,11 @@ export class TerrainClient {
     this.open()
   }
 
-  /** Why ground is late, while it is; null when all is well. */
+  /** Why ground asked for is late, while it is; null when all is well. */
   get error(): string | null {
-    return this.transport ? this.failures.values().next().value ?? null : 'The terrain server stopped'
+    if (!this.transport) return 'The terrain server stopped'
+    const wanted = [...this.questions.keys(), ...[...this.wants.values()].map(({ interest }) => interest.bodyId)]
+    return wanted.map((bodyId) => this.troubles.get(bodyId)?.message).find(Boolean) ?? null
   }
 
   describe(bodyId: string): Promise<BodyBounds> {
@@ -136,10 +139,9 @@ export class TerrainClient {
   private open(): void {
     const transport = this.connect()
     this.transport = transport
-    this.failures.clear()
+    this.troubles.clear()
     transport.onReply((reply) => {
       if (this.transport !== transport) return
-      this.losses = 0
       this.receive(reply)
     })
     transport.onLost(() => {
@@ -172,17 +174,23 @@ export class TerrainClient {
   private receive(reply: TerrainReply): void {
     if (reply.type === 'tile') this.keep(reply.tile)
     else if (reply.type === 'cover') this.cover(reply)
-    else if (reply.type === 'error') this.failures.set(reply.bodyId, reply.message)
+    else if (reply.type === 'error') this.hear(reply.bodyId, reply.sequence, reply.message)
     else {
-      const { bodyId, version, radius, lowest, highest } = reply
+      const { bodyId, sequence, version, radius, lowest, highest, trouble } = reply
       this.versions.set(bodyId, version)
-      this.failures.delete(bodyId)
+      this.hear(bodyId, sequence, trouble)
       this.questions.get(bodyId)?.resolve({ radius, lowest, highest })
       this.questions.delete(bodyId)
     }
   }
 
+  private hear(bodyId: string, sequence: number, message: string | null): void {
+    if (sequence > (this.troubles.get(bodyId)?.sequence ?? 0)) this.troubles.set(bodyId, { sequence, message })
+  }
+
   private keep(tile: TerrainTile): void {
+    // Only now has the server shown that it works: one can answer and still fail at its first tile.
+    this.losses = 0
     // A new server does not know what the last one sent.
     if (this.tiles.has(tile.key)) return
     this.tiles.set(tile.key, tile)

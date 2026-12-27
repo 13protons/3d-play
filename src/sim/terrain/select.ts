@@ -2,7 +2,7 @@ import { CUBE_FACES, faceToDirection, tileChildren, warp } from './cube'
 import type { CubeFace, TileId, Vec3 } from './cube'
 import type { TerrainInterest, TerrainTile } from './messages'
 
-const COARSEST_LEVEL = 2
+export const COARSEST_LEVEL = 2
 export const FINEST_LEVEL = 16
 
 export type HeldTile = Pick<TerrainTile, 'heightError' | 'minHeight' | 'maxHeight'>

@@ -47,13 +47,13 @@ export type TerrainRequest =
   | { type: 'cancel'; id: string; revision: number }
   | { type: 'dropped'; keys: string[] }
 
+/** `sequence` rises from reply to reply, so that one overtaken by a newer one can be told. */
 export type TerrainReply =
-  /** The body is ready; also sent when files that failed are no longer waited for. */
-  | { type: 'body'; bodyId: string; version: string; radius: number; lowest: number; highest: number }
-  /** `sequence` rises with every cover, as one revision gets many and they can arrive in any order. */
+  /** The body's bounds, and why some of its ground is late, or null. Sent again whenever a failed file is done with. */
+  | { type: 'body'; bodyId: string; sequence: number; version: string; radius: number; lowest: number; highest: number; trouble: string | null }
   | { type: 'cover'; id: string; revision: number; sequence: number; tiles: string[]; maxErrorRadians: number }
   | { type: 'tile'; tile: TerrainTile }
-  | { type: 'error'; bodyId: string; message: string }
+  | { type: 'error'; bodyId: string; sequence: number; message: string }
 
 /** A line to one server. Messages may arrive in any order. */
 export interface TerrainTransport {
