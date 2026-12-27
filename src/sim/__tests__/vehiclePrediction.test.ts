@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { predictVehicleOrbit } from '../orbital/vehiclePrediction'
+import { orbitAhead, predictVehicleOrbit } from '../orbital/vehiclePrediction'
 
 const earthGm = 3.98600435436e14
 const moonGm = 4.902800066e12
@@ -221,5 +221,36 @@ describe('predictVehicleOrbit', () => {
     expect(prediction.status).toBe('strong-perturbation')
     expect(prediction.perturbingBodyId).toBe('heavy-neighbor')
     expect(prediction.warnings).toContain('strong-perturbation:heavy-neighbor')
+  })
+})
+
+describe('paths still falling inward', () => {
+  const body = { id: 'b', gm: 4e14, radius: 6.4e6, soiRadius: 9e8, position: [0, 0, 0] as [number, number, number], velocity: [0, 0, 0] as [number, number, number] }
+  const radii = (points: number[][]) => points.map((p) => Math.hypot(p[0], p[1], p[2]))
+  const from = [3e8, 0, 0] as [number, number, number]
+
+  it('starts an escape line at the craft, not past the low point', () => {
+    const { points } = predictVehicleOrbit({ vehicle: { position: from, velocity: [-3000, 0, 300] }, parent: body, bodies: [] })
+    expect(points[0][0]).toBeCloseTo(3e8, -2)
+    expect(Math.min(...radii(points))).toBeLessThan(1e8)
+  })
+
+  it('orbitAhead runs through the next low and high points, and never retraces the way in', () => {
+    const points = orbitAhead({ position: from, velocity: [-500, 0, 700] }, body)
+    const r = radii(points)
+    const low = r.indexOf(Math.min(...r))
+    expect(r[0]).toBeCloseTo(3e8, -2)
+    expect(low).toBeGreaterThan(0)
+    expect(r.indexOf(Math.max(...r))).toBe(r.length - 1)
+  })
+
+  it('orbitAhead stops at the ground', () => {
+    const r = radii(orbitAhead({ position: from, velocity: [-500, 0, 10] }, body))
+    expect(r[r.length - 1]).toBeCloseTo(body.radius, -1)
+  })
+
+  it('orbitAhead follows an escape out to the edge of the body’s pull', () => {
+    const r = radii(orbitAhead({ position: from, velocity: [-3000, 0, 300] }, body))
+    expect(r[r.length - 1] / body.soiRadius).toBeCloseTo(1, 6)
   })
 })

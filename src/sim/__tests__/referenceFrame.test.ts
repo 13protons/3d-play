@@ -61,6 +61,23 @@ describe('computeFlightReferenceFrame', () => {
     expect(result.mode).toBe('surface')
   })
 
+  it('stays orbital far from the ground even when the path dips below it', () => {
+    // Coasting to the Moon: the ground-relative speed out here is mostly Earth's spin times the distance.
+    const result = computeFlightReferenceFrame({
+      relativePosition: [332_000_000, 0, 0],
+      relativeVelocity: [500, 0, 50],
+      parentRadius: earthRadius,
+      parentGm: earthGm,
+      parentAngularVelocity: 7.292e-5,
+      parentRotationAxis: [0, 1, 0],
+      surfaceState: 'flying',
+    })
+
+    expect(result.orbit.kind).toBe('impacting')
+    expect(result.mode).toBe('orbital')
+    expect(result.navVelocity).toEqual([500, 0, 50])
+  })
+
   it('stays orbital for a low non-impacting orbit', () => {
     const r = earthRadius + 100_000
     const result = computeFlightReferenceFrame({

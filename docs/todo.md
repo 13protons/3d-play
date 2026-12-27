@@ -12,8 +12,7 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 
 ## Smaller
 
-- [ ] Show the closest approach without a maneuver node, so you can check your course while coasting.
-- [ ] Show the closest approach to more than the current body's moons (returning to Earth, other planets). It also looks only 30 days ahead. (`src/ui/HUD.tsx`)
+- [ ] Show the closest approach to more than the current body's moons (returning to Earth, other planets). It also looks only 30 days ahead. (`src/state/transferPlan.ts`)
 - [ ] Throttle up automatically at burn start. Cutoff is already automatic.
 - [ ] Derive part mass, inertia and tank capacity from size. Resizing a part changes only stacking, clearance and drag. (`src/sim/vehicle/partSizing.ts`)
 - [ ] A craft that can fly the whole trip from the launch pad: needs about 15 km/s, the lifter has about 11.5.

@@ -199,6 +199,7 @@ export async function startSimWithScenario(scenario: {
         mass: physics.mass as number,
         gm: (physics.gm as number | undefined) ?? G * (physics.mass as number),
         radius: physics.radius as number,
+        soiRadius: physics.soiRadius as number | undefined,
         axialTilt: physics.axialTilt as number,
         angularVelocity: physics.angularVelocity as number,
         rotationPhase: (scenario.bodies[def.id as string].rotationPhase as number | undefined) ?? 0,

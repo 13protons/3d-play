@@ -14,8 +14,8 @@
       "rotationPhase": 0
     },
     "moon": {
-      "position": { "sector": [149984, 0, 0], "local": [400000, 0, 0] },
-      "velocity": [0, 0, 30805],
+      "position": { "sector": [149932, 0, 192], "local": [900165, 0, 200000] },
+      "velocity": [-511, 0, 30668.078],
       "rotationPhase": 0
     }
   },

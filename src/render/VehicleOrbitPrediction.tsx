@@ -4,6 +4,7 @@ import { WebGPULine } from './WebGPULine'
 import type { Group } from 'three'
 import { useCameraStore } from '../state/camera'
 import { placeManeuverNode } from '../state/maneuverActions'
+import { flybyReplacesOrbit } from '../state/flyby'
 import { useModeStore } from '../state/mode'
 import { useOrbitPredictionStore } from '../state/orbitPrediction'
 import { useTrajectoriesStore } from '../state/trajectories'
@@ -54,7 +55,7 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
     if (!group || !vehicle) return
 
     const activeView = useModeStore.getState().activeView
-    group.visible = shouldRenderVehicleOrbitPrediction(activeView, prediction?.points.length ?? 0)
+    group.visible = !flybyReplacesOrbit(vehicle.parentId) && shouldRenderVehicleOrbitPrediction(activeView, prediction?.points.length ?? 0)
     if (activeView !== 'orbital') return
 
     const store = useTrajectoriesStore.getState()
@@ -187,7 +188,7 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
   const handleOrbitClick = (event: ThreeEvent<MouseEvent>) => {
     if (useModeStore.getState().activeView !== 'orbital') return
     const group = groupRef.current
-    if (!group) return
+    if (!group?.visible) return
     event.stopPropagation()
     const localPoint = group.worldToLocal(event.point.clone())
     placeManeuverNode(vehicleId, {

@@ -52,9 +52,20 @@ export interface ManeuverState {
   velocity: Vec3
 }
 
-/** Mean motion for a closed orbit (rad/s). */
-function meanMotion(elements: OrbitalElements): number {
-  return Math.sqrt(elements.mu / (elements.a * elements.a * elements.a))
+/** Mean motion (rad/s) of a closed orbit or a flyby; NaN for a parabola. */
+function meanMotion({ a, e, mu }: OrbitalElements): number {
+  return a > 0 === e < 1 ? Math.sqrt(mu / Math.abs(a) ** 3) : NaN
+}
+
+/** Solve M = e·sinh(H) - H, the flyby counterpart of Kepler's equation. */
+function hyperbolicAnomalyFromMean(meanAnomaly: number, eccentricity: number): number {
+  let H = Math.asinh(meanAnomaly / eccentricity)
+  for (let i = 0; i < 64; i++) {
+    const step = (eccentricity * Math.sinh(H) - H - meanAnomaly) / (eccentricity * Math.cosh(H) - 1)
+    H -= step
+    if (Math.abs(step) < 1e-12) break
+  }
+  return H
 }
 
 /**
@@ -73,32 +84,41 @@ export function eccentricAnomalyFromMean(meanAnomaly: number, eccentricity: numb
 }
 
 /**
- * True anomaly at the moment the closed orbit reaches `targetSimTime`.
- * Returns null for open / degenerate orbits.
+ * True anomaly at the moment the craft reaches `targetSimTime` on its orbit or
+ * flyby. Returns null for degenerate orbits.
  */
 export function anomalyAtTime(
   elements: OrbitalElements,
   currentSimTime: number,
   targetSimTime: number,
 ): number | null {
-  if (!Number.isFinite(elements.a) || elements.a <= 0 || elements.e >= 1) return null
   const n = meanMotion(elements)
   if (!Number.isFinite(n) || n <= 0) return null
+  const { e } = elements
   const twoPi = 2 * Math.PI
-  const m0 = meanAnomalyFromTrue(elements.ta, elements.e)
+  const m0 = meanAnomalyFromTrue(elements.ta, e)
   const m = m0 + n * (targetSimTime - currentSimTime)
-  const E = eccentricAnomalyFromMean(m, elements.e)
-  let ta = 2 * Math.atan2(
-    Math.sqrt(1 + elements.e) * Math.sin(E / 2),
-    Math.sqrt(1 - elements.e) * Math.cos(E / 2),
-  )
+  let ta: number
+  if (e > 1) {
+    ta = 2 * Math.atan(Math.sqrt((e + 1) / (e - 1)) * Math.tanh(hyperbolicAnomalyFromMean(m, e) / 2))
+  } else {
+    const E = eccentricAnomalyFromMean(m, e)
+    ta = 2 * Math.atan2(
+      Math.sqrt(1 + e) * Math.sin(E / 2),
+      Math.sqrt(1 - e) * Math.cos(E / 2),
+    )
+  }
   ta = ((ta % twoPi) + twoPi) % twoPi
   return ta
 }
 
-/** True anomaly → eccentric anomaly → mean anomaly. */
+/** True anomaly → eccentric (or hyperbolic) anomaly → mean anomaly. NaN beyond a flyby's asymptote. */
 export function meanAnomalyFromTrue(trueAnomaly: number, eccentricity: number): number {
   const e = eccentricity
+  if (e > 1) {
+    const H = 2 * Math.atanh(Math.sqrt((e - 1) / (e + 1)) * Math.tan(trueAnomaly / 2))
+    return e * Math.sinh(H) - H
+  }
   const E = 2 * Math.atan2(
     Math.sqrt(1 - e) * Math.sin(trueAnomaly / 2),
     Math.sqrt(1 + e) * Math.cos(trueAnomaly / 2),
@@ -108,18 +128,19 @@ export function meanAnomalyFromTrue(trueAnomaly: number, eccentricity: number): 
 
 /**
  * Sim time at which the vehicle will next reach `targetTrueAnomaly` along its
- * current closed orbit. Returns null for open / degenerate orbits.
+ * current closed orbit. A flyby passes each point once, so there the time may be
+ * in the past. Returns null where the path never goes, and for degenerate orbits.
  */
 export function timeAtAnomaly(
   elements: OrbitalElements,
   currentSimTime: number,
   targetTrueAnomaly: number,
 ): number | null {
-  if (!Number.isFinite(elements.a) || elements.a <= 0 || elements.e >= 1) return null
   const n = meanMotion(elements)
   if (!Number.isFinite(n) || n <= 0) return null
   const m0 = meanAnomalyFromTrue(elements.ta, elements.e)
   const m1 = meanAnomalyFromTrue(targetTrueAnomaly, elements.e)
+  if (elements.e > 1) return Number.isFinite(m1) ? currentSimTime + (m1 - m0) / n : null
   const twoPi = 2 * Math.PI
   let dM = ((m1 - m0) % twoPi + twoPi) % twoPi
   // dM == 0 means "right now" — bump to next revolution so the node lands ahead.

@@ -48,10 +48,14 @@ const NADIR: Rgb = [40, 54, 45]
 const GROUND_HORIZON: Rgb = [96, 110, 104]
 const SKY_HORIZON: Rgb = [198, 210, 224]
 const ZENITH: Rgb = [132, 160, 196]
+// Ground fades into sky between these heights. A hard horizon shows up on smooth
+// metal as a straight line across the craft.
+const GROUND_EDGE = 0.3
+const SKY_EDGE = 0.7
 
 /**
  * RGBA bytes for the equirectangular gradient, row 0 = nadir (v=0, straight
- * down) through the horizon at v=0.5 to the last row = zenith. Pure function so
+ * down) through a soft horizon around v=0.5 to the last row = zenith. Pure function so
  * it can be unit-tested without a GPU.
  */
 export function partEnvMapPixels(
@@ -62,7 +66,9 @@ export function partEnvMapPixels(
   for (let row = 0; row < height; row++) {
     const v = (row + 0.5) / height
     const [r, g, b] =
-      v < 0.5 ? mix(NADIR, GROUND_HORIZON, v / 0.5) : mix(SKY_HORIZON, ZENITH, (v - 0.5) / 0.5)
+      v < GROUND_EDGE ? mix(NADIR, GROUND_HORIZON, v / GROUND_EDGE)
+      : v > SKY_EDGE ? mix(SKY_HORIZON, ZENITH, (v - SKY_EDGE) / (1 - SKY_EDGE))
+      : mix(GROUND_HORIZON, SKY_HORIZON, (v - GROUND_EDGE) / (SKY_EDGE - GROUND_EDGE))
     for (let column = 0; column < width; column++) {
       const i = (row * width + column) * 4
       data[i] = r

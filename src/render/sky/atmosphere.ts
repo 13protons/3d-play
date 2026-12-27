@@ -251,7 +251,10 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
     let st = aSunT(hp, ms, tT, sT);
     let peak = max(st.r, max(st.g, st.b));
     // Blend over the whole low-sun range: a quicker switch draws a line along the terminator.
-    color *= mix(vec3<f32>(0.55, 0.7, 1.0), st / max(peak, 1e-4), smoothstep(0.0, 0.5, peak));
+    let tint = mix(vec3<f32>(0.55, 0.7, 1.0), st / max(peak, 1e-4), smoothstep(0.0, 0.5, peak));
+    // Only inside the air. Rays that miss it are never tinted, so tinting a craft in space
+    // would draw the planet's horizon across it.
+    color *= mix(tint, vec3<f32>(1.0), smoothstep(0.5 * A_H, A_H, hp));
   }
   return vec4<f32>(color * T + L, scene.a);
 }`

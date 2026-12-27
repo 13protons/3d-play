@@ -1,3 +1,4 @@
+import { stateAtAnomaly } from '../maneuverNode'
 import { sampleOrbitAtTrueAnomalies, stateToElements } from './kepler'
 
 export type VehicleOrbitPredictionStatus =
@@ -125,6 +126,42 @@ export function predictVehicleOrbit({
   }
 }
 
+/**
+ * The path ahead under one body's gravity: on through the next low and high points,
+ * or out to the edge of the sphere of influence. Ends early where it hits the ground.
+ */
+export function orbitAhead(
+  { position, velocity }: VehicleStateVector,
+  { gm, radius, soiRadius = Infinity }: Pick<PredictionBodyState, 'gm' | 'radius' | 'soiRadius'>,
+): [number, number, number][] {
+  const elements = stateToElements(position, velocity, gm)
+  const { a, e, ta } = elements
+  const p = a * (1 - e * e)
+  if (!Number.isFinite(p) || p <= 0) return []
+  const angleAt = (r: number) => Math.acos((p / r - 1) / e)
+  const inward = ta > Math.PI
+  const start = inward ? ta - 2 * Math.PI : ta
+  const leaves = e >= 1 || a * (1 + e) > soiRadius
+  const hits = a * (1 - e) < radius
+  // Angles count from the low point at 0, so the ground is met on the way down to 0 or 2π.
+  let end = inward ? Math.PI : 2 * Math.PI
+  if (hits) end = (inward ? 0 : end) - angleAt(radius)
+  if (leaves && !(hits && inward)) end = angleAt(Number.isFinite(soiRadius) ? soiRadius : 50 * Math.hypot(...position))
+
+  // Even steps in angle are fine near the low point; even steps in eccentric anomaly, far out.
+  const steps = Array.from({ length: DEFAULT_SEGMENTS + 1 }, (_, i) => i / DEFAULT_SEGMENTS)
+  const angles = steps.map((f) => start + f * (end - start))
+  if (e < 1) {
+    const k = Math.sqrt((1 - e) / (1 + e))
+    for (const f of steps) {
+      const angle = 2 * Math.atan2(Math.sin(f * Math.PI), k * Math.cos(f * Math.PI))
+      for (const candidate of [angle, angle - 2 * Math.PI]) if (candidate > start && candidate < end) angles.push(candidate)
+    }
+    angles.sort((x, y) => x - y)
+  }
+  return angles.map((angle) => stateAtAnomaly(elements, angle).position)
+}
+
 function statusForWarnings(warnings: string[]): VehicleOrbitPredictionStatus {
   if (warnings.includes('apoapsis-exceeds-parent-soi')) return 'escape'
   if (warnings.some((warning) => warning.startsWith('encounter:'))) return 'encounter'
@@ -246,7 +283,8 @@ function sampleOpenEscapeArc(
 
   const asymptote = Math.acos(-1 / elements.e)
   const maxTheta = asymptote - 1e-4
-  const startTheta = Math.min(elements.ta, maxTheta)
+  // Falling inward means before the low point: a negative angle, not one near 2π.
+  const startTheta = Math.min(elements.ta > Math.PI ? elements.ta - 2 * Math.PI : elements.ta, maxTheta)
   const points: [number, number, number][] = []
 
   for (let i = 0; i <= segments; i++) {

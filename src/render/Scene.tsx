@@ -7,6 +7,7 @@ import { MagnitudeStars } from './sky/MagnitudeStars';
 import { RenderPipeline } from './RenderPipeline';
 import { makeWebGPURenderer } from './webgpuRenderer';
 import { Body } from './Body';
+import { FlybyOverlay } from './FlybyOverlay'
 import { ManeuverNodeOverlay } from './ManeuverNodeOverlay';
 import { OrbitMarkers } from './OrbitMarkers';
 import { OrbitPrediction } from './OrbitPrediction';
@@ -94,6 +95,12 @@ export function Scene() {
           key={`orbitwp-${id}`}
           vehicleId={id}
         />
+      ))}
+      {Object.keys(vehicles).map((id) => (
+        <group key={`flyby-${id}`}>
+          <FlybyOverlay vehicleId={id} source="coasting" />
+          <FlybyOverlay vehicleId={id} source="planned" />
+        </group>
       ))}
       {Object.keys(vehicles).map((id) => (
         <ManeuverNodeOverlay

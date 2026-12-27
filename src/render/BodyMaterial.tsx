@@ -13,6 +13,7 @@ import {
   mix,
   normalWorldGeometry,
   positionWorld,
+  step,
   texture,
   uniform,
   vec3,
@@ -206,7 +207,9 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
   const occDir = toOcc.div(occDist)
   // Angular separation of the two disc centres. cross-product magnitude is
   // sin(sep) ≈ sep at these tiny angles, and avoids acos's precision cliff near 1.
+  // It is also ~0 for an occluder directly opposite the sun, hence sunSide below.
   const sep = cross(occDir, sunDirection).length()
+  const sunSide = step(0, occDir.dot(sunDirection))
   const sumAng = occAngular.add(sunAngularRadius)
   const diffAng = occAngular.sub(sunAngularRadius).abs()
   // Covered fraction of the sun's disc: 0 when clear, ramping to a max of 1
@@ -215,7 +218,7 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
   // Ascending edges (smoothstep needs edge0 < edge1): 0 when the discs are
   // concentric (sep ≤ diffAng) → full cover; 1 when clear (sep ≥ sumAng).
   // Invert for coverage.
-  const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage)
+  const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide)
   const sunlight = coverage.oneMinus()
 
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))

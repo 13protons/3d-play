@@ -58,7 +58,8 @@ export function computeFlightReferenceFrame({
     parentGm,
     parentRadius,
   })
-  const mode = surfaceState !== 'flying' || orbit.kind === 'impacting'
+  // Farther out than one body radius the ground's spin says nothing about the flight, only inflates its speed.
+  const mode = surfaceState !== 'flying' || (orbit.kind === 'impacting' && altitude < parentRadius)
     ? 'surface'
     : 'orbital'
   const orbitNormal = normalize(cross(relativePosition, relativeVelocity), parentRotationAxis)
