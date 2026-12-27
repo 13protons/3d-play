@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:stars": "node scripts/star-catalog/buildStarCatalog.mjs",
+    "build:moon": "node scripts/moon-maps/buildMoonMaps.mjs",
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",

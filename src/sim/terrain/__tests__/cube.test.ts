@@ -41,6 +41,14 @@ describe('cube mapping', () => {
     expect(directionToFace([0, 1, 0])).toMatchObject({ face: 'py', u: 0, v: 0 })
   })
 
+  it('gives a shared edge or corner exactly the same direction from every face', () => {
+    for (const t of [-1, -0.625, 0, 0.3, 1]) expect(faceToDirection('px', 1, t)).toEqual(faceToDirection('nz', -1, t))
+    const corner = faceToDirection('px', -1, -1)
+    expect(faceToDirection('py', 1, 1)).toEqual(corner)
+    expect(faceToDirection('pz', 1, -1)).toEqual(corner)
+    expect(new Set(corner.map(Math.abs)).size).toBe(1)
+  })
+
   it('keeps cells close to equal in area', () => {
     expect(areaRatio('px', 64)).toBeLessThan(1.5)
   })

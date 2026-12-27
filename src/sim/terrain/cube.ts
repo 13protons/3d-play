@@ -12,7 +12,9 @@ export interface TileId {
 
 // Equal steps in u and v are equal angles, not equal distances on the flat face, which would
 // make cells at a face's centre several times the area of those in its corners.
-const warp = (value: number) => Math.tan((value * Math.PI) / 4)
+// Math.tan(Math.PI / 4) falls just short of 1, which would give a shared edge a slightly
+// different direction on each of its faces.
+const warp = (value: number) => Math.abs(value) === 1 ? value : Math.tan((value * Math.PI) / 4)
 const unwarp = (value: number) => (Math.atan(value) * 4) / Math.PI
 
 /** Unit direction of a point on a face; u and v in [-1, 1], and may run slightly past. */
