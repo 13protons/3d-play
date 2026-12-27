@@ -1,4 +1,4 @@
-import { BufferAttribute } from 'three'
+import { BufferAttribute, MathUtils } from 'three'
 import type { Vec3 } from '../../sim/terrain/cube'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { pointSpacing, TILE_SEGMENTS, TILE_STRIDE, tilePoint } from '../../sim/terrain/tile'
@@ -145,4 +145,25 @@ export function tileMeshData(
     uv[vertex * 2 + 1] = uvs[source * 2 + 1]
   }
   return { origin, attributes: { position, up, parentDrop, normal, parentNormal, uv } }
+}
+
+/**
+ * How a tile whose nearest ground is `distance` away blends into its parent: the distance where the
+ * parent takes its place, and how much of the blend it may show, from 0 to 1.
+ *
+ * Its own children start from its own ground, so it must show that, even at its far side, where they
+ * replace it. Known limit: a tile split sooner than its error asks, for the path, or whose
+ * `heightError` is near its `parentError`, can still step; and as the factor is the whole tile's,
+ * neighbours can differ slightly in light along their edge.
+ */
+export function parentBlend(
+  { heightError, parentError }: Pick<TerrainTile, 'heightError' | 'parentError'>,
+  distance: number,
+  maxErrorRadians: number,
+): { takeover: number; factor: number } {
+  // A tile without error has nothing to blend, but smoothstep still needs two different edges.
+  const takeover = Math.max(1, parentError / maxErrorRadians)
+  // Kept below 0.95, so that the tile always becomes its parent before that takes over.
+  const split = Math.min(0.9, heightError / parentError || 0)
+  return { takeover, factor: MathUtils.smoothstep(distance / takeover, split, 0.95) }
 }

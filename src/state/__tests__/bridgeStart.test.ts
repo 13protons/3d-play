@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startSim, startSimWithScenario, stopSim } from '../bridge'
+import { useTrajectoriesStore } from '../trajectories'
 
 const body = {
   id: 'earth', name: 'Earth', parentId: null,
@@ -62,5 +63,15 @@ describe('starting the sim', () => {
     expect(await first).toBe(false)
     expect(Worker).toHaveBeenCalledTimes(1)
     expect(requestFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks the bodies whose manifest describes terrain', async () => {
+    for (const terrain of [undefined, {}]) {
+      respond = []
+      const started = startSimWithScenario(scenario)
+      respond[0]({ ...body, terrain })
+      await started
+      expect(useTrajectoriesStore.getState().bodies.earth.hasTerrain).toBe(terrain !== undefined)
+    }
   })
 })

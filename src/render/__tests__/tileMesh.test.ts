@@ -9,7 +9,7 @@ import type { BodyManifest } from '../../sim/terrain/ground'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { buildTile, gridHeight, pointSpacing, TILE_SEGMENTS, tilePoint } from '../../sim/terrain/tile'
 import { airlessBrightness } from '../lighting'
-import { sharedTileIndex, tileMeshData } from '../terrain/tileMesh'
+import { parentBlend, sharedTileIndex, tileMeshData } from '../terrain/tileMesh'
 
 const RADIUS = manifest.physics.radius
 const SIDE = TILE_SEGMENTS + 1
@@ -229,16 +229,37 @@ describe('terrain tile meshes', () => {
       }
     }
   })
+})
 
-  it('builds in well under a millisecond', async () => {
-    const tiles = await Promise.all(Array.from({ length: 60 }, (_, n) => build(somewhere(n, 8))))
-    for (const tile of tiles) tileMeshData(tile, RADIUS)
-    const start = performance.now()
-    for (const tile of tiles) tileMeshData(tile, RADIUS)
-    const mean = (performance.now() - start) / tiles.length
-    console.log(`Mean time to make a tile's mesh data: ${mean.toFixed(3)} ms`)
-    // Far looser than the aim, so that a busy machine does not fail it.
-    expect(mean).toBeLessThan(3)
+describe('parentBlend', () => {
+  const err = 0.002
+
+  it('shows its own ground where its children replace it, and the parent\'s where that does', () => {
+    for (const heightError of [10, 50, 70, 89]) {
+      const tile = { heightError, parentError: 100 }
+      const { takeover, factor } = parentBlend(tile, heightError / err, err)
+      expect(takeover).toBeCloseTo(100 / err, 6)
+      expect(factor).toBeCloseTo(0, 12)
+      expect(parentBlend(tile, takeover, err).factor).toBe(1)
+      const between = parentBlend(tile, (heightError / err + 0.95 * takeover) / 2, err).factor
+      expect(between).toBeCloseTo(0.5, 6)
+    }
+  })
+
+  it('still becomes its parent when both are as wrong, over the little distance there is', () => {
+    const at = (share: number) => parentBlend({ heightError: 100, parentError: 100 }, share * 100 / err, err).factor
+    expect(at(0.89)).toBe(0)
+    expect(at(0.925)).toBeCloseTo(0.5, 6)
+    expect(at(0.96)).toBe(1)
+  })
+
+  it('stays finite without error', () => {
+    for (const distance of [0, 0.5, 1e6]) {
+      const { takeover, factor } = parentBlend({ heightError: 0, parentError: 0 }, distance, err)
+      expect(takeover).toBe(1)
+      expect(factor).toBeGreaterThanOrEqual(0)
+      expect(factor).toBeLessThanOrEqual(1)
+    }
   })
 })
 

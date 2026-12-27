@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
-import { BackSide, MathUtils, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from 'three'
+import { BackSide, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from 'three'
 import type { Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import type { Node } from 'three/webgpu'
@@ -29,6 +29,7 @@ import type { Vec3 } from '../sim/terrain/cube'
 import type { TerrainTile } from '../sim/terrain/messages'
 import { distanceToTile } from '../sim/terrain/select'
 import type { BodyMeta } from '../state/trajectories'
+import { parentBlend } from './terrain/tileMesh'
 
 /**
  * Atmosphere fresnel treatment for the surface material:
@@ -48,11 +49,11 @@ interface BodyMaterialProps {
 
 /** What terrain tiles blend by, in the `userData` of a material with relief; set it every frame. */
 export interface TileBlending {
-  /** The error reached by the drawn tiles, as the terrain client gives it. */
+  /** The error reached by the drawn tiles, as the terrain client gives it. Must be positive: tiles are divided by it. */
   maxErrorRadians: number
   /** The camera, body-fixed. */
   eye: Vec3
-  /** World space. Ground within `finestWithin` metres of it never blends; 0 without a craft. */
+  /** World space. Ground within `finestWithin` metres of it never blends, and fades to the usual blend just past; 0 without a craft. */
   craftPosition: { value: Vector3 }
   finestWithin: { value: number }
 }
@@ -63,8 +64,8 @@ const TWILIGHT_RIM: [number, number, number] = [0.74, 0.29, 0.04]
 // HDR multiplier for emissive bodies (the Sun). It must sit far above everything else the bloom
 // pass sees so the sun reads as overwhelmingly the brightest object — well past the brightest
 // stars (which peak ~8× via their own HDR boost) so it doesn't look like just another star.
-// Drives the lens flare too (a brighter source → a more dramatic flare). Lit surfaces stay ≤1
-// and never reach the 2.0 bloom threshold (see RenderPipeline).
+// Drives the lens flare too (a brighter source → a more dramatic flare). Lit surfaces stay ≤1,
+// or ≤1.5 on airless ground seen edge on, and never reach the 2.0 bloom threshold (see RenderPipeline).
 const SUN_HDR_GAIN = 40
 
 // Surface textures are equirectangular and authored in sRGB. Tag the colour space so
@@ -184,23 +185,20 @@ function blendIntoParent(material: MeshBasicNodeMaterial, radius: number) {
   const finestWithin = uniform(0)
   const blending: TileBlending = { craftPosition, finestWithin, maxErrorRadians: 0.001, eye: [0, 0, 0] }
   Object.assign(material.userData, blending)
-  // The distance where the parent takes over, and how far the tile may blend at all.
   const perTile = uniform(new Vector2())
   perTile.onObjectUpdate(({ object }) => {
     const tile = object!.userData.tile as TerrainTile
     const { maxErrorRadians, eye } = material.userData as TileBlending
-    // A tile without error has nothing to blend, but smoothstep still needs two different edges.
-    const takeover = Math.max(1, tile.parentError / maxErrorRadians)
-    // Its own children show its own ground when they take over, even at its far side, so it must too.
-    const split = Math.min(0.9, tile.heightError / tile.parentError || 0)
-    const near = distanceToTile(eye, tile.id, radius, tile) / takeover
-    perTile.value.set(takeover, MathUtils.smoothstep(near, split, 0.95))
+    const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, radius, tile), maxErrorRadians)
+    perTile.value.set(takeover, factor)
   })
 
   const own = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz
   const blend = own.distance(cameraPosition).smoothstep(perTile.x.mul(0.7), perTile.x.mul(0.95))
     .mul(perTile.y)
-    .mul(step(finestWithin, own.distance(craftPosition)))
+    // Gradual, or a ring would ripple through the ground around the craft. Tiles are held out to 1.125 ×.
+    // The two edges must differ when it is off, at 0.
+    .mul(own.distance(craftPosition).smoothstep(finestWithin, finestWithin.mul(1.12).max(1e-3)))
     .toVar()
   material.positionNode = positionGeometry.sub(attribute<'vec3'>('up', 'vec3').mul(attribute<'float'>('parentDrop', 'float')).mul(blend))
   return bodyToWorld(mix(attribute<'vec3'>('normal', 'vec3'), attribute<'vec3'>('parentNormal', 'vec3'), blend))

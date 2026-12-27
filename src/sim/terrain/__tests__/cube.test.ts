@@ -3,6 +3,7 @@ import {
   CUBE_FACES,
   directionToFace,
   faceToDirection,
+  gridToDirection,
   parentKey,
   tileAt,
   tileChildren,
@@ -48,6 +49,25 @@ describe('cube mapping', () => {
     expect(faceToDirection('py', 1, 1)).toEqual(corner)
     expect(faceToDirection('pz', 1, -1)).toEqual(corner)
     expect(new Set(corner.map(Math.abs)).size).toBe(1)
+  })
+
+  it('runs on over the next face\'s own grid past each of the 24 face edges', () => {
+    const step = 1 / 16
+    for (const face of CUBE_FACES) for (const edge of [-1, 1]) for (const alongU of [true, false]) {
+      const over = (t: number, by: number) =>
+        alongU ? gridToDirection(face, t, edge * (1 + by)) : gridToDirection(face, edge * (1 + by), t)
+      const next = directionToFace(over(0, step)).face
+      expect(next).not.toBe(face)
+      for (const t of [-0.75, 0, 0.5]) {
+        expect(over(t, 0)).toEqual(alongU ? faceToDirection(face, t, edge) : faceToDirection(face, edge, t))
+        const { face: landed, u, v } = directionToFace(over(t, step))
+        expect(landed).toBe(next)
+        // One step in from the next face's edge, and as far along it as before.
+        const [along, out] = [Math.abs(u), Math.abs(v)].sort((a, b) => a - b)
+        expect(out).toBeCloseTo(1 - step, 12)
+        expect(along).toBeCloseTo(Math.abs(t), 12)
+      }
+    }
   })
 
   it('keeps cells close to equal in area', () => {
