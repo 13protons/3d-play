@@ -1,9 +1,10 @@
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import manifest from '../../../../public/data/bodies/moon/manifest.json'
 import { CUBE_FACES, faceToDirection, tileAt, tileEdgeMeters } from '../cube'
 import type { Vec3 } from '../cube'
+import { craterGrid, craterHeight } from '../craters'
 import { openGround } from '../ground'
 import type { Ground } from '../ground'
 import type { LoadBytes } from '../mapLayers'
@@ -53,6 +54,67 @@ describe('ground', () => {
     }
   })
 
+  it('has no steps at the walls of any crater size\u2019s cubes', () => {
+    for (let size = 8; size <= 8192; size *= 2) {
+      const { turn, shift, side } = craterGrid(RADIUS, size)
+      // turn is a rotation, so its transpose brings a grid direction back.
+      const back = (u: number[]) => [0, 1, 2].map((i) => turn[i] * u[0] + turn[i + 3] * u[1] + turn[i + 6] * u[2]) as Vec3
+      for (let n = 0; n < 200; n++) {
+        const [x, y, z] = point(n)
+        const u = [0, 1, 2].map((i) => turn[3 * i] * x + turn[3 * i + 1] * y + turn[3 * i + 2] * z)
+        const axis = n % 3
+        const wall = (Math.round((u[axis] * RADIUS + shift) / side) * side - shift) / RADIUS
+        if (Math.abs(wall) > 0.99) continue
+        // Half a millimetre either side of the wall, staying on the sphere.
+        const [a, b] = [-1, 1].map((end) => {
+          const along = wall + end * 0.0005 * Math.sqrt(1 - wall * wall) / RADIUS
+          const rest = Math.sqrt((1 - along * along) / (1 - u[axis] * u[axis]))
+          return back(u.map((value, i) => i === axis ? along : value * rest))
+        })
+        for (const end of [a, b]) {
+          const at = end.map((value) => value * RADIUS) as Vec3
+          expect(Math.abs(craterHeight(at, RADIUS, 1, size))).toBeLessThan(0.001)
+        }
+        expect(Math.abs(ground.height(a, 1) - ground.height(b, 1))).toBeLessThan(0.005)
+      }
+    }
+  })
+
+  // All sizes once shared one grid through the body's centre, which left whole planes and the
+  // axis points bare. Each patch holds hundreds of cubes, so chance moves the covered share by
+  // about a tenth of itself; a quarter is well outside that and far inside bare or doubled.
+  it('craters old grid planes and axis points as much as anywhere else', () => {
+    const onSphere = ([x, y, z]: Vec3): Vec3 => {
+      const scale = RADIUS / Math.hypot(x, y, z)
+      return [x * scale, y * scale, z * scale]
+    }
+    const share = (size: number, at: (n: number) => Vec3) => {
+      let covered = 0
+      for (let n = 0; n < 6000; n++) if (craterHeight(at(n), RADIUS, 1, size) !== 0) covered++
+      return covered / 6000
+    }
+    for (let size = 8; size <= 8192; size *= 2) {
+      const usual = share(size, (n) => onSphere(point(n)))
+      const near = (value: number) => expect(Math.abs(value / usual - 1)).toBeLessThan(0.25)
+      // A point with one coordinate exactly on a multiple of 12,288 m.
+      near(share(size, (n) => {
+        const plane = Math.round((noise(n + 0.25) * 2 - 1) * 140) * 12_288
+        const angle = noise(n + 0.75) * 2 * Math.PI
+        const ring = Math.sqrt(RADIUS * RADIUS - plane * plane)
+        const at = [ring * Math.cos(angle), ring * Math.sin(angle)]
+        at.splice(n % 3, 0, plane)
+        return at as Vec3
+      }))
+      for (let axis = 0; axis < 6; axis++) {
+        near(share(size, (n) => {
+          const at = [(noise(n) - 0.5) * 40 * size, (noise(n + 0.5) - 0.5) * 40 * size]
+          at.splice(axis % 3, 0, axis < 3 ? RADIUS : -RADIUS)
+          return onSphere(at as Vec3)
+        }))
+      }
+    }
+  })
+
   it('changes by no more than detailBound when finer detail is added', () => {
     let changed = 0
     for (const coarse of [100_000, 4096, 512, 64, 8]) {
@@ -97,17 +159,44 @@ describe('ground', () => {
     expect(landable / 2000).toBeGreaterThanOrEqual(0.6)
   })
 
-  it('falls back to craters and reports when the base map is missing', async () => {
-    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const bare = await open(() => Promise.reject(new Error('missing')))
-    expect(report).toHaveBeenCalled()
-    report.mockRestore()
-    expect(bare.version).not.toBe(ground.version)
-    const heights = Array.from({ length: 200 }, (_, n) => bare.height(point(n), 4))
-    expect(heights.some((h) => h !== 0)).toBe(true)
-    expect(Math.max(...heights.map(Math.abs))).toBeLessThanOrEqual(bare.highest)
-    const { min, max } = bare.range(tileAt('moon', point(1), 10))
-    expect([min, max]).toEqual([bare.lowest, bare.highest])
+  describe('when the maps cannot be read', () => {
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+    it('tries again before giving up on them', async () => {
+      const report = vi.spyOn(console, 'error')
+      let failed = false
+      const opening = openGround('moon', manifest, async (path) => {
+        if (failed) return load(path)
+        failed = true
+        throw new Error('down')
+      })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect((await opening).version).toBe(ground.version)
+      expect(report).not.toHaveBeenCalled()
+    })
+
+    it('falls back to craters and reports after three retries', async () => {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const missing = vi.fn<LoadBytes>(() => Promise.reject(new Error('missing')))
+      const opening = openGround('moon', manifest, missing)
+      await vi.advanceTimersByTimeAsync(6999)
+      expect(missing).toHaveBeenCalledTimes(3)
+      expect(report).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(missing).toHaveBeenCalledTimes(4)
+      expect(report).toHaveBeenCalled()
+
+      const bare = await opening
+      expect(bare.version).not.toBe(ground.version)
+      const heights = Array.from({ length: 200 }, (_, n) => bare.height(point(n), 4))
+      expect(heights.some((h) => h !== 0)).toBe(true)
+      expect(Math.min(...heights)).toBeGreaterThanOrEqual(bare.lowest)
+      expect(Math.max(...heights)).toBeLessThanOrEqual(bare.highest)
+      // Craters dig four times as deep as their rims rise.
+      expect(bare.highest).toBeCloseTo(-bare.lowest / 4)
+      expect(bare.range(tileAt('moon', point(1), 10))).toEqual({ min: bare.lowest, max: bare.highest })
+    })
   })
 
   it('is flat for a body with no terrain', async () => {

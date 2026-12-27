@@ -1,4 +1,4 @@
-import { CRATER_REACH, craterHeight } from './craters'
+import { CRATER_DEPTH, CRATER_RIM, craterHeight } from './craters'
 import { tileEdgeMeters } from './cube'
 import type { TileId, Vec3 } from './cube'
 import { MapLayers } from './mapLayers'
@@ -6,6 +6,19 @@ import type { LoadBytes } from './mapLayers'
 
 /** Raise whenever the same maps and seed would give different heights. */
 const GENERATOR_VERSION = 1
+/** Waits before each new try at the maps: a brief network failure must not change the ground. */
+const RETRY_MS = [1000, 2000, 4000]
+
+async function openMaps(root: string, load: LoadBytes): Promise<MapLayers> {
+  for (const wait of RETRY_MS) {
+    try {
+      return await MapLayers.open(root, load)
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
+  return MapLayers.open(root, load)
+}
 
 export interface BodyManifest {
   physics: { radius: number }
@@ -32,18 +45,19 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   let maps: MapLayers | null = null
   const sizes: number[] = []
   if (terrain) {
-    maps = await MapLayers.open(terrain.maps, load).catch((error: unknown) => {
+    maps = await openMaps(terrain.maps, load).catch((error: unknown) => {
       console.error(`No height maps for ${bodyId}, using craters alone`, error)
       return null
     })
     const { largest, smallest } = terrain.craters
     for (let size = largest; size >= smallest; size /= 2) sizes.push(size)
   }
-  const reach = (included: (size: number) => boolean) =>
-    sizes.filter(included).reduce((sum, size) => sum + CRATER_REACH * size, 0)
-  const craters = reach(() => true)
-  const lowest = (maps?.index.lowest ?? 0) - craters
-  const highest = (maps?.index.highest ?? 0) + craters
+  const total = (included: (size: number) => boolean) => sizes.filter(included).reduce((sum, size) => sum + size, 0)
+  const all = total(() => true)
+  const deepest = CRATER_DEPTH * all
+  const tallest = CRATER_RIM * all
+  const lowest = (maps?.index.lowest ?? 0) - deepest
+  const highest = (maps?.index.highest ?? 0) + tallest
   // A size is drawn once it is at least twice the smallest feature asked for.
   const drawn = (size: number, smallestFeature: number) => size >= 2 * smallestFeature
 
@@ -69,12 +83,12 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     detailBound(smallestFeature) {
       // Two map reads both lie within the maps' bounds, so they differ by no more than this.
       const layers = maps?.omits(smallestFeature) ? maps.index.highest - maps.index.lowest : 0
-      return layers + reach((size) => !drawn(size, smallestFeature))
+      return layers + CRATER_DEPTH * total((size) => !drawn(size, smallestFeature))
     },
     range(id) {
       if (!maps) return { min: lowest, max: highest }
       const { min, max } = maps.range(id, tileEdgeMeters(radius, id.lod) / 16)
-      return { min: min - craters, max: max + craters }
+      return { min: min - deepest, max: max + tallest }
     },
   }
 }
