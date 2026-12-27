@@ -36,11 +36,10 @@ function mix(n: number): number {
   return (n ^ (n >>> 15)) >>> 0
 }
 
-/**
- * Height one size of crater adds at a point on the reference sphere (metres from the body's
- * centre). Each cube of its grid holds at most one crater, which never reaches outside it.
- */
-export function craterHeight([px, py, pz]: Vec3, radius: number, seed: number, diameter: number): number {
+/** The crater in the cube a point lies in, with the point's distances from its middle and the cube's wall. */
+interface Near { away: number; cut: number; depth: number; wall: number }
+
+function craterNear([px, py, pz]: Vec3, radius: number, seed: number, diameter: number): Near {
   const { turn: m, shift, side } = craterGrid(radius, diameter)
   // Turned about the body's centre, so distances from the sphere are unchanged.
   const x = m[0] * px + m[1] * py + m[2] * pz
@@ -52,7 +51,11 @@ export function craterHeight([px, py, pz]: Vec3, radius: number, seed: number, d
   let state = mix(mix(mix(mix(mix(seed) ^ diameter) ^ ix) ^ iy) ^ iz)
   const random = () => mix((state = (state + 0x9e3779b9) | 0)) / 2 ** 32
 
-  if (random() >= 0.6) return 0
+  const inside = (at: number, index: number) => Math.min(at + shift - index * side, (index + 1) * side - at - shift)
+  const wall = Math.min(inside(x, ix), inside(y, iy), inside(z, iz))
+  const none = { away: Infinity, cut: 1, depth: 0, wall }
+
+  if (random() >= 0.6) return none
   const size = diameter * (0.25 + 0.25 * random())
   const h = random()
   const wear = 0.1 + 0.5 * h * h * h
@@ -63,18 +66,47 @@ export function craterHeight([px, py, pz]: Vec3, radius: number, seed: number, d
 
   const distance = Math.sqrt(cx * cx + cy * cy + cz * cz)
   const off = Math.abs(distance - radius)
-  if (off > 0.8 * size) return 0
+  if (off > 0.8 * size) return none
   // The circle the sphere cuts from the crater.
   const cut = Math.sqrt(size * size - off * off)
   const scale = radius / distance
   const dx = x - cx * scale
   const dy = y - cy * scale
   const dz = z - cz * scale
-  const t = Math.sqrt(dx * dx + dy * dy + dz * dz) / cut
+  return { away: Math.sqrt(dx * dx + dy * dy + dz * dz), cut, depth: 0.4 * cut * wear, wall }
+}
+
+/** Height at t from the middle of a crater whose rim is at 1: up to the rim, then down to nothing. */
+function profile(t: number, depth: number): number {
   if (t >= 1.5) return 0
-  const depth = 0.4 * cut * wear
   const rim = depth / 4
   if (t < 1) return -depth + (depth + rim) * t * t
   const out = (t - 1) / 0.5
   return rim * (1 - out * out * (3 - 2 * out))
+}
+
+/**
+ * Height one size of crater adds at a point on the reference sphere (metres from the body's
+ * centre). Each cube of its grid holds at most one crater, which never reaches outside it.
+ */
+export function craterHeight(point: Vec3, radius: number, seed: number, diameter: number): number {
+  const { away, cut, depth } = craterNear(point, radius, seed, diameter)
+  return profile(away / cut, depth)
+}
+
+/** True bounds of `craterHeight` within `reach` metres of a point. */
+export function craterRange(point: Vec3, radius: number, seed: number, diameter: number, reach: number): [number, number] {
+  const { away, cut, depth, wall } = craterNear(point, radius, seed, diameter)
+  const from = Math.max(0, away - reach) / cut
+  const to = (away + reach) / cut
+  // The profile only rises up to the rim and only falls after it.
+  let low = Math.min(profile(from, depth), profile(to, depth))
+  let high = profile(Math.min(to, Math.max(from, 1)), depth)
+  if (wall < reach) {
+    // Craters in the next cubes start from nothing at the wall. At the most wear, 0.6, they
+    // climb 0.18 per metre outside the rim and drop 0.6 per metre inside it.
+    low = Math.min(low, -0.6 * reach)
+    high = Math.max(high, 0.18 * reach)
+  }
+  return [Math.max(low, -CRATER_DEPTH * diameter), Math.min(high, CRATER_RIM * diameter)]
 }

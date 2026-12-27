@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import manifest from '../../../../public/data/bodies/moon/manifest.json'
 import { CUBE_FACES, faceToDirection, tileAt, tileEdgeMeters } from '../cube'
 import type { Vec3 } from '../cube'
-import { craterGrid, craterHeight } from '../craters'
+import { CRATER_DEPTH, CRATER_RIM, craterGrid, craterHeight, craterRange } from '../craters'
 import { openGround } from '../ground'
 import type { Ground } from '../ground'
 import type { LoadBytes } from '../mapLayers'
@@ -115,6 +115,31 @@ describe('ground', () => {
     }
   })
 
+  it('bounds each crater size within reach of a point, across cube walls too', () => {
+    // From a little at a rim to well past a whole crater.
+    for (const share of [0.02, 0.1, 0.3]) {
+      for (let size = 8; size <= 8192; size *= 32) {
+        const reach = share * size
+        let beyond = 0
+        for (let n = 0; n < 4000; n++) {
+          const a = point(n)
+          const at = (direction: Vec3) => direction.map((value) => value * RADIUS / Math.hypot(...direction)) as Vec3
+          const [low, high] = craterRange(at(a), RADIUS, 1, size, reach)
+          expect(low).toBeGreaterThanOrEqual(-CRATER_DEPTH * size)
+          expect(high).toBeLessThanOrEqual(CRATER_RIM * size)
+          const own = craterHeight(at(a), RADIUS, 1, size)
+          for (let k = 0; k < 16; k++) {
+            const away = 0.999 * reach * (k < 8 ? 1 : 0.5)
+            const height = craterHeight(at(offset(a, away * Math.cos(k * Math.PI / 4), away * Math.sin(k * Math.PI / 4))), RADIUS, 1, size)
+            if (height < low || height > high) expect.fail(`${height} is outside ${low} to ${high}, size ${size}, point ${n}`)
+            if (own === 0 && height !== 0) beyond++
+          }
+        }
+        expect(beyond).toBeGreaterThan(20)
+      }
+    }
+  })
+
   it('changes by no more than detailBound when finer detail is added', () => {
     let changed = 0
     for (const coarse of [100_000, 4096, 512, 64, 8]) {
@@ -195,7 +220,11 @@ describe('ground', () => {
       expect(Math.max(...heights)).toBeLessThanOrEqual(bare.highest)
       // Craters dig four times as deep as their rims rise.
       expect(bare.highest).toBeCloseTo(-bare.lowest / 4)
-      expect(bare.range(tileAt('moon', point(1), 10))).toEqual({ min: bare.lowest, max: bare.highest })
+      // A tile too coarse to draw any crater allows for them all; a finer one looks at its own.
+      expect(bare.range(tileAt('moon', point(1), 2))).toEqual({ min: bare.lowest, max: bare.highest })
+      const { min, max } = bare.range(tileAt('moon', point(1), 10))
+      expect(min).toBeGreaterThanOrEqual(bare.lowest)
+      expect(max).toBeLessThanOrEqual(bare.highest)
     })
   })
 

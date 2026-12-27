@@ -1,8 +1,8 @@
-import { CRATER_DEPTH, CRATER_RIM, craterHeight } from './craters'
-import { tileEdgeMeters } from './cube'
+import { CRATER_DEPTH, CRATER_RIM, craterHeight, craterRange } from './craters'
 import type { TileId, Vec3 } from './cube'
 import { MapLayers } from './mapLayers'
 import type { LoadBytes } from './mapLayers'
+import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Raise whenever the same maps and seed would give different heights. */
 const GENERATOR_VERSION = 1
@@ -54,12 +54,16 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   }
   const total = (included: (size: number) => boolean) => sizes.filter(included).reduce((sum, size) => sum + size, 0)
   const all = total(() => true)
-  const deepest = CRATER_DEPTH * all
-  const tallest = CRATER_RIM * all
-  const lowest = (maps?.index.lowest ?? 0) - deepest
-  const highest = (maps?.index.highest ?? 0) + tallest
+  const lowest = (maps?.index.lowest ?? 0) - CRATER_DEPTH * all
+  const highest = (maps?.index.highest ?? 0) + CRATER_RIM * all
   // A size is drawn once it is at least twice the smallest feature asked for.
   const drawn = (size: number, smallestFeature: number) => size >= 2 * smallestFeature
+
+  /** The point of the reference sphere in a direction, in metres from its centre. */
+  const onSphere = ([x, y, z]: Vec3): Vec3 => {
+    const scale = radius / (Math.sqrt(x * x + y * y + z * z) || 1)
+    return [x * scale, y * scale, z * scale]
+  }
 
   return {
     bodyId,
@@ -71,9 +75,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     highest,
     prepare: async (id, smallestFeature) => maps?.prepare(id, smallestFeature),
     height(direction, smallestFeature) {
-      const [x, y, z] = direction
-      const scale = radius / (Math.sqrt(x * x + y * y + z * z) || 1)
-      const point: Vec3 = [x * scale, y * scale, z * scale]
+      const point = onSphere(direction)
       let height = maps?.height(direction, smallestFeature) ?? 0
       for (const size of sizes) {
         if (drawn(size, smallestFeature)) height += craterHeight(point, radius, terrain!.seed, size)
@@ -86,9 +88,28 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       return layers + CRATER_DEPTH * total((size) => !drawn(size, smallestFeature))
     },
     range(id) {
-      if (!maps) return { min: lowest, max: highest }
-      const { min, max } = maps.range(id, tileEdgeMeters(radius, id.lod) / 16)
-      return { min: min - deepest, max: max + tallest }
+      const spacing = pointSpacing(radius, id.lod)
+      const large = sizes.filter((size) => drawn(size, 2 * spacing))
+      const small = total((size) => !drawn(size, 2 * spacing))
+      let deepest = Infinity
+      let tallest = -Infinity
+      for (let row = 0; row <= TILE_SEGMENTS; row++) {
+        for (let column = 0; column <= TILE_SEGMENTS; column++) {
+          const point = onSphere(tilePoint(id, column, row))
+          let low = 0
+          let high = 0
+          for (const size of large) {
+            // No ground is farther than 1/√2 of the spacing from the nearest of these points.
+            const [least, most] = craterRange(point, radius, terrain!.seed, size, 0.75 * spacing)
+            low += least
+            high += most
+          }
+          deepest = Math.min(deepest, low)
+          tallest = Math.max(tallest, high)
+        }
+      }
+      const map = maps?.range(id, 2 * spacing) ?? { min: 0, max: 0 }
+      return { min: map.min + deepest - CRATER_DEPTH * small, max: map.max + tallest + CRATER_RIM * small }
     },
   }
 }
