@@ -10,11 +10,23 @@ export interface EncounterBody {
   velocity: Vec3
 }
 
+/** A full-throttle burn holding one direction, as the maneuver autopilot flies it. */
+export interface EncounterBurn {
+  direction: Vec3
+  seconds: number
+  /** N */
+  thrust: number
+  /** kg/s */
+  massFlow: number
+  /** kg at ignition */
+  mass: number
+}
+
 export interface Encounter {
   bodyId: string
   /** Closest distance above the surface (m); negative means impact. */
   altitude: number
-  /** Seconds after the craft's start time. */
+  /** Seconds after the craft's start time, or after the end of its burn. */
   seconds: number
 }
 
@@ -24,13 +36,15 @@ const MIN_STEP_SECONDS = 10
 /**
  * Closest pass of a coasting craft to any of `targetIds`, using the same n-body
  * gravity as the simulation. Bodies are given as of now and first moved forward
- * by `coastSeconds`; the craft then starts from its parent-relative state.
+ * by `coastSeconds`; the craft then starts from its parent-relative state, with
+ * `burn` (if any) first.
  */
 export function closestApproach({
   bodies,
   parentId,
   targetIds,
   craft,
+  burn,
   coastSeconds,
   horizonSeconds,
 }: {
@@ -38,6 +52,7 @@ export function closestApproach({
   parentId: string
   targetIds: string[]
   craft: { position: Vec3; velocity: Vec3 }
+  burn?: EncounterBurn
   coastSeconds: number
   horizonSeconds: number
 }): Encounter | null {
@@ -65,6 +80,13 @@ export function closestApproach({
     state[craftOffset + 3 + k] = bodyState[parentIndex * 6 + 3 + k] + craft.velocity[k]
   }
   const deriv = nBodyDerivativesFromGMs([...gms, 0])
+  if (burn) {
+    advanceTo(state, 0, burn.seconds, (time, y, dydt) => {
+      deriv(time, y, dydt)
+      const acceleration = burn.thrust / (burn.mass - burn.massFlow * time)
+      for (let k = 0; k < 3; k++) dydt[craftOffset + 3 + k] += acceleration * burn.direction[k]
+    }, TOLERANCE)
+  }
   const separation = (index: number, component: 0 | 3) => Math.hypot(
     state[craftOffset + component] - state[index * 6 + component],
     state[craftOffset + component + 1] - state[index * 6 + component + 1],

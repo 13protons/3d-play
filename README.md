@@ -16,7 +16,7 @@ Use a browser with WebGPU. The main menu lists the scenarios; start with **Missi
 You start in a 250 km Earth orbit with about 8,000 m/s of ΔV. The trip needs roughly 3,100 to leave, 700–900 to enter lunar orbit and 2,000–3,000 to land.
 
 1. In the orbital view, click your orbit line to place a maneuver node.
-2. Add prograde ΔV (about 3,120 m/s), then click elsewhere on the orbit to move the node (it keeps its ΔV) until the panel says the Moon pass is low but not an impact.
+2. Add prograde ΔV (about 3,130 m/s), then click elsewhere on the orbit to move the node (it keeps its ΔV) until the panel says the Moon pass is low but not an impact.
 3. Press **WARP TO BURN**, turn on the maneuver hold, and go to full throttle when "start in" reaches zero. The engine cuts itself off when the planned ΔV has been delivered.
 4. A small correction burn on the way makes a big difference: a tiny error leaving Earth is thousands of kilometres at the Moon.
 5. Near the Moon the craft switches to the Moon's frame by itself. Burn retrograde at the closest point to enter orbit, then again to come down.

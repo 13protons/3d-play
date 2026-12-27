@@ -7,7 +7,6 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 ## Next
 
 - [ ] **Fly the Moon mission by hand.** So far only a script has flown it. Note where it gets confusing or tedious.
-- [ ] **Make the Moon pass estimate allow for burn time.** It treats a burn as instant, but leaving Earth takes nearly two minutes. A planned 224 km pass came out at about 5,700 km. (`src/sim/orbital/encounter.ts`)
 - [ ] **Moon terrain with relief, landing legs, and tipping over.**
 - [ ] **Vehicle builder.**
 
