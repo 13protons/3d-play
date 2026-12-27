@@ -11,6 +11,8 @@ export interface PlanetSurfaceRenderDecision {
   tileEligible: boolean
 }
 
+// shortcut: overestimates the evened mapping's tile edge (cube.ts) on purpose so detail does not drop,
+// until height-error selection replaces it (Task 9 of the Moon terrain plan).
 export function tileEdgeMeters(bodyRadius: number, lod: number): number {
   return (bodyRadius * 2) / 2 ** lod
 }
