@@ -127,6 +127,7 @@ function equirectangularUv(direction: Vec3): [number, number] {
   const textureU = Math.atan2(direction[2], -direction[0]) / (Math.PI * 2)
   return [
     textureU < 0 ? textureU + 1 : textureU,
-    0.5 - Math.asin(Math.min(1, Math.max(-1, direction[1]))) / Math.PI,
+    // North is v = 1: textures load with flipY, which puts the picture's top row there.
+    0.5 + Math.asin(Math.min(1, Math.max(-1, direction[1]))) / Math.PI,
   ]
 }

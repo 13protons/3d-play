@@ -150,6 +150,20 @@ describe('generatedTerrainTileSource', () => {
     expect(tile.uvs[center + 1]).toBeCloseTo(0.5, 6)
   })
 
+  // Textures load with flipY, so v = 1 is the picture's top row.
+  it.each([
+    ['north pole', 'py', 40, 1],
+    ['south pole', 'ny', 40, 0],
+    ['45 degrees north', 'pz', 4, 0.75],
+  ] as const)('samples the right texture row at the %s', async (_name, face, vertex, v) => {
+    const tile = await generatedTerrainTileSource.getTile(
+      { bodyId: 'earth', face, lod: 0, x: 0, y: 0 },
+      { bodyRadius: 100 },
+    )
+
+    expect(tile.uvs[vertex * 2 + 1]).toBeCloseTo(v, 6)
+  })
+
   it('uses terrain tile UVs for the fallback body surface geometry', async () => {
     const terrainTile = await generatedTerrainTileSource.getTile({
       bodyId: 'earth',
