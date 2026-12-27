@@ -56,7 +56,7 @@ export function SceneEditor() {
     try {
       stopSim({ preserveScene: true })
       const scenario = resolveScene(d, metaRef.current)
-      await startSimWithScenario(scenario)
+      if (!(await startSimWithScenario(scenario))) return
       useModeStore.getState().enterFlight(d.id)
       pauseSim()
       setPaused(true)

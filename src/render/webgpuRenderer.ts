@@ -38,6 +38,13 @@ export function makeWebGPURenderer(overrides: WebGPUBackendOverrides = {}) {
       ...overrides,
     })
     await renderer.init()
-    return renderer
+    // Unmounted while waiting: R3F has already cleaned up, and would mount the scene after all if this returned.
+    if (!(props.canvas as HTMLCanvasElement).isConnected) {
+      renderer.dispose()
+      return new Promise(() => {})
+    }
+    // Only dispose() stops the animation loop init() started. R3F never calls it, but does call this
+    // midway through its cleanup, some time after the unmount; wait for the rest of that to finish.
+    return Object.assign(renderer, { forceContextLoss: () => queueMicrotask(() => renderer.dispose()) })
   }
 }

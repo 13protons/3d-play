@@ -2,8 +2,14 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { terrainTileKey } from './tileId'
 import type { TerrainTileData, TerrainTileId } from './types'
 
-export function terrainTileSelectionKey(tileIds: TerrainTileId[]): string {
-  return tileIds.map(terrainTileKey).join('|')
+/** The tiles in a fixed order, with one key for the whole set, so a reordered selection compares equal. */
+export function stableTerrainTileSelection(tileIds: TerrainTileId[]): { tileIds: TerrainTileId[]; key: string } {
+  const keyed = tileIds.map((tileId) => ({ tileId, key: terrainTileKey(tileId) }))
+  keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  return {
+    tileIds: keyed.map(({ tileId }) => tileId),
+    key: keyed.map(({ key }) => key).join('|'),
+  }
 }
 
 export function cachedTerrainTilesForIds({

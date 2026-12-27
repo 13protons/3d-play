@@ -1,4 +1,4 @@
-import { forwardRef, useMemo } from 'react'
+import { forwardRef, useEffect, useMemo } from 'react'
 import { type ThreeEvent } from '@react-three/fiber'
 import { CanvasTexture, SpriteMaterial, type Sprite } from 'three'
 
@@ -59,6 +59,11 @@ export const WaypointMarker = forwardRef<Sprite, WaypointMarkerProps>(
         depthTest: false,
       })
     }, [kind])
+    // R3F doesn't own a material passed as a prop.
+    useEffect(() => () => {
+      material.map?.dispose()
+      material.dispose()
+    }, [material])
 
     return <sprite ref={ref} material={material} position={position} onClick={onClick} />
   },

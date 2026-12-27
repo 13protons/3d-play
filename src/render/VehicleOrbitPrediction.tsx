@@ -34,6 +34,8 @@ import {
 } from './vehicleOrbitPredictionMath'
 
 const RECOMPUTE_INTERVAL_SECONDS = 5
+/** Real time between rebuilds while the orbit keeps changing: about 15 a second. */
+const LIVE_REBUILD_MS = 60
 
 interface VehicleOrbitPredictionProps {
   vehicleId: string
@@ -42,6 +44,7 @@ interface VehicleOrbitPredictionProps {
 export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProps) {
   const groupRef = useRef<Group>(null)
   const lastRef = useRef<PredictionSample | null>(null)
+  const lastRebuildRef = useRef(0)
   const surfaceModeRef = useRef(false)
   const [prediction, setPrediction] = useState<VehicleOrbitPredictionResult | null>(null)
   const vehicle = useTrajectoriesStore((s) => s.vehicles[vehicleId])
@@ -81,14 +84,16 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
     const vehicleVelocity = hermiteVelocity(vehicleCurve, t)
     const vehiclePos = evaluateCurve(vehicleCurve, t) as [number, number, number]
     const controls = store.vehicleControls[vehicleId]
+    // A surface-relative line turns with the ground, so the craft soon leaves a stale one.
+    const changing = !store.paused && (surfaceModeRef.current || isVehicleActivelyAccelerating(controls))
     const current = {
       time: t,
-      inputs: [parentBody, controls?.surfaceState],
+      // `changing` too: when the engine stops, the last rebuild may be a few frames old.
+      inputs: [parentBody, controls?.surfaceState, changing],
       curves: [vehicleCurve, parentCurve],
     }
-    // A surface-relative line turns with the ground, so the craft leaves a stale one at once.
-    const changing = !store.paused && (surfaceModeRef.current || isVehicleActivelyAccelerating(controls))
-    if (!changing && !shouldRecomputeOrbitPrediction(
+    const now = performance.now()
+    if (!(changing && now - lastRebuildRef.current >= LIVE_REBUILD_MS) && !shouldRecomputeOrbitPrediction(
       lastRef.current,
       current,
       recomputeInterval(RECOMPUTE_INTERVAL_SECONDS, store.warpRate),
@@ -97,6 +102,7 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
       return
     }
     lastRef.current = current
+    lastRebuildRef.current = now
 
     const parentVelocity = hermiteVelocity(parentCurve, t)
     const relativePosition: [number, number, number] = [

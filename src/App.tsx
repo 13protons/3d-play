@@ -162,6 +162,7 @@ function MissionRoute() {
 
     return () => {
       cancelled = true;
+      stopSim();
     };
   }, [enterFlight, scenarioId]);
 
@@ -204,6 +205,7 @@ function PlaySceneRoute() {
         const draft = loadScene(sceneId!);
         if (!draft) throw new Error(`No saved scene: ${sceneId}`);
         const meta = await loadBodyResolveMeta(Object.keys(draft.bodies));
+        if (cancelled) return;
         const scenario = resolveScene(draft, meta);
         await startSimWithScenario(scenario);
         if (!cancelled) {
@@ -221,6 +223,7 @@ function PlaySceneRoute() {
     void launch();
     return () => {
       cancelled = true;
+      stopSim();
     };
   }, [enterFlight, sceneId]);
 

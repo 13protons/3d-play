@@ -32,6 +32,8 @@ import {
 let orbitalWorker: Worker | null = null
 let vehicleWorker: Worker | null = null
 let animFrameId: number | null = null
+// Changes on every start and stop, so a start still loading can tell it is no longer wanted.
+let currentRun = 0
 
 /**
  * Load a body's plugin bundle (`/data/bodies/<id>/manifest.json`). Only the
@@ -137,13 +139,16 @@ function addVector(
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-export async function startSim(scenarioId: string): Promise<void> {
+/** Resolves to false if the sim was stopped or started again before this start finished. */
+export async function startSim(scenarioId: string): Promise<boolean> {
+  const run = ++currentRun
   const scenarioResp = await fetch(`/data/scenarios/${scenarioId}.json`)
   if (!scenarioResp.ok) {
     throw new Error(`Failed to load scenario: ${scenarioId} (${scenarioResp.status})`)
   }
   const scenario = await scenarioResp.json()
-  await startSimWithScenario(scenario)
+  if (run !== currentRun) return false
+  return startSimWithScenario(scenario)
 }
 
 /**
@@ -172,20 +177,23 @@ export async function loadBodyResolveMeta(
 /**
  * Start the sim from an in-memory scenario object (already-parsed JSON). The
  * scene editor uses this to launch a resolved draft without round-tripping
- * through a fetched file; `startSim` fetches then delegates here.
+ * through a fetched file; `startSim` fetches then delegates here. Resolves to
+ * false if the sim was stopped or started again before this start finished.
  */
 export async function startSimWithScenario(scenario: {
   coordinateFrame?: string
   bodies: Record<string, { position: SectorPosition; velocity: [number, number, number]; rotationPhase?: number }>
   vehicles?: Record<string, unknown>[]
   mission?: Mission
-}): Promise<void> {
+}): Promise<boolean> {
+  const run = ++currentRun
   useVehicleStore.getState().reset()
   useMissionStore.getState().start(scenario.mission ?? null)
   const isJplEclipticFrame = scenario.coordinateFrame === 'jpl-ecliptic'
 
   const bodyIds = Object.keys(scenario.bodies)
   const bodyDefs = await Promise.all(bodyIds.map(loadBodyDef))
+  if (run !== currentRun) return false
 
   // Populate body metadata in the trajectory store
   const bodyMetas: BodyMeta[] = bodyDefs.map(
@@ -316,7 +324,9 @@ export async function startSimWithScenario(scenario: {
     for (const v of vehicles as Record<string, unknown>[]) {
       if (v.parts && v.partDefs) {
         const partDefs = v.partDefs as [string, PartDefinition][]
-        Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, await loadSavedPartSizes(partDefs)))
+        const savedSizes = await loadSavedPartSizes(partDefs)
+        if (run !== currentRun) return false
+        Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, savedSizes))
       }
       if (v.resources) {
         const resourcesInput = v.resources as { dryMass: number; fuelMass: number }
@@ -336,6 +346,7 @@ export async function startSimWithScenario(scenario: {
     }
 
     await orbitalReady
+    if (run !== currentRun) return false
 
     const v = vehicles[0] as {
       id: string
@@ -484,6 +495,7 @@ export async function startSimWithScenario(scenario: {
     animFrameId = requestAnimationFrame(loop)
   }
   animFrameId = requestAnimationFrame(loop)
+  return true
 }
 
 function dispatchVehicle(targetTime: number): void {
@@ -655,6 +667,7 @@ function flushCommands(): void {
 }
 
 export function stopSim(options: { preserveScene?: boolean } = {}): void {
+  currentRun++
   if (animFrameId !== null) {
     cancelAnimationFrame(animFrameId)
     animFrameId = null

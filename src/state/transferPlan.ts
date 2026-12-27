@@ -34,6 +34,14 @@ function moonsOf(parentId: string) {
   return Object.values(useTrajectoriesStore.getState().bodies).filter((body) => body.parentId === parentId)
 }
 
+/** The bodies that shape a trip from `parentId` to one of its moons; the rest pull on all of them almost equally. */
+function bodyStatesAround(parentId: string, now: number) {
+  const { bodies } = useTrajectoriesStore.getState()
+  const ids = new Set(moonsOf(parentId).map((body) => body.id))
+  for (let id: string | null | undefined = parentId; id; id = bodies[id]?.parentId) ids.add(id)
+  return bodyStates(now).filter((body) => ids.has(body.id))
+}
+
 /**
  * Closest pass to a moon (or planet) of the current reference body if the node
  * is flown as planned. Bodies are read at call time, so call once per node edit.
@@ -57,7 +65,7 @@ export function plannedEncounter(node: ManeuverNode, maxHorizon = HORIZON_SECOND
   const burning = direction !== null && startAnomaly !== null && Number.isFinite(seconds)
   const period = after.e < 1 ? 2 * Math.PI * Math.sqrt(after.a ** 3 / after.mu) : Infinity
   return closestApproach({
-    bodies: bodyStates(now),
+    bodies: bodyStatesAround(parentId, now),
     parentId,
     targetIds: moonsOf(parentId).map((body) => body.id),
     craft: burning ? stateAtAnomaly(node.referenceElements, startAnomaly) : { position: atNode.position, velocity },

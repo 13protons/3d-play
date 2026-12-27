@@ -10,10 +10,9 @@ import { evaluateCurve } from '../../sim/curves'
 import { BodyMaterial } from '../BodyMaterial'
 import { RENDER_LAYERS } from '../renderLayers'
 import { generatedTerrainTileSource } from './generatedTileSource'
-import { cachedTerrainTilesForIds, bufferGeometryFromTerrainTileData, mergeTerrainTileData, terrainTileSelectionKey } from './tileGeometry'
+import { cachedTerrainTilesForIds, bufferGeometryFromTerrainTileData, mergeTerrainTileData, stableTerrainTileSelection } from './tileGeometry'
 import { TerrainTileCache } from './tileCache'
 import { selectAdaptiveCubeSphereTiles } from './tileSelection'
-import { terrainTileKey } from './tileId'
 import { resolveOrbitalTerrainRenderData, resolveVehicleTerrainRenderData } from './terrainRenderData'
 import type { TerrainRenderData } from './terrainRenderData'
 import type { TerrainTileId, Vec3 } from './types'
@@ -26,14 +25,11 @@ const MAX_RESIDENT_TILES = 4096
 // Tile vertices are generated at absolute body coordinates (~6.4e6 m for Earth),
 // where float32 resolution is ~0.75 m — enough to make detailed ground visibly swim
 // as the planet rotates. We re-base the merged geometry on a render origin near the
-// camera so vertices stay small (full precision). Snapping the origin to this grid
-// keeps it stable while at rest (so the geometry isn't rebuilt every frame) and only
-// shifts it in large, world-position-preserving steps while travelling.
-const RENDER_ORIGIN_SNAP_METERS = 1000
-
-function snapToGrid(value: number, grid: number): number {
-  return Math.round(value / grid) * grid
-}
+// camera so vertices stay small (full precision). The origin stays put until it has
+// drifted this far, or as far as the ground is from the camera if that is more: every
+// move rebuilds the whole mesh, and an error of 6e-8 of the viewing distance is far
+// below a pixel.
+const MIN_RENDER_ORIGIN_DRIFT_METERS = 1000
 
 // Scratch objects reused across frames/instances (render runs single-threaded) to
 // transform the camera into a body's local, unrotated frame for tile selection.
@@ -127,36 +123,22 @@ export function PlanetTerrainTiles({
     // Adaptive LOD: pick tiles by projected screen size around the camera's position
     // in the body's local frame. Sort for a stable key so an unchanged set (just
     // reordered by the quadtree traversal) doesn't trigger a needless rebuild.
-    const selectedTileIds = selectAdaptiveCubeSphereTiles({
+    const { tileIds: selectedTileIds, key: selectedTileKey } = stableTerrainTileSelection(selectAdaptiveCubeSphereTiles({
       bodyId,
       bodyRadius: body.radius,
       cameraLocalPosition: cameraLocalPositionForBody(camera.position, renderData),
       fovRadians,
       viewportHeight: viewport.height,
-    })
-    selectedTileIds.sort((a, b) => {
-      const ka = terrainTileKey(a)
-      const kb = terrainTileKey(b)
-      return ka < kb ? -1 : ka > kb ? 1 : 0
-    })
-    const selectedTileKey = terrainTileSelectionKey(selectedTileIds)
+    }))
 
     // Render origin = the body-local point under the scene origin (the vehicle in
-    // vehicle view), snapped to a grid. Re-basing vertices here makes T + R·origin
-    // cancel to ~0 in float64 on the CPU, so the GPU never does the catastrophic
-    // float32 subtraction that made the ground swim.
-    const [ox, oy, oz] = cameraLocalPositionForBody({ x: 0, y: 0, z: 0 }, renderData)
-    const snappedOrigin: Vec3 = [
-      snapToGrid(ox, RENDER_ORIGIN_SNAP_METERS),
-      snapToGrid(oy, RENDER_ORIGIN_SNAP_METERS),
-      snapToGrid(oz, RENDER_ORIGIN_SNAP_METERS),
-    ]
-    if (
-      snappedOrigin[0] !== renderOrigin[0] ||
-      snappedOrigin[1] !== renderOrigin[1] ||
-      snappedOrigin[2] !== renderOrigin[2]
-    ) {
-      setRenderOrigin(snappedOrigin)
+    // vehicle view). Re-basing vertices here makes T + R·origin cancel to nearly 0 in
+    // float64 on the CPU, so the GPU never does the catastrophic float32 subtraction
+    // that made the ground swim.
+    const origin = cameraLocalPositionForBody({ x: 0, y: 0, z: 0 }, renderData)
+    const drift = Math.hypot(...origin.map((value, k) => value - renderOrigin[k]))
+    if (drift > Math.max(MIN_RENDER_ORIGIN_DRIFT_METERS, renderData.cameraDistance - body.radius)) {
+      setRenderOrigin(origin)
     }
 
     if (renderedTileKeyRef.current !== selectedTileKey) {

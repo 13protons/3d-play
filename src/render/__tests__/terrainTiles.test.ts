@@ -9,7 +9,7 @@ import {
 import { selectAdaptiveCubeSphereTiles, selectCubeSphereShellTiles, selectTerrainTiles } from '../terrain/tileSelection'
 import { TerrainTileCache } from '../terrain/tileCache'
 import { terrainTileChildren, terrainTileKey } from '../terrain/tileId'
-import { cachedTerrainTilesForIds, mergeTerrainTileData, terrainTileSelectionKey } from '../terrain/tileGeometry'
+import { cachedTerrainTilesForIds, mergeTerrainTileData, stableTerrainTileSelection } from '../terrain/tileGeometry'
 import {
   resolveOrbitalTerrainRenderData,
   resolveVehicleTerrainRenderData,
@@ -231,11 +231,14 @@ describe('generatedTerrainTileSource', () => {
 })
 
 describe('terrainTileGeometry', () => {
-  it('builds a stable selection key without depending on array identity', () => {
+  it('gives the same selection and key whatever order the tiles arrive in', () => {
     const tiles = selectCubeSphereShellTiles({ bodyId: 'earth', lod: 1 })
-    const copiedTiles = tiles.map((tile) => ({ ...tile }))
+    const reordered = tiles.map((tile) => ({ ...tile })).reverse()
+    const selection = stableTerrainTileSelection(tiles)
 
-    expect(terrainTileSelectionKey(copiedTiles)).toBe(terrainTileSelectionKey(tiles))
+    expect(selection.tileIds).toHaveLength(tiles.length)
+    expect(stableTerrainTileSelection(reordered)).toEqual(selection)
+    expect(stableTerrainTileSelection(tiles.slice(1)).key).not.toBe(selection.key)
   })
 
   it('merges terrain tile geometry and offsets later tile indices', () => {
