@@ -25,7 +25,7 @@
         "local": [900165, 0, 200000]
       },
       "velocity": [-511, 0, 30668.078],
-      "rotationPhase": 0
+      "rotationPhase": 0.5238
     }
   },
   "vehicles": [
