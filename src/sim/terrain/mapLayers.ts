@@ -156,16 +156,20 @@ export class MapLayers {
     return height
   }
 
-  /** Bounds of the map layers inside the tile. */
-  range(id: TileId): { min: number; max: number } {
+  /**
+   * Bounds every height the map layers give inside the tile for `smallestFeature` or anything
+   * finer. Heights asked more coarsely than that are not bounded.
+   */
+  range(id: TileId, smallestFeature: number): { min: number; max: number } {
     if (id.lod < RANGE_LOD) return { min: this.index.lowest, max: this.index.highest }
     const size = 2 / 2 ** id.lod
-    // A coarse height stops at any layer, so the bounds cover every running sum, not only the last.
+    // A height may stop at this layer or any finer one, so each of those running sums counts.
+    const coarsest = this.layersFor(smallestFeature).length - 1
     let sumLow = 0
     let sumHigh = 0
     let min = Infinity
     let max = -Infinity
-    for (const layer of this.index.layers) {
+    for (const [k, layer] of this.index.layers.entries()) {
       // The cells the tile touches along one axis, with the hull of its part of each.
       const pieces = (from: number) => {
         const start = ((from + 1) / 2) * layer.samplesPerFace
@@ -198,6 +202,7 @@ export class MapLayers {
       }
       sumLow += low
       sumHigh += high
+      if (k < coarsest) continue
       min = Math.min(min, sumLow)
       max = Math.max(max, sumHigh)
     }

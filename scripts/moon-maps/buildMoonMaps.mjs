@@ -142,13 +142,13 @@ for (const samplesPerFace of LAYERS) {
 
 const maps = await openBuilt()
 
-// Bounds of the whole body, overshoot between samples included.
+// Bounds of the whole body at every detail, overshoot between samples included.
 let lowest = Infinity
 let highest = -Infinity
 for (const face of CUBE_FACES) {
   for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
-      const { min, max } = maps.range({ bodyId: 'moon', face, lod: 4, x, y })
+      const { min, max } = maps.range({ bodyId: 'moon', face, lod: 4, x, y }, Infinity)
       lowest = Math.min(lowest, min)
       highest = Math.max(highest, max)
     }

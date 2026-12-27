@@ -33,7 +33,7 @@ async function files(sharper: 'all' | string[] | null, oneSigned = false): Promi
   const layers: MapIndex['layers'] = [{ samplesPerFace: CELLS, chunks: 'all' }]
   if (sharper) layers.push({ samplesPerFace: 2 * CELLS, chunks: sharper })
   if (oneSigned) layers.push({ samplesPerFace: 4 * CELLS, chunks: 'all' })
-  const lean: Record<number, number> = oneSigned ? { [2 * CELLS]: 400, [4 * CELLS]: -800 } : {}
+  const lean: Record<number, number> = oneSigned ? { [2 * CELLS]: 800, [4 * CELLS]: -400 } : {}
   // The bounds of every run of layers from the base up, as a coarse height stops at any of them.
   let sumLow = 0
   let sumHigh = 0
@@ -137,27 +137,42 @@ describe('layered maps', () => {
       const count = 2 ** lod
       const id = { bodyId: 'moon', face: CUBE_FACES[n % 6], lod, x: Math.floor(noise(n) * count), y: Math.floor(noise(n + 99) * count) }
       await layers.prepare(id, FINE)
-      const { min, max } = layers.range(id)
       for (let k = 0; k < 100; k++) {
         const u = ((id.x + noise(n * 100 + k)) / count) * 2 - 1
         const v = ((id.y + noise(n * 100 + k + 7777)) / count) * 2 - 1
-        // All three layers, then two, then the base alone.
-        for (const smallestFeature of [FINE, 300, 1000]) {
-          const height = layers.height(faceToDirection(id.face, u, v), smallestFeature)
-          expect(height).toBeGreaterThanOrEqual(min)
-          expect(height).toBeLessThanOrEqual(max)
-        }
+        // The base alone, then two layers, then all three. A range covers its own detail and finer.
+        const details = [1000, 300, FINE]
+        details.forEach((asked, coarsest) => {
+          const { min, max } = layers.range(id, asked)
+          for (const smallestFeature of details.slice(coarsest)) {
+            const height = layers.height(faceToDirection(id.face, u, v), smallestFeature)
+            expect(height).toBeGreaterThanOrEqual(min)
+            expect(height).toBeLessThanOrEqual(max)
+          }
+        })
       }
     }
   })
 
   it('narrows the range of a small tile', async () => {
     const layers = await openAll('all')
+    const width = ({ min, max }: { min: number; max: number }) => max - min
     const id = { bodyId: 'moon', face: 'px', lod: 8, x: 100, y: 100 } as const
     await layers.prepare(id, FINE)
-    const { min, max } = layers.range(id)
     // The 16 samples around it span most of a face; the surface inside it hardly moves.
-    expect(max - min).toBeLessThan((layers.index.highest - layers.index.lowest) / 20)
+    expect(width(layers.range(id, FINE))).toBeLessThan((layers.index.highest - layers.index.lowest) / 20)
+  })
+
+  it('leaves coarser surfaces out of a range asked at fine detail', async () => {
+    const layers = await openAll('all', true)
+    const id = { bodyId: 'moon', face: 'px', lod: 8, x: 100, y: 100 } as const
+    await layers.prepare(id, FINE)
+    const width = (smallestFeature: number) => {
+      const { min, max } = layers.range(id, smallestFeature)
+      return max - min
+    }
+    expect(width(FINE)).toBeLessThan(width(300))
+    expect(width(300)).toBeLessThan(width(Infinity))
   })
 
   it('refuses to answer from a chunk that is not loaded', async () => {
