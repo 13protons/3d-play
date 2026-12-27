@@ -114,6 +114,11 @@ export class MapLayers {
 
   /** Loads the chunks a tile needs. Resolves at once if they are held. */
   async prepare(id: TileId, smallestFeature: number): Promise<void> {
+    await Promise.all(this.missing(id, smallestFeature).map((path) => this.fetch(path)))
+  }
+
+  /** The chunks a tile needs that are not held yet. */
+  missing(id: TileId, smallestFeature: number): string[] {
     const layers = id.lod >= RANGE_LOD ? this.index.layers : this.layersFor(smallestFeature)
     const size = 2 / 2 ** id.lod
     // Tiles also sample a little past their edges, possibly on the next face.
@@ -133,13 +138,13 @@ export class MapLayers {
           for (let cy = chunkAt(v - 2 * step); cy <= chunkAt(v + 2 * step); cy++) {
             for (let cx = chunkAt(u - 2 * step); cx <= chunkAt(u + 2 * step); cx++) {
               const path = this.path(layer, face, cx, cy)
-              if (path) wanted.add(path)
+              if (path && !this.held.has(path)) wanted.add(path)
             }
           }
         }
       }
     }
-    await Promise.all([...wanted].map((path) => this.fetch(path)))
+    return [...wanted]
   }
 
   /** Throws if a needed chunk was not prepared. */
@@ -246,7 +251,7 @@ export class MapLayers {
     return { samples, side, start: (row - cy * this.cells) * side + column - cx * this.cells }
   }
 
-  private fetch(path: string | null): Promise<void> {
+  fetch(path: string | null): Promise<void> {
     if (!path || this.held.has(path)) return Promise.resolve()
     let loading = this.pending.get(path)
     if (!loading) {
@@ -257,9 +262,14 @@ export class MapLayers {
   }
 
   private async read(path: string): Promise<void> {
-    const stream = new Blob([await this.load(path)]).stream().pipeThrough(new DecompressionStream('deflate'))
-    const samples = decodeChunk(new Uint8Array(await new Response(stream).arrayBuffer()))
-    if (samples.length !== (this.cells + 3) ** 2) throw new Error(`Map chunk has the wrong size: ${path}`)
-    this.held.set(path, samples)
+    try {
+      const stream = new Blob([await this.load(path)]).stream().pipeThrough(new DecompressionStream('deflate'))
+      const samples = decodeChunk(new Uint8Array(await new Response(stream).arrayBuffer()))
+      if (samples.length !== (this.cells + 3) ** 2) throw new Error('wrong size')
+      this.held.set(path, samples)
+    } catch (error) {
+      // A dev server answers a missing file with a page, which fails to decode without naming it.
+      throw new Error(`Could not read map chunk ${path}: ${error}`, { cause: error })
+    }
   }
 }

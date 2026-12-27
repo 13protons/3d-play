@@ -3,6 +3,7 @@ import {
   CUBE_FACES,
   directionToFace,
   faceToDirection,
+  parentKey,
   tileAt,
   tileChildren,
   tileEdgeMeters,
@@ -67,6 +68,8 @@ describe('tile ids', () => {
     ])
     for (const child of tileChildren(id)) expect(tileParent(child)).toEqual(id)
     expect(tileParent({ ...id, lod: 0, x: 0, y: 0 })).toBeNull()
+    expect(parentKey(tileKey(id, 'v1'))).toBe(tileKey(tileParent(id)!, 'v1'))
+    expect(parentKey(tileKey({ ...id, lod: 0, x: 0, y: 0 }, 'v1'))).toBeNull()
   })
 
   it('finds the tile under a direction, keeping face edges in range', () => {

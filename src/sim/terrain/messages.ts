@@ -13,7 +13,7 @@ export interface TerrainTile {
   /** True bounds inside the tile, border left out, for its flat triangles and all finer ground. */
   minHeight: number
   maxHeight: number
-  /** Metres this tile may be off the finest ground. */
+  /** Estimate of the metres this tile is off the finest ground; the real gap can be about 3 times that. */
   heightError: number
   /** The parent tile's heightError. */
   parentError: number
@@ -34,8 +34,35 @@ export interface TerrainInterest {
   maxErrorRadians: number
   /** The finest level is wanted within this many metres of the eye and of the whole path. */
   finestWithin: number
-  /** Below the 96 coarsest tiles it is passed, as the cover is always complete. */
+  /** The cover may exceed this when it is under 96, as the coarsest tiles are always included. */
   maxTiles: number
-  /** True for the view, false for contact. */
+  /** True for the view, false for contact. The server serves those with false first. */
   cullBeyondHorizon: boolean
 }
+
+export type TerrainRequest =
+  | { type: 'describe'; bodyId: string }
+  | { type: 'interest'; interest: TerrainInterest }
+  /** Ends every revision of the interest below this one, even those that arrive later. */
+  | { type: 'cancel'; id: string; revision: number }
+  | { type: 'dropped'; keys: string[] }
+
+export type TerrainReply =
+  /** The body is ready; also sent when files that failed are no longer waited for. */
+  | { type: 'body'; bodyId: string; version: string; radius: number; lowest: number; highest: number }
+  /** `sequence` rises with every cover, as one revision gets many and they can arrive in any order. */
+  | { type: 'cover'; id: string; revision: number; sequence: number; tiles: string[]; maxErrorRadians: number }
+  | { type: 'tile'; tile: TerrainTile }
+  | { type: 'error'; bodyId: string; message: string }
+
+/** A line to one server. Messages may arrive in any order. */
+export interface TerrainTransport {
+  post(request: TerrainRequest): void
+  onReply(handler: (reply: TerrainReply) => void): void
+  /** The server is gone, and all it knew with it. */
+  onLost(handler: () => void): void
+  close(): void
+}
+
+/** Wait before trying again, after this many failures in a row: 1, 2, 4, then every 8 seconds. */
+export const retryDelay = (failures: number) => Math.min(8000, 500 * 2 ** failures)

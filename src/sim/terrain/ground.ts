@@ -35,6 +35,9 @@ export interface Ground {
   lowest: number
   highest: number
   prepare(id: TileId, smallestFeature: number): Promise<void>
+  /** The files `prepare` would load, for a caller that must not wait on them; load each with `fetch`. */
+  missing(id: TileId, smallestFeature: number): string[]
+  fetch(path: string): Promise<void>
   height(direction: Vec3, smallestFeature: number): number
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
@@ -78,6 +81,8 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     lowest,
     highest,
     prepare: async (id, smallestFeature) => maps?.prepare(id, smallestFeature),
+    missing: (id, smallestFeature) => maps?.missing(id, smallestFeature) ?? [],
+    fetch: async (path) => maps?.fetch(path),
     height(direction, smallestFeature) {
       const point = onSphere(direction)
       let height = maps?.height(direction, smallestFeature) ?? 0

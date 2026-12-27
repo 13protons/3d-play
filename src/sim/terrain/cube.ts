@@ -71,6 +71,12 @@ export function tileParent({ bodyId, face, lod, x, y }: TileId): TileId | null {
   return { bodyId, face, lod: lod - 1, x: Math.floor(x / 2), y: Math.floor(y / 2) }
 }
 
+/** `tileParent` for a key. */
+export function parentKey(key: string): string | null {
+  const [body, face, lod, x, y] = key.split(':')
+  return lod === '0' ? null : [body, face, Number(lod) - 1, Math.floor(Number(x) / 2), Math.floor(Number(y) / 2)].join(':')
+}
+
 export function tileAt(bodyId: string, direction: Vec3, lod: number): TileId {
   const { face, u, v } = directionToFace(direction)
   const count = 2 ** lod

@@ -3,7 +3,7 @@ import type { CubeFace, TileId, Vec3 } from './cube'
 import type { TerrainInterest, TerrainTile } from './messages'
 
 const COARSEST_LEVEL = 2
-const FINEST_LEVEL = 16
+export const FINEST_LEVEL = 16
 
 export type HeldTile = Pick<TerrainTile, 'heightError' | 'minHeight' | 'maxHeight'>
 type HeightRange = Pick<HeldTile, 'minHeight' | 'maxHeight'>
@@ -12,11 +12,11 @@ export interface Selection {
   /** Every tile wanted, held or not: one over each spot the interest can see. */
   cover: TileId[]
   /**
-   * The part of the cover not held yet, most urgent first. Build at least two before selecting again: tiles for
-   * the path and for the rest take turns, and the path's always leads.
+   * The part of the cover not held yet, most urgent first. Tiles for the path and for the rest take
+   * turns, and the path's always leads.
    */
   missing: TileId[]
-  /** The error reached: the interest's own, or more when the budget ran out. */
+  /** The error reached: the interest's own, or more when the budget ran out. Missing tiles are not counted. */
   maxErrorRadians: number
 }
 
