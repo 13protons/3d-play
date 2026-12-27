@@ -1,4 +1,4 @@
-import type { TileId } from './cube'
+import type { TileId, Vec3 } from './cube'
 
 /** One square of ground as plain data. The same key always means the same bytes. */
 export interface TerrainTile {
@@ -17,4 +17,22 @@ export interface TerrainTile {
   heightError: number
   /** The parent tile's heightError. */
   parentError: number
+}
+
+/** Where a client needs ground; positions are body-fixed metres from the body's centre. */
+export interface TerrainInterest {
+  id: string
+  revision: number
+  bodyId: string
+  eye: Vec3
+  /** Where the craft will be, soonest first; may be empty. */
+  path: { position: Vec3; secondsAhead: number }[]
+  /** A tile's heightError over its distance from the eye, at most. */
+  maxErrorRadians: number
+  /** The finest level is wanted within this many metres of the eye and of the whole path. */
+  finestWithin: number
+  /** Below the 96 coarsest tiles it is passed, as the cover is always complete. */
+  maxTiles: number
+  /** True for the view, false for contact. */
+  cullBeyondHorizon: boolean
 }

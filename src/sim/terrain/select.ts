@@ -1,0 +1,176 @@
+import { CUBE_FACES, faceToDirection, tileChildren, warp } from './cube'
+import type { CubeFace, TileId, Vec3 } from './cube'
+import type { TerrainInterest, TerrainTile } from './messages'
+
+const COARSEST_LEVEL = 2
+const FINEST_LEVEL = 16
+
+export type HeldTile = Pick<TerrainTile, 'heightError' | 'minHeight' | 'maxHeight'>
+type HeightRange = Pick<HeldTile, 'minHeight' | 'maxHeight'>
+
+export interface Selection {
+  /** Every tile wanted, held or not: one over each spot the interest can see. */
+  cover: TileId[]
+  /** The part of the cover not held yet, most urgent first. */
+  missing: TileId[]
+  /** The error reached: the interest's own, or more when the budget ran out. */
+  maxErrorRadians: number
+}
+
+interface Candidate {
+  id: TileId
+  tile: HeldTile | undefined
+  /** Seconds until the path comes within `finestWithin`; Infinity if it never does. */
+  neededIn: number
+  /** The tile's error over its distance; until it is held, its parent's error, which is no less. */
+  error: number
+}
+
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+
+/** Each face's own axes: along u, along v, and out through its middle. */
+const FACE_AXES = Object.fromEntries(CUBE_FACES.map((face) => {
+  const out = faceToDirection(face, 0, 0)
+  const along = (edge: Vec3) => edge.map((value, i) => Math.round(value * Math.SQRT2 - out[i])) as Vec3
+  return [face, [along(faceToDirection(face, 1, 0)), along(faceToDirection(face, 0, 1)), out]]
+})) as Record<CubeFace, [Vec3, Vec3, Vec3]>
+
+/** A point in its face's axes, and the direction inside the tile that is nearest to it. */
+function nearestDirection(point: Vec3, { face, lod, x, y }: TileId): { local: Vec3; nearest: Vec3 } {
+  const [alongU, alongV, out] = FACE_AXES[face]
+  const local: Vec3 = [dot(point, alongU), dot(point, alongV), dot(point, out)]
+  const [a, b, c] = local
+  const length = Math.hypot(a, b, c)
+  // On the plane one unit out, where the tile is a plain rectangle.
+  const count = 2 ** lod
+  const left = warp((x / count) * 2 - 1)
+  const right = warp(((x + 1) / count) * 2 - 1)
+  const top = warp((y / count) * 2 - 1)
+  const bottom = warp(((y + 1) / count) * 2 - 1)
+  if (c > 0 && a >= left * c && a <= right * c && b >= top * c && b <= bottom * c) {
+    return { local, nearest: [a / length, b / length, c / length] }
+  }
+
+  let nearest: Vec3 = [0, 0, 1]
+  let least = Infinity
+  const consider = (u: number, v: number) => {
+    const scale = 1 / Math.sqrt(u * u + v * v + 1)
+    const gap = (u * scale * length - a) ** 2 + (v * scale * length - b) ** 2 + (scale * length - c) ** 2
+    if (gap < least) {
+      least = gap
+      nearest = [u * scale, v * scale, scale]
+    }
+  }
+  consider(left, top)
+  consider(right, top)
+  consider(left, bottom)
+  consider(right, bottom)
+  // An edge is part of a great circle. Its nearest point may lie between the corners, if on this side.
+  for (const u of [left, right]) {
+    const facing = a * u + c
+    if (facing > 0) consider(u, clamp((b * (1 + u * u)) / facing, top, bottom))
+  }
+  for (const v of [top, bottom]) {
+    const facing = b * v + c
+    if (facing > 0) consider(clamp((a * (1 + v * v)) / facing, left, right), v)
+  }
+  return { local, nearest }
+}
+
+/** Metres from a point to the nearest place the tile's ground could be; 0 inside its volume. */
+export function distanceToTile(point: Vec3, id: TileId, radius: number, { minHeight, maxHeight }: HeightRange): number {
+  const { local, nearest } = nearestDirection(point, id)
+  const reach = clamp(dot(local, nearest), radius + minHeight, radius + maxHeight)
+  return Math.hypot(local[0] - nearest[0] * reach, local[1] - nearest[1] * reach, local[2] - nearest[2] * reach)
+}
+
+/** Which tiles answer an interest, given those held. Run it again when a missing one arrives. */
+export function selectTiles(
+  { bodyId, eye, path, maxErrorRadians, finestWithin, maxTiles, cullBeyondHorizon }: TerrainInterest,
+  { radius, lowest, highest }: { radius: number; lowest: number; highest: number },
+  held: (id: TileId) => HeldTile | undefined,
+): Selection {
+  const track = [{ position: eye, secondsAhead: 0 }, ...path]
+  // Room that ends the walk below in few steps when the path only grazes the limit.
+  const margin = Math.max(1, finestWithin / 8)
+  const globe = radius + lowest
+  // How far round the body the highest ground can still show over the lowest, and a hair for rounding.
+  const horizon = Math.acos(Math.min(1, globe / Math.hypot(...eye))) + Math.acos(globe / (radius + highest)) + 1e-6
+  const farthest = Math.cos(horizon) * Math.hypot(...eye)
+
+  const inSight = (id: TileId) => {
+    if (!cullBeyondHorizon) return true
+    const { local, nearest } = nearestDirection(eye, id)
+    return dot(local, nearest) >= farthest
+  }
+
+  /** Walks the path, each time as far as it surely stays out of reach, so nothing between points is missed. */
+  const neededIn = (id: TileId, range: HeightRange) => {
+    let along = 0
+    for (let i = 0; i < track.length; i++) {
+      const from = track[i]
+      const to = track[i + 1] ?? from
+      const span = to.position.map((value, k) => value - from.position[k])
+      const length = Math.hypot(...span)
+      while (along <= length) {
+        const t = length && along / length
+        const point: Vec3 = [from.position[0] + span[0] * t, from.position[1] + span[1] * t, from.position[2] + span[2] * t]
+        const outside = distanceToTile(point, id, radius, range) - finestWithin
+        if (outside <= margin) return from.secondsAhead + (to.secondsAhead - from.secondsAhead) * t
+        along += outside
+      }
+      along -= length
+    }
+    return Infinity
+  }
+
+  const cover: TileId[] = []
+  const missing: Candidate[] = []
+  const open: Candidate[] = []
+  /** `above` bounds a tile that is not held yet. */
+  const add = (id: TileId, above: HeldTile, pathComesNear: boolean) => {
+    const tile = held(id)
+    const known = tile ?? above
+    const candidate: Candidate = {
+      id,
+      tile,
+      neededIn: pathComesNear ? neededIn(id, known) : Infinity,
+      // Under a metre away counts as a metre, so that the error stays a number to compare.
+      error: known.heightError / Math.max(1, distanceToTile(eye, id, radius, known)),
+    }
+    if (!tile) missing.push(candidate)
+    if (tile && id.lod < FINEST_LEVEL && (candidate.neededIn < Infinity || candidate.error > maxErrorRadians)) open.push(candidate)
+    else cover.push(id)
+  }
+
+  const count = 2 ** COARSEST_LEVEL
+  for (const face of CUBE_FACES) {
+    for (let y = 0; y < count; y++) {
+      for (let x = 0; x < count; x++) {
+        const id = { bodyId, face, lod: COARSEST_LEVEL, x, y }
+        if (inSight(id)) add(id, { heightError: highest - lowest, minHeight: lowest, maxHeight: highest }, true)
+      }
+    }
+  }
+
+  // Ties go to the one added first, which depends on nothing but the arguments.
+  const urgency = (a: Candidate, b: Candidate) =>
+    (a.neededIn === b.neededIn ? 0 : a.neededIn - b.neededIn) || b.error - a.error
+  // shortcut: looks through every open tile for each split, use a heap past about 2000 tiles
+  while (open.length) {
+    let next = 0
+    for (let i = 1; i < open.length; i++) if (urgency(open[i], open[next]) < 0) next = i
+    const { id, tile, neededIn } = open[next]
+    const children = tileChildren(id).filter(inSight)
+    if (cover.length + open.length - 1 + children.length > maxTiles) break
+    open.splice(next, 1)
+    for (const child of children) add(child, tile!, neededIn < Infinity)
+  }
+
+  return {
+    cover: [...cover, ...open.map(({ id }) => id)],
+    missing: missing.sort((a, b) => a.id.lod - b.id.lod || urgency(a, b)).map(({ id }) => id),
+    maxErrorRadians: open.reduce((most, { error }) => Math.max(most, error), maxErrorRadians),
+  }
+}
