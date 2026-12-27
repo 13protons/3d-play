@@ -11,7 +11,10 @@ type HeightRange = Pick<HeldTile, 'minHeight' | 'maxHeight'>
 export interface Selection {
   /** Every tile wanted, held or not: one over each spot the interest can see. */
   cover: TileId[]
-  /** The part of the cover not held yet, most urgent first. */
+  /**
+   * The part of the cover not held yet, most urgent first. Build at least two before selecting again: tiles for
+   * the path and for the rest take turns, and the path's always leads.
+   */
   missing: TileId[]
   /** The error reached: the interest's own, or more when the budget ran out. */
   maxErrorRadians: number
@@ -24,11 +27,11 @@ interface Candidate {
   neededIn: number
   /** The tile's error over its distance; until it is held, its parent's, by which it was asked for. */
   error: number
-  turn: number
+  step: number
 }
 
-/** Whose turn it is to be split and built. The coarsest tiles come first, or there would be no ground at all. */
-const TURN = { coarsest: 0, path: 1, error: 2, restOfPath: 3 }
+/** What asked for a tile, in the order they are served. Without the coarsest there would be no ground at all. */
+const STEP = { coarsest: 0, path: 1, error: 2, restOfPath: 3 }
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
@@ -89,13 +92,13 @@ export function distanceToTile(point: Vec3, id: TileId, radius: number, { minHei
   return Math.hypot(local[0] - nearest[0] * reach, local[1] - nearest[1] * reach, local[2] - nearest[2] * reach)
 }
 
-/** Which tiles answer an interest, given those held. Run it again when a missing one arrives. */
+/** Which tiles answer an interest, given those held. Run it again when missing ones arrive. */
 export function selectTiles(
-  { bodyId, eye, path, maxErrorRadians, finestWithin, maxTiles, cullBeyondHorizon }: TerrainInterest,
+  { bodyId, eye, path: ahead, maxErrorRadians, finestWithin, maxTiles, cullBeyondHorizon }: TerrainInterest,
   { radius, lowest, highest }: { radius: number; lowest: number; highest: number },
   held: (id: TileId) => HeldTile | undefined,
 ): Selection {
-  const track = [{ position: eye, secondsAhead: 0 }, ...path]
+  const track = [{ position: eye, secondsAhead: 0 }, ...ahead]
   // Room that ends the walk below in few steps when the path only grazes the limit.
   const margin = Math.max(1, finestWithin / 8)
   const globe = radius + lowest
@@ -138,7 +141,7 @@ export function selectTiles(
   const missing: Candidate[] = []
   const open: Candidate[] = []
   const wholeBody: HeldTile = { heightError: highest - lowest, minHeight: lowest, maxHeight: highest }
-  const add = (id: TileId, turn: number, parent?: Candidate) => {
+  const add = (id: TileId, step: number, parent?: Candidate) => {
     const tile = held(id)
     // The parent's heights hold for a tile that is not here yet.
     const known = tile ?? parent?.tile ?? wholeBody
@@ -149,8 +152,8 @@ export function selectTiles(
       neededIn: needed,
       // Under a metre away counts as a metre, so that the error stays a number to compare.
       error: !tile && parent ? parent.error : known.heightError / Math.max(1, distanceToTile(eye, id, radius, known)),
-      // A tile off the path, split off beside one on it, can wait for its error's turn.
-      turn: parent && needed === Infinity ? Math.max(turn, TURN.error) : turn,
+      // A tile off the path, split off beside one on it, can wait for its error to ask.
+      step: parent && needed === Infinity ? Math.max(step, STEP.error) : step,
     }
     if (!tile) missing.push(candidate)
     if (tile && id.lod < FINEST_LEVEL && (onPath(candidate) || tooCoarse(candidate))) open.push(candidate)
@@ -162,35 +165,39 @@ export function selectTiles(
     for (let y = 0; y < count; y++) {
       for (let x = 0; x < count; x++) {
         const id = { bodyId, face, lod: COARSEST_LEVEL, x, y }
-        if (inSight(id)) add(id, TURN.coarsest)
+        if (inSight(id)) add(id, STEP.coarsest)
       }
     }
   }
 
   // Ties go to the one added first, which depends on nothing but the arguments.
   // shortcut: looks through every open tile for each split, use a heap past about 2000 tiles
-  const split = (turn: number, limit: number, wanted: (one: Candidate) => boolean, urgency: (a: Candidate, b: Candidate) => number) => {
+  const split = (step: number, limit: number, wanted: (one: Candidate) => boolean, urgency: (a: Candidate, b: Candidate) => number) => {
     for (;;) {
       const parent = open.reduce<Candidate | null>((first, one) => wanted(one) && (!first || urgency(one, first) < 0) ? one : first, null)
       if (!parent) return
       const children = tileChildren(parent.id).filter(inSight)
       if (cover.length + open.length - 1 + children.length > limit) return
       open.splice(open.indexOf(parent), 1)
-      for (const child of children) add(child, turn, parent)
+      for (const child of children) add(child, step, parent)
     }
   }
   const pathFirst = (a: Candidate, b: Candidate) => bySoonest(a, b) || byError(a, b)
   // The path may take only half before the rest of the view has had its share, or a low, fast pass would take it all.
-  split(TURN.path, maxTiles / 2, onPath, pathFirst)
-  split(TURN.error, maxTiles, tooCoarse, byError)
-  split(TURN.restOfPath, maxTiles, onPath, pathFirst)
+  split(STEP.path, maxTiles / 2, onPath, pathFirst)
+  split(STEP.error, maxTiles, tooCoarse, byError)
+  split(STEP.restOfPath, maxTiles, onPath, pathFirst)
 
   // Built in the order they were split, so that hardly any tile is built which the budget would drop later.
-  const buildOrder = (a: Candidate, b: Candidate) =>
-    a.turn - b.turn || (a.turn === TURN.error ? 0 : bySoonest(a, b) || a.id.lod - b.id.lod) || byError(a, b)
+  const askedFor = (step: number) => missing.filter((one) => one.step === step).sort((a, b) =>
+    (step === STEP.error ? 0 : bySoonest(a, b) || a.id.lod - b.id.lod) || byError(a, b))
+  const path = askedFor(STEP.path)
+  const beside = askedFor(STEP.error)
+  // One of each, as a low, fast path alone can need more tiles than can be built.
+  const inTurn = Array.from({ length: Math.max(path.length, beside.length) }, (_, i) => [...path.slice(i, i + 1), ...beside.slice(i, i + 1)]).flat()
   return {
     cover: [...cover, ...open.map(({ id }) => id)],
-    missing: missing.sort(buildOrder).map(({ id }) => id),
+    missing: [...askedFor(STEP.coarsest), ...inTurn, ...askedFor(STEP.restOfPath)].map(({ id }) => id),
     maxErrorRadians: open.reduce((most, { error }) => Math.max(most, error), maxErrorRadians),
   }
 }

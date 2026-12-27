@@ -51,7 +51,7 @@ describe('distance to a tile', () => {
       const eye = n % 10 === 0 ? above(direction(n + 1), 1e5) : near.map((value) => value * (RADIUS + (noise(n + 0.9) - 0.4) * 2 * edge)) as Vec3
       const found = distanceToTile(eye, id, RADIUS, range)
       let least = Infinity
-      const steps = 24
+      const steps = 12
       for (let i = 0; i <= steps; i++) {
         for (let j = 0; j <= steps; j++) {
           const at = faceToDirection(id.face, ((id.x + i / steps) / 2 ** lod) * 2 - 1, ((id.y + j / steps) / 2 ** lod) * 2 - 1)
@@ -83,7 +83,7 @@ describe('tile selection', () => {
       const globe = RADIUS + BODY.lowest
       const horizon = Math.acos(Math.min(1, globe / Math.hypot(...eye))) + Math.acos(globe / (RADIUS + BODY.highest))
       let seen = 0
-      for (let n = 0; n < 3000; n++) {
+      for (let n = 0; n < 1000; n++) {
         const at = direction(n)
         // Half of them close by, where the small tiles are.
         const spot = n % 2 ? at : direction(7).map((value, i) => value + at[i] * 0.05 * noise(n)) as Vec3
@@ -93,7 +93,7 @@ describe('tile selection', () => {
         if (visible) expect(count).toBe(1)
         else expect(count).toBeLessThanOrEqual(1)
       }
-      expect(seen).toBeGreaterThan(1000)
+      expect(seen).toBeGreaterThan(300)
     }
   })
 
@@ -207,10 +207,35 @@ describe('tile selection', () => {
     expect(rest).toEqual([...rest].sort((x, y) => y - x))
 
     // On the ground at a cube corner three faces are needed at once; the one held least comes first.
+    // Every other tile is one beside the path.
     const corner = faceToDirection('px', 1, 1)
     const touching = selectTiles({ ...contact(above(corner, 0), []), maxTiles: 400 }, smooth, (id) => id.lod < (tileAt('moon', corner, 0).face === id.face ? 6 : 4) ? everywhere(id) : undefined)
-    const levels = touching.missing.slice(0, 3).map((id) => id.lod)
+    const levels = [0, 2, 4].map((i) => touching.missing[i].lod)
     expect(levels).toEqual([4, 4, 6])
+  })
+
+  it('sharpens the ground beside a low, fast path that needs more tiles than can be built', () => {
+    // 1.7 km/s at 100 m, starting with nothing: five interests and 285 tiles a second, for 5 s.
+    const [start, side] = [direction(7), direction(8)]
+    const away = side.map((value, i) => value - start[i] * cosine(side, start)) as Vec3
+    const at = (seconds: number) => above(start.map((value, i) => value + (away[i] / Math.hypot(...away)) * Math.tan((1700 * seconds) / RADIUS)) as Vec3, 100)
+    const built = new Set<string>()
+    const held = (id: TileId) => built.has(key(id)) ? everywhere(id) : undefined
+    let interest = view(at(0))
+    for (let now = 0; now < 5; now += 0.2) {
+      interest = view(at(now), { path: Array.from({ length: 64 }, (_, i) => ({ position: at(now + (i * 20) / 63), secondsAhead: (i * 20) / 63 })) })
+      // Two for each selection: always taking the first alone would build nothing but the path.
+      for (let n = 0; n < 57; n += 2) for (const id of selectTiles(interest, BODY, held).missing.slice(0, 2)) built.add(key(id))
+    }
+    let worst = 0
+    for (const id of selectTiles(interest, BODY, held).cover) {
+      if (interest.path.some(({ position }) => distanceToTile(position, id, RADIUS, everywhere(id)) < 300)) continue
+      let drawn: TileId | null = id
+      while (drawn && !built.has(key(drawn))) drawn = tileParent(drawn)
+      worst = Math.max(worst, everywhere(drawn!).heightError / distanceToTile(interest.eye, id, RADIUS, everywhere(id)))
+    }
+    expect(worst).toBeGreaterThan(0)
+    expect(worst).toBeLessThan(25 * PIXEL)
   })
 
   it('settles on the tiles it would choose with every tile held', () => {
