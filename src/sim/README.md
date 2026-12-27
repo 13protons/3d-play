@@ -16,7 +16,7 @@ sim/
 ├── types.ts          Shared types (SectorPosition, Command, TrajectoryCurve, etc.)
 ├── coordinates.ts    SectorPosition math (normalize, relativePosition, toRenderFrame)
 ├── curves.ts         Cubic Hermite spline evaluation
-├── terrain.ts        Terrain generators (shared by orbital worker + renderer)
+├── terrain/          Ground heights from maps and craters (shared by physics + renderer)
 └── constants.ts      Physical constants (G, AU, etc.)
 ```
 
@@ -25,4 +25,4 @@ sim/
 1. `orbital/` and `vehicle/` do not import each other. They share types via `types.ts`.
 2. The orbital domain doesn't know vehicles exist.
 3. The vehicle domain doesn't know how atmosphere/terrain is generated — it evaluates `EnvironmentPatch` data.
-4. Foundation modules (`types.ts`, `coordinates.ts`, `curves.ts`, `terrain.ts`, `constants.ts`) are importable by anyone, including the renderer.
+4. Foundation modules (`types.ts`, `coordinates.ts`, `curves.ts`, `terrain/`, `constants.ts`) are importable by anyone, including the renderer.

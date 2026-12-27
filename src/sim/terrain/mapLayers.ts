@@ -156,6 +156,11 @@ export class MapLayers {
     return height
   }
 
+  /** Whether a height read at this detail leaves any layer out. */
+  omits(smallestFeature: number): boolean {
+    return this.layersFor(smallestFeature).length < this.index.layers.length
+  }
+
   /**
    * Bounds every height the map layers give inside the tile for `smallestFeature` or anything
    * finer. Heights asked more coarsely than that are not bounded.

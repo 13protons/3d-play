@@ -15,5 +15,10 @@
     "texture": "/data/bodies/moon/textures/surface.jpg",
     "emissive": false,
     "minimumLight": 0.02
+  },
+  "terrain": {
+    "seed": 1,
+    "maps": "/data/bodies/moon/terrain",
+    "craters": { "largest": 8192, "smallest": 8 }
   }
 }
