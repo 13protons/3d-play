@@ -22,7 +22,7 @@ interface Candidate {
   tile: HeldTile | undefined
   /** Seconds until the path comes within `finestWithin`; Infinity if it never does. */
   neededIn: number
-  /** The tile's error over its distance; until it is held, its parent's error, which is no less. */
+  /** The tile's error over its distance; until it is held, its parent's, by which it was asked for. */
   error: number
 }
 
@@ -128,16 +128,17 @@ export function selectTiles(
   const cover: TileId[] = []
   const missing: Candidate[] = []
   const open: Candidate[] = []
-  /** `above` bounds a tile that is not held yet. */
-  const add = (id: TileId, above: HeldTile, pathComesNear: boolean) => {
+  const wholeBody: HeldTile = { heightError: highest - lowest, minHeight: lowest, maxHeight: highest }
+  const add = (id: TileId, parent?: Candidate) => {
     const tile = held(id)
-    const known = tile ?? above
+    // The parent's heights hold for a tile that is not here yet.
+    const known = tile ?? parent?.tile ?? wholeBody
     const candidate: Candidate = {
       id,
       tile,
-      neededIn: pathComesNear ? neededIn(id, known) : Infinity,
+      neededIn: parent?.neededIn === Infinity ? Infinity : neededIn(id, known),
       // Under a metre away counts as a metre, so that the error stays a number to compare.
-      error: known.heightError / Math.max(1, distanceToTile(eye, id, radius, known)),
+      error: !tile && parent ? parent.error : known.heightError / Math.max(1, distanceToTile(eye, id, radius, known)),
     }
     if (!tile) missing.push(candidate)
     if (tile && id.lod < FINEST_LEVEL && (candidate.neededIn < Infinity || candidate.error > maxErrorRadians)) open.push(candidate)
@@ -149,7 +150,7 @@ export function selectTiles(
     for (let y = 0; y < count; y++) {
       for (let x = 0; x < count; x++) {
         const id = { bodyId, face, lod: COARSEST_LEVEL, x, y }
-        if (inSight(id)) add(id, { heightError: highest - lowest, minHeight: lowest, maxHeight: highest }, true)
+        if (inSight(id)) add(id)
       }
     }
   }
@@ -161,16 +162,21 @@ export function selectTiles(
   while (open.length) {
     let next = 0
     for (let i = 1; i < open.length; i++) if (urgency(open[i], open[next]) < 0) next = i
-    const { id, tile, neededIn } = open[next]
-    const children = tileChildren(id).filter(inSight)
+    const parent = open[next]
+    const children = tileChildren(parent.id).filter(inSight)
     if (cover.length + open.length - 1 + children.length > maxTiles) break
     open.splice(next, 1)
-    for (const child of children) add(child, tile!, neededIn < Infinity)
+    for (const child of children) add(child, parent)
   }
 
+  // What the path needs goes coarse to fine. The rest starts with the coarsest level, then keeps the order of
+  // splitting, so that no tile is built which the budget would drop later.
+  const step = ({ id, neededIn }: Candidate) => neededIn < Infinity ? id.lod : Math.min(id.lod, COARSEST_LEVEL + 1)
+  const sooner = (a: Candidate, b: Candidate) =>
+    (a.neededIn === b.neededIn ? step(a) - step(b) : a.neededIn - b.neededIn) || b.error - a.error
   return {
     cover: [...cover, ...open.map(({ id }) => id)],
-    missing: missing.sort((a, b) => a.id.lod - b.id.lod || urgency(a, b)).map(({ id }) => id),
+    missing: missing.sort(sooner).map(({ id }) => id),
     maxErrorRadians: open.reduce((most, { error }) => Math.max(most, error), maxErrorRadians),
   }
 }
