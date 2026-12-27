@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import manifest from '../../../../public/data/bodies/moon/manifest.json'
 import { CUBE_FACES, faceToDirection, tileAt, tileChildren, tileKey, tileParent } from '../cube'
 import type { TileId, Vec3 } from '../cube'
-import { openGround } from '../ground'
+import { openGround, SAMPLE_REACH } from '../ground'
 import type { Ground } from '../ground'
 import type { LoadBytes } from '../mapLayers'
 import type { TerrainTile } from '../messages'
@@ -13,6 +13,11 @@ import { buildTile, gridHeight, pointSpacing, TILE_SEGMENTS, TILE_STRIDE, tilePo
 const load: LoadBytes = async (path) => new Uint8Array(await readFile(`public${path}`)).buffer
 const RADIUS = manifest.physics.radius
 const FINEST = 16
+/**
+ * How far a tile's heightError may fall short of the real gap. It counts half the deepest crater
+ * still to come, and others can add to that. Over 1680 tiles the worst was 3.0, and 98% were under 2.
+ */
+const UNDERSTATED = 3.2
 
 /** Deterministic noise, so failures repeat. */
 const noise = (n: number) => {
@@ -46,6 +51,30 @@ const smooth: LoadBytes = async (path) => {
   }
   const zeros = new Blob([new Uint8Array(2 * 11 * 11)]).stream().pipeThrough(new CompressionStream('deflate'))
   return new Response(zeros).arrayBuffer()
+}
+
+/** Most metres found between the tile's flat triangles and the finest ground, the sphere's curve included. */
+async function sampledGap(ground: Ground, tile: TerrainTile): Promise<number> {
+  const finest = 2 * pointSpacing(ground.radius, FINEST)
+  await ground.prepare(tile.id, finest)
+  const corner = (column: number, row: number) => {
+    const scale = ground.radius + gridHeight(tile.heights, column, row)
+    return tilePoint(tile.id, column, row).map((value) => value * scale)
+  }
+  let most = 0
+  for (let i = 0; i < 2 * TILE_SEGMENTS ** 2; i++) {
+    const cell = i >> 1
+    const [column, row] = [cell % TILE_SEGMENTS, Math.floor(cell / TILE_SEGMENTS)]
+    const last = i % 2 ? corner(column + 1, row + 1) : corner(column, row)
+    const [b, c] = [corner(column + 1, row), corner(column, row + 1)]
+    // The middle of the triangle, the middle of the diagonal, and two points of its own.
+    const spots = [[1 / 3, 1 / 3], [0, 0.5], [noise(i) / 2, noise(i + 0.3) / 2], [noise(i + 0.6), 0]]
+    for (const [toLast, toB] of spots) {
+      const at = last.map((value, k) => value * toLast + b[k] * toB + c[k] * (1 - toLast - toB)) as Vec3
+      most = Math.max(most, Math.abs(Math.hypot(...at) - ground.radius - ground.height(at, finest)))
+    }
+  }
+  return most
 }
 
 /** The points inside the tile, without the border. */
@@ -182,6 +211,76 @@ describe('terrain tiles', () => {
     }
     expect(between).toBeGreaterThan(50)
   }, 60_000)
+
+  describe.each([['the Moon', load], ['craters alone', smooth]])('height error on %s', (_, from) => {
+    let ground: Ground
+    let build: ReturnType<typeof builder>
+    beforeAll(async () => {
+      ground = await openGround('moon', manifest, from)
+      build = builder(ground)
+    })
+
+    it('never rises from parent to child, nor drops below the craters still to come', async () => {
+      for (let n = 0; n < 40; n++) {
+        for (let id = tileAt('moon', point(n + 200), FINEST); id.lod > 0; id = tileParent(id)!) {
+          const { heightError, parentError } = await build(id)
+          expect(parentError).toBe((await build(tileParent(id)!)).heightError)
+          expect(heightError).toBeLessThanOrEqual(parentError)
+          // Sizes run 8192, 4096 and so on to 8; one is drawn from four times the spacing.
+          let next = 8192
+          while (next >= 4 * pointSpacing(RADIUS, id.lod)) next /= 2
+          expect(heightError).toBeGreaterThanOrEqual(next < 8 ? 0 : 0.06 * next)
+        }
+      }
+    })
+
+    it('is not far below the real gap to the finest ground', async () => {
+      const tiles: TileId[] = [
+        { bodyId: 'moon', face: 'px', lod: 15, x: 8695, y: 26297 },
+        { bodyId: 'moon', face: 'pz', lod: 9, x: 469, y: 429 },
+        ...Array.from({ length: 70 }, (_, n) => tileAt('moon', point(n + 300), 2 + (n % 14))),
+      ]
+      for (const id of tiles) {
+        const tile = await build(id)
+        const gap = await sampledGap(ground, tile)
+        expect(gap / tile.heightError, `${tile.key} is ${gap} m off`).toBeLessThan(UNDERSTATED)
+      }
+    })
+  })
+
+  it('splits a smooth ball for its curve alone', async () => {
+    const ball = await openGround('ball', { physics: { radius: RADIUS } }, load)
+    const build = builder(ball)
+    for (let lod = 0; lod < 6; lod++) {
+      const tile = await build(tileAt('ball', point(1), lod))
+      const sag = await sampledGap(ball, tile)
+      expect(sag).toBeGreaterThan(0)
+      // Cells in a face's corners have diagonals that sag a third more than a square cell's.
+      expect(tile.heightError).toBeGreaterThan(0.74 * sag)
+    }
+  })
+
+  it('has a point within reach of all its ground', () => {
+    let worst = 0
+    for (const lod of [2, 6, 11, 16]) {
+      const last = 2 ** lod - 1
+      const middle = 2 ** (lod - 1)
+      for (const [x, y] of [[middle, middle], [0, middle], [middle, last], [0, 0], [last, 0]]) {
+        const id: TileId = { bodyId: 'moon', face: 'px', lod, x, y }
+        for (const [column, row] of [[0, 0], [31, 0], [0, 31], [31, 31], [15, 15]]) {
+          const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => tilePoint(id, column + i, row + j))
+          for (let i = 0; i <= 256; i++) {
+            const at = tilePoint(id, column + (i % 17) / 16, row + Math.floor(i / 17) / 16)
+            const nearest = Math.min(...corners.map((corner) => Math.hypot(...at.map((value, k) => value - corner[k]))))
+            worst = Math.max(worst, nearest * RADIUS / pointSpacing(RADIUS, lod))
+          }
+        }
+      }
+    }
+    expect(worst).toBeLessThan(SAMPLE_REACH)
+    // Square cells at the middle of a face are the worst, so the test did look there.
+    expect(worst).toBeGreaterThan(0.7)
+  })
 
   it('keeps its floor under the middle of its flat triangles', async () => {
     const flat = await openGround('ball', { physics: { radius: RADIUS } }, load)

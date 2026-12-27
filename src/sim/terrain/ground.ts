@@ -6,6 +6,8 @@ import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Raise whenever the same maps and seed would give different heights. */
 const GENERATOR_VERSION = 1
+/** No ground is farther than 1/√2 of the spacing from a tile's nearest point; the rest is room. */
+export const SAMPLE_REACH = 0.75
 /** Waits before each new try at the maps: a brief network failure must not change the ground. */
 const RETRY_MS = [1000, 2000, 4000]
 
@@ -36,6 +38,8 @@ export interface Ground {
   height(direction: Vec3, smallestFeature: number): number
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
+  /** Largest crater size left out of a height read at this detail; 0 when none is. */
+  largestOmitted(smallestFeature: number): number
   /** True bounds inside the tile, all detail included, read at twice its point spacing or finer. */
   range(id: TileId): { min: number; max: number }
 }
@@ -87,6 +91,8 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const layers = maps?.omits(smallestFeature) ? maps.index.highest - maps.index.lowest : 0
       return layers + CRATER_DEPTH * total((size) => !drawn(size, smallestFeature))
     },
+    // Sizes run from the largest down.
+    largestOmitted: (smallestFeature) => sizes.find((size) => !drawn(size, smallestFeature)) ?? 0,
     range(id) {
       const spacing = pointSpacing(radius, id.lod)
       const large = sizes.filter((size) => drawn(size, 2 * spacing))
@@ -99,8 +105,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
           let low = 0
           let high = 0
           for (const size of large) {
-            // No ground is farther than 1/√2 of the spacing from the nearest of these points.
-            const [least, most] = craterRange(point, radius, terrain!.seed, size, 0.75 * spacing)
+            const [least, most] = craterRange(point, radius, terrain!.seed, size, SAMPLE_REACH * spacing)
             low += least
             high += most
           }

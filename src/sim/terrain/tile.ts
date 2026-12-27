@@ -1,3 +1,4 @@
+import { CRATER_DEPTH } from './craters'
 import { faceToDirection, tileEdgeMeters, tileKey } from './cube'
 import type { TileId, Vec3 } from './cube'
 import type { Ground } from './ground'
@@ -52,7 +53,14 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
       : heights[i]
     change = Math.max(change, Math.abs(heights[i] - parentHeights[i]))
   }
-  const heightError = parent ? change / 2 + spacing ** 2 / (8 * ground.radius) : ground.detailBound(2 * spacing)
+  // How far the sphere rises over the middle of a cell's diagonal.
+  const curve = spacing ** 2 / (4 * ground.radius)
+  // Half the deepest crater still to come, which the change from the parent says nothing about.
+  const hidden = CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing)
+  // The parent's caps it, so a tile blends out just where selection merges it; `hidden` only shrinks, so still fits.
+  const heightError = parent
+    ? Math.min(parent.heightError, Math.max(change / 2 + curve, hidden))
+    : ground.detailBound(2 * spacing) + curve
   const { min, max } = ground.range(id)
   return {
     key: tileKey(id, ground.version),
