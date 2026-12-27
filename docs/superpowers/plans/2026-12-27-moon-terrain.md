@@ -533,4 +533,18 @@ it('leaves VERT out in a stable orbit, on an escape path and when landed', ...)
 
 ## Baseline
 
-Filled in by Task 1.
+Measured 2026-12-27 on commit 54f7c35, before any terrain code changed. Dev server (`vite`, not a production build), headed Chrome, window 1470x773 CSS px at device pixel ratio 2, WebGPU, warp 1x.
+
+| Place | fps | Worst frame, median / max (ms) | Terrain ms per frame | Terrain burst: median / p99 / worst (ms) |
+|---|---|---|---|---|
+| Craft view, Earth orbit (250 km) | 60.0 | 17.9 / 21.5 | 0.27 | 0.26 / 1.57 / 6.87 |
+| Map view, Moon filling the screen | 60.0 | 17.8 / 17.9 | 0.05 | 0.14 / 1.10 / 3.00 |
+| Craft view, 5 km over the Moon | 60.0 | 17.8 / 17.9 | 0.66 | 0.35 / 1.81 / 2.56 |
+
+How:
+- Frame time: the perf logger (`PerfLogger.tsx`), 11 one-second samples after 8 s of settling. Frames are vsync-capped at 60 Hz, so only a slowdown below that will show. "Worst frame" is each sample's `maxMs`. Its `draws` and `tris` read 0 in this pipeline, so they are not recorded.
+- Terrain time: the logger does not measure it. A separate 10 s Chrome CPU profile (100 us sampling) counted the samples with a `src/render/terrain/` function on the stack (tile selection, generation, merge, rebuild). GPU upload of the rebuilt mesh inside three.js is not included. A "burst" is an unbroken run of such samples.
+- Earth orbit: `moon-landing` as loaded, craft view, default camera.
+- Moon map: `moon-landing`, map view following the Moon, camera 2.1 radii from its centre toward the Sun.
+- 5 km over the Moon: `moon-landing` with the scenario response rewritten in the browser so the craft starts in a circular orbit 5 km above the Moon's sunward point (moving +z relative to the Moon), craft view, default camera.
+- Screenshots: `baseline-{earth-orbit,moon-map,moon-5km,earth-launch}.png` in `.superpowers/sdd/2026-12-27-moon-terrain/`. Earth launch is `two-stage-ascent` on the pad, craft view.

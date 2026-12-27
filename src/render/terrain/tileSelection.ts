@@ -1,9 +1,7 @@
-import type { TerrainCubeFace, TerrainTileId, Vec3 } from './types'
+import { CUBE_FACES, directionToFace, faceToDirection } from '../../sim/terrain/cube'
+import type { TerrainTileId, Vec3 } from './types'
 import { clampTerrainTileY, terrainTileChildren, terrainTileColumnCount } from './tileId'
 import { maxTileLodForBodyRadius, tileEdgeMeters, tileLodForCameraDistance } from './terrainLodPolicy'
-import { cubeFaceUvToDirection } from './generatedTileSource'
-
-const CUBE_FACES: TerrainCubeFace[] = ['px', 'nx', 'py', 'ny', 'pz', 'nz']
 
 // Subdivide a tile while its on-screen size exceeds this (px). Lower → finer
 // tessellation near the camera and more tiles; higher → coarser and cheaper. At 384
@@ -94,7 +92,7 @@ function tileCenterDirection(tile: TerrainTileId): Vec3 {
   const count = terrainTileColumnCount(tile.lod)
   const faceU = ((tile.x + 0.5) / count) * 2 - 1
   const faceV = ((tile.y + 0.5) / count) * 2 - 1
-  return cubeFaceUvToDirection(tile.face, faceU, faceV)
+  return faceToDirection(tile.face, faceU, faceV)
 }
 
 export function selectCubeSphereShellTiles({
@@ -131,9 +129,9 @@ export function selectTerrainTiles({
 }): TerrainTileId[] {
   const lod = tileLodForCameraDistance({ cameraDistance, bodyRadius })
   const count = terrainTileColumnCount(lod)
-  const facePosition = directionToCubeFacePosition(focusDirection)
-  const centerX = Math.floor(facePosition.u * count)
-  const centerY = Math.floor(facePosition.v * count)
+  const facePosition = directionToFace(focusDirection)
+  const centerX = Math.floor(((facePosition.u + 1) / 2) * count)
+  const centerY = Math.floor(((facePosition.v + 1) / 2) * count)
   const tiles: TerrainTileId[] = []
   const seen = new Set<string>()
 
@@ -149,39 +147,4 @@ export function selectTerrainTiles({
   }
 
   return tiles
-}
-
-export function directionToCubeFacePosition(direction: Vec3): {
-  face: TerrainCubeFace
-  u: number
-  v: number
-} {
-  const normalized = normalize(direction, [1, 0, 0])
-  const [x, y, z] = normalized
-  const ax = Math.abs(x)
-  const ay = Math.abs(y)
-  const az = Math.abs(z)
-  if (ax >= ay && ax >= az) {
-    return x >= 0
-      ? { face: 'px', u: clamp01((-z / ax + 1) * 0.5), v: clamp01((-y / ax + 1) * 0.5) }
-      : { face: 'nx', u: clamp01((z / ax + 1) * 0.5), v: clamp01((-y / ax + 1) * 0.5) }
-  }
-  if (ay >= ax && ay >= az) {
-    return y >= 0
-      ? { face: 'py', u: clamp01((x / ay + 1) * 0.5), v: clamp01((z / ay + 1) * 0.5) }
-      : { face: 'ny', u: clamp01((x / ay + 1) * 0.5), v: clamp01((-z / ay + 1) * 0.5) }
-  }
-  return z >= 0
-    ? { face: 'pz', u: clamp01((x / az + 1) * 0.5), v: clamp01((-y / az + 1) * 0.5) }
-    : { face: 'nz', u: clamp01((-x / az + 1) * 0.5), v: clamp01((-y / az + 1) * 0.5) }
-}
-
-function normalize(vector: Vec3, fallback: Vec3): Vec3 {
-  const magnitude = Math.hypot(vector[0], vector[1], vector[2])
-  if (!Number.isFinite(magnitude) || magnitude <= 0) return fallback
-  return [vector[0] / magnitude, vector[1] / magnitude, vector[2] / magnitude]
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value))
 }

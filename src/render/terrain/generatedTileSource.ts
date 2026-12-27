@@ -1,4 +1,5 @@
-import type { TerrainCubeFace, TerrainTileData, TerrainTileId, TerrainTileSource, Vec3 } from './types'
+import { faceToDirection } from '../../sim/terrain/cube'
+import type { TerrainTileData, TerrainTileId, TerrainTileSource, Vec3 } from './types'
 import { tileEdgeMeters } from './terrainLodPolicy'
 import { terrainTileColumnCount } from './tileId'
 
@@ -31,7 +32,7 @@ export function generateTerrainTile(id: TerrainTileId, bodyRadius: number): Terr
     for (let x = 0; x <= TILE_SEGMENTS; x++) {
       const u = x / TILE_SEGMENTS
       const faceU = u0 + (u1 - u0) * u
-      const normal = cubeFaceUvToDirection(id.face, faceU, faceV)
+      const normal = faceToDirection(id.face, faceU, faceV)
       positions[vertex * 3] = normal[0] * bodyRadius
       positions[vertex * 3 + 1] = normal[1] * bodyRadius
       positions[vertex * 3 + 2] = normal[2] * bodyRadius
@@ -120,26 +121,6 @@ function withSkirt(tile: TerrainTileData, drop: number): TerrainTileData {
   })
 
   return { ...tile, positions, normals, uvs, indices }
-}
-
-export function cubeFaceUvToDirection(face: TerrainCubeFace, u: number, v: number): Vec3 {
-  const direction: Vec3 = face === 'px'
-    ? [1, -v, -u]
-    : face === 'nx'
-      ? [-1, -v, u]
-      : face === 'py'
-        ? [u, 1, v]
-        : face === 'ny'
-          ? [u, -1, -v]
-          : face === 'pz'
-            ? [u, -v, 1]
-            : [-u, -v, -1]
-  return normalize(direction)
-}
-
-function normalize(vector: Vec3): Vec3 {
-  const magnitude = Math.hypot(vector[0], vector[1], vector[2])
-  return [vector[0] / magnitude, vector[1] / magnitude, vector[2] / magnitude]
 }
 
 function equirectangularUv(direction: Vec3): [number, number] {

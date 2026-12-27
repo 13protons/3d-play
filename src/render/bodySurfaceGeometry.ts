@@ -1,11 +1,11 @@
 import { BufferAttribute, BufferGeometry } from 'three'
+import { CUBE_FACES } from '../sim/terrain/cube'
 import { generateTerrainTile } from './terrain/generatedTileSource'
 import { mergeTerrainTileData } from './terrain/tileGeometry'
 import { terrainTileColumnCount } from './terrain/tileId'
 import { minTileLodForBodyRadius } from './terrain/terrainLodPolicy'
-import type { TerrainCubeFace, TerrainTileData } from './terrain/types'
+import type { TerrainTileData } from './terrain/types'
 
-const CUBE_FACES: TerrainCubeFace[] = ['px', 'nx', 'py', 'ny', 'pz', 'nz']
 // LOD 3 (8×8 tiles per cube face) gives a smooth planet silhouette from orbit before
 // the adaptive terrain tiles take over up close; LOD 1 was visibly faceted.
 const FALLBACK_SURFACE_LOD = 3

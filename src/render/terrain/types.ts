@@ -1,13 +1,8 @@
-export type Vec3 = [number, number, number]
-export type TerrainCubeFace = 'px' | 'nx' | 'py' | 'ny' | 'pz' | 'nz'
+import type { CubeFace, TileId, Vec3 } from '../../sim/terrain/cube'
 
-export interface TerrainTileId {
-  bodyId: string
-  face: TerrainCubeFace
-  lod: number
-  x: number
-  y: number
-}
+export type { Vec3 }
+export type TerrainCubeFace = CubeFace
+export type TerrainTileId = TileId
 
 export interface TerrainTileData {
   id: TerrainTileId
