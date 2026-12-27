@@ -15,11 +15,11 @@ Use a browser with WebGPU. The main menu lists the scenarios; start with **Missi
 
 You start in a 250 km Earth orbit with about 8,000 m/s of ΔV. The trip needs roughly 3,100 to leave, 700–900 to enter lunar orbit and 2,000–3,000 to land.
 
-1. In the orbital view, click your orbit line to place a maneuver node.
-2. Add prograde ΔV (about 3,130 m/s), then click elsewhere on the orbit to move the node (it keeps its ΔV) until the panel says the Moon pass is low but not an impact.
-3. Press **WARP TO BURN**, turn on the maneuver hold, and go to full throttle when "start in" reaches zero. The engine cuts itself off when the planned ΔV has been delivered.
-4. A small correction burn on the way makes a big difference: a tiny error leaving Earth is thousands of kilometres at the Moon.
-5. Near the Moon the craft switches to the Moon's frame by itself. Burn retrograde at the closest point to enter orbit, then again to come down.
+1. Press **PLAN MOON TRANSFER**. It finds the next point on your orbit where a burn reaches the Moon, and sets up a pass about 300 km above it.
+2. To change the plan, press **Adjust** and watch the Moon pass in the panel. You can also click your orbit line in the orbital view to place or move the burn yourself.
+3. Press **Warp**, turn on the maneuver hold, and go to full throttle when "Burn in" reaches zero. The engine cuts itself off when the planned ΔV has been delivered.
+4. On the way, **MOON PASS** at the top shows how close you will get. In the orbital view your path turns blue where the Moon's gravity takes over, and carries on into the orbit it would throw you into. MEET marks where the Moon will be by then. A small correction burn makes a big difference: a tiny error leaving Earth is thousands of kilometres at the Moon.
+5. Once you are close, the view shows the pass in detail: the edge of the Moon's pull, your closest point (PE) and where you would leave (OUT). Press **PLAN MOON ORBIT** and fly that burn the same way. Without it you swing past and leave. Once in orbit, burn retrograde to come down.
 6. Touch down slowly and without sideways drift. Any crash fails the mission.
 
 ## Controls

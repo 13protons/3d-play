@@ -72,6 +72,8 @@ export interface BodyMeta {
   mass: number
   gm: number
   radius: number
+  /** Sphere-of-influence radius (m), where this body's gravity takes over. */
+  soiRadius?: number
   axialTilt: number
   angularVelocity: number
   rotationPhase: number

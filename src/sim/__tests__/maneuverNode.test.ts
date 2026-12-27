@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { advanceTo } from '../integrator/adaptive'
+import { nBodyDerivativesFromGMs } from '../integrator/derivatives'
 import { stateToElements } from '../orbital/kepler'
 import {
   anomalyAtTime,
@@ -54,11 +56,9 @@ describe('timeAtAnomaly', () => {
     expect(tNode!).toBeCloseTo(period, 1)
   })
 
-  it('returns null for hyperbolic orbits', () => {
-    const position: [number, number, number] = [earthRadius + 400_000, 0, 0]
-    const velocity: [number, number, number] = [0, 0, 15_000]
-    const elements = stateToElements(position, velocity, earthGm)
-    expect(timeAtAnomaly(elements, 0, 1.0)).toBeNull()
+  it('returns null for a direction a flyby never reaches', () => {
+    const elements = stateToElements([earthRadius + 400_000, 0, 0], [0, 0, 15_000], earthGm)
+    expect(timeAtAnomaly(elements, 0, Math.PI)).toBeNull()
   })
 })
 
@@ -116,11 +116,15 @@ describe('anomalyAtTime', () => {
     expect(((recovered! - target) % twoPi + twoPi) % twoPi).toBeLessThan(1e-6)
   })
 
-  it('returns null for hyperbolic orbits', () => {
-    const position: [number, number, number] = [earthRadius + 400_000, 0, 0]
-    const velocity: [number, number, number] = [0, 0, 15_000]
-    const elements = stateToElements(position, velocity, earthGm)
-    expect(anomalyAtTime(elements, 0, 1000)).toBeNull()
+  it('follows a flyby in and out, matching direct integration', () => {
+    const elements = stateToElements([earthRadius + 400_000, 0, 0], [0, 0, 15_000], earthGm)
+    const state = new Float64Array([0, 0, 0, 0, 0, 0, earthRadius + 400_000, 0, 0, 0, 0, 15_000])
+    advanceTo(state, 0, 1000, nBodyDerivativesFromGMs([earthGm, 0]), 1e-10)
+    const { position } = stateAtAnomaly(elements, anomalyAtTime(elements, 0, 1000)!)
+    for (let k = 0; k < 3; k++) expect(Math.abs(position[k] - state[6 + k])).toBeLessThan(10)
+
+    const before = anomalyAtTime(elements, 0, -1000)!
+    expect(timeAtAnomaly(elements, 0, before)).toBeCloseTo(-1000, 3)
   })
 })
 

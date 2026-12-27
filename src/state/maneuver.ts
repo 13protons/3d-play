@@ -8,6 +8,8 @@ interface ManeuverState {
   delivered: Record<string, number>
   setNode: (node: ManeuverNode) => void
   updateDeltaV: (vesselId: string, deltaV: Partial<ManeuverDeltaV>) => void
+  /** Shift the burn along its orbit, keeping its ΔV. */
+  moveNode: (vesselId: string, simTime: number) => void
   deliver: (vesselId: string, deltaV: number) => void
   clearNode: (vesselId: string) => void
   reset: () => void
@@ -35,6 +37,11 @@ export const useManeuverStore = create<ManeuverState>((set) => ({
           [vesselId]: { ...existing, deltaV: { ...existing.deltaV, ...deltaV } },
         },
       }
+    }),
+  moveNode: (vesselId, simTime) =>
+    set((state) => {
+      const existing = state.nodes[vesselId]
+      return existing ? { nodes: { ...state.nodes, [vesselId]: { ...existing, simTime } } } : state
     }),
   clearNode: (vesselId) =>
     set((state) => {

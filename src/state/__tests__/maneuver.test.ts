@@ -28,6 +28,12 @@ describe('maneuver store', () => {
     expect(useManeuverStore.getState().delivered.v ?? 0).toBe(0)
   })
 
+  it('nudges the burn time without touching the dialled-in speed change', () => {
+    useManeuverStore.getState().setNode(node)
+    useManeuverStore.getState().moveNode('v', 110)
+    expect(useManeuverStore.getState().nodes.v).toEqual({ ...node, simTime: 110 })
+  })
+
   it('does not leak a node into the next mission', () => {
     useManeuverStore.getState().setNode(node)
     stopSim()

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import type { Group, Sprite } from 'three'
 import { useCameraStore } from '../state/camera'
+import { flybyReplacesOrbit } from '../state/flyby'
 import { placeManeuverNode } from '../state/maneuverActions'
 import { useModeStore } from '../state/mode'
 import { useOrbitPredictionStore, type OrbitPredictionSnapshot } from '../state/orbitPrediction'
@@ -32,7 +33,7 @@ export function OrbitMarkers({ vehicleId }: OrbitMarkersProps) {
     const group = groupRef.current
     if (!group || !vehicle) return
     const activeView = useModeStore.getState().activeView
-    group.visible = activeView === 'orbital' && waypoints !== null
+    group.visible = activeView === 'orbital' && waypoints !== null && !flybyReplacesOrbit(vehicle.parentId)
     if (activeView !== 'orbital') return
 
     const snapshot = useOrbitPredictionStore.getState().snapshots[vehicleId]
@@ -84,6 +85,7 @@ export function OrbitMarkers({ vehicleId }: OrbitMarkersProps) {
   if (!vehicle) return null
 
   const onWaypointClick = (anomaly: number) => (event: ThreeEvent<MouseEvent>) => {
+    if (!groupRef.current?.visible) return
     event.stopPropagation()
     placeManeuverNode(vehicleId, { kind: 'anomaly', anomaly })
   }

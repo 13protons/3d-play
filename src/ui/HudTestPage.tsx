@@ -1,5 +1,5 @@
 import type GUI from 'lil-gui'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   ANGULAR_RATE_DANGER_THRESHOLD_RAD_PER_SECOND,
   ANGULAR_RATE_SCALE_RAD_PER_SECOND,
@@ -8,6 +8,7 @@ import { MagnitudeIndicator } from './MagnitudeIndicator'
 import { Attitude, NavballInstrument, Proximity } from './Navball'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { HudPlaygroundBootstrap } from './HudPlaygroundBootstrap'
+import { ManeuverPanel } from './ManeuverPanel'
 import { computeForceLoadRatio } from './navballInstrumentMath'
 import { eulerDegreesToQuaternion, type Quaternion } from './navballMath'
 
@@ -94,6 +95,22 @@ export function HudTestPage() {
       </div>
 
       <HudPlaygroundBootstrap
+        title="Maneuver"
+        initialParams={initialManeuverParams}
+        configure={configureManeuverControls}
+        previewMinHeight={340}
+      >
+        {(params) => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 20, padding: '44px 20px 20px' }}>
+            <Labelled text="Controls on the right"><MockManeuver {...params} /></Labelled>
+            <Labelled text="New node"><MockManeuver {...params} prograde={0} burned={0} passKm={null} /></Labelled>
+            <Labelled text="Burning"><MockManeuver {...params} burned={27} /></Labelled>
+            <Labelled text="Impact, low fuel"><MockManeuver {...params} burned={0} passKm={-1} fuel={2400} /></Labelled>
+          </div>
+        )}
+      </HudPlaygroundBootstrap>
+
+      <HudPlaygroundBootstrap
         title="Proximity"
         initialParams={initialHudParams}
         configure={configureProximityControls}
@@ -161,6 +178,53 @@ export function HudTestPage() {
         )}
       </HudPlaygroundBootstrap>
 
+    </div>
+  )
+}
+
+const initialManeuverParams = { startsIn: 1269, prograde: 3125.6, burned: 0, fuel: 7995, passKm: 300 as number | null }
+
+function configureManeuverControls(gui: GUI, params: typeof initialManeuverParams, update: () => void) {
+  gui.add(params, 'startsIn', -60, 7200, 1).name('Burn in s').onChange(update)
+  gui.add(params, 'burned', 0, 100, 1).name('Burned %').onChange(update)
+  gui.add(params, 'fuel', 0, 8000, 10).name('Fuel ΔV m/s').onChange(update)
+  gui.add(params, 'passKm', -1, 50_000, 10).name('Moon pass km').onChange(update)
+}
+
+function MockManeuver({ startsIn, prograde, burned, fuel, passKm }: typeof initialManeuverParams) {
+  const [change, setChange] = useState({ prograde: 0, normal: 0, radial: 0 })
+  const [nudged, setNudged] = useState(0)
+  const deltaV = { ...change, prograde: prograde + change.prograde }
+  const total = Math.hypot(deltaV.prograde, deltaV.normal, deltaV.radial)
+  const delivered = (total * burned) / 100
+  const burnStartsIn = startsIn + nudged
+  const reset = () => {
+    setChange({ prograde: 0, normal: 0, radial: 0 })
+    setNudged(0)
+  }
+  return (
+    <ManeuverPanel
+      burnStartsIn={burnStartsIn}
+      burnSeconds={(total - delivered) / 28}
+      deltaV={deltaV}
+      delivered={delivered}
+      available={fuel}
+      pass={passKm === null ? null : { name: 'Moon', altitude: passKm * 1000, seconds: 357_800 }}
+      target="Moon"
+      onWarp={burnStartsIn > 30 ? () => {} : undefined}
+      onFindWindow={reset}
+      onNudge={(seconds) => setNudged((n) => n + seconds)}
+      onAdjust={(axis, delta) => setChange((c) => ({ ...c, [axis]: c[axis] + delta }))}
+      onClear={reset}
+    />
+  )
+}
+
+function Labelled({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div>
+      <div style={{ opacity: 0.55, fontSize: 11, marginBottom: 6 }}>{text}</div>
+      {children}
     </div>
   )
 }

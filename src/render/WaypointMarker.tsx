@@ -2,12 +2,15 @@ import { forwardRef, useMemo } from 'react'
 import { type ThreeEvent } from '@react-three/fiber'
 import { CanvasTexture, SpriteMaterial, type Sprite } from 'three'
 
-export type WaypointKind = 'apoapsis' | 'periapsis' | 'ascendingNode' | 'descendingNode'
+export type WaypointKind = 'apoapsis' | 'periapsis' | 'ascendingNode' | 'descendingNode' | 'meeting' | 'exit' | 'impact'
 
 const STYLES: Record<WaypointKind, { label: string; fill: string; outline: string }> = {
   apoapsis: { label: 'AP', fill: 'rgba(120,200,255,0.85)', outline: '#22466a' },
   periapsis: { label: 'PE', fill: 'rgba(255,120,90,0.85)', outline: '#6a2a1a' },
   ascendingNode: { label: 'AN', fill: 'rgba(110,255,150,0.85)', outline: '#1c5a30' },
+  meeting: { label: 'MEET', fill: 'rgba(200,215,235,0.85)', outline: '#3a4656' },
+  exit: { label: 'OUT', fill: 'rgba(200,215,235,0.85)', outline: '#3a4656' },
+  impact: { label: 'HIT', fill: 'rgba(255,90,79,0.95)', outline: '#5a1a14' },
   descendingNode: { label: 'DN', fill: 'rgba(255,140,200,0.85)', outline: '#6a2348' },
 }
 
@@ -29,7 +32,7 @@ function makeWaypointTexture(kind: WaypointKind): CanvasTexture {
     ctx.stroke()
 
     ctx.fillStyle = '#000'
-    ctx.font = `bold ${Math.floor(size * 0.42)}px monospace`
+    ctx.font = `bold ${Math.floor(size * [0.42, 0.36, 0.3][Math.max(0, style.label.length - 2)])}px monospace`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(style.label, size / 2, size / 2 + 1)

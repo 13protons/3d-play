@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { WebGPULine } from './WebGPULine'
 import { CanvasTexture, SpriteMaterial, type Group, type Sprite } from 'three'
 import { useCameraStore } from '../state/camera'
+import { useFlybyStore } from '../state/flyby'
 import { useManeuverStore } from '../state/maneuver'
 import { useModeStore } from '../state/mode'
 import { useTrajectoriesStore } from '../state/trajectories'
@@ -66,6 +67,7 @@ export function ManeuverNodeOverlay({ vehicleId }: ManeuverNodeOverlayProps) {
   const lastNodeRef = useRef<ManeuverNode | null>(null)
   const lastComputedRef = useRef<number | null>(null)
   const [overlay, setOverlay] = useState<OverlayState | null>(null)
+  const plannedFlyby = useFlybyStore((s) => s.planned?.flyby !== undefined)
   const node = useManeuverStore((s) => s.nodes[vehicleId])
   const vehicle = useTrajectoriesStore((s) => s.vehicles[vehicleId])
   const viewport = useThree((s) => s.size)
@@ -152,7 +154,8 @@ export function ManeuverNodeOverlay({ vehicleId }: ManeuverNodeOverlayProps) {
       {overlay && (
         <>
           <sprite ref={markerRef} material={markerMaterial} position={overlay.nodePosition} />
-          {overlay.previewPoints && (
+          {/* The flyby overlay draws the whole planned path when it leads to a moon. */}
+          {overlay.previewPoints && !plannedFlyby && (
             <WebGPULine
               points={overlay.previewPoints}
               // Dimmed by colour: a transparent fat line makes three copy the whole frame.
