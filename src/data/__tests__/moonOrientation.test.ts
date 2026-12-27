@@ -5,6 +5,7 @@ import sunManifest from '../../../public/data/bodies/sun/manifest.json'
 import fullSolarSystem from '../../../public/data/scenarios/full-solar-system.json'
 import innerSolarSystem from '../../../public/data/scenarios/inner-solar-system.json'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
+import moonOrbit from '../../../public/data/scenarios/moon-orbit.json'
 import sunEarthMoon from '../../../public/data/scenarios/sun-earth-moon.json'
 import twoStageAscent from '../../../public/data/scenarios/two-stage-ascent.json'
 import { toAbsolute } from '../../sim/coordinates'
@@ -25,6 +26,7 @@ const scenarios: [string, Scenario][] = [
   ['full-solar-system', fullSolarSystem],
   ['inner-solar-system', innerSolarSystem],
   ['moon-landing', moonLanding],
+  ['moon-orbit', moonOrbit],
   ['sun-earth-moon', sunEarthMoon],
   ['two-stage-ascent', twoStageAscent],
 ]
