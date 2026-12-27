@@ -19,19 +19,31 @@ const unwarp = (value: number) => (Math.atan(value) * 4) / Math.PI
 
 /** Unit direction of a point on a face; u and v in [-1, 1], and may run slightly past. */
 export function faceToDirection(face: CubeFace, u: number, v: number): Vec3 {
-  const a = warp(u)
-  const b = warp(v)
+  return cubeToDirection(face, warp(u), warp(v), 1)
+}
+
+/**
+ * `faceToDirection`, except that past an edge it runs on over the next face's own grid. The very
+ * same points then lie around the edge for both faces.
+ */
+export function gridToDirection(face: CubeFace, u: number, v: number): Vec3 {
+  const within = (value: number) => Math.max(-1, Math.min(1, value))
+  return cubeToDirection(face, warp(within(u)), warp(within(v)), warp(2 - Math.max(1, Math.abs(u), Math.abs(v))))
+}
+
+/** Direction of a point of the cube: a and b across the face, and `out` from the centre. */
+function cubeToDirection(face: CubeFace, a: number, b: number, out: number): Vec3 {
   const [x, y, z]: Vec3 = face === 'px'
-    ? [1, -b, -a]
+    ? [out, -b, -a]
     : face === 'nx'
-      ? [-1, -b, a]
+      ? [-out, -b, a]
       : face === 'py'
-        ? [a, 1, b]
+        ? [a, out, b]
         : face === 'ny'
-          ? [a, -1, -b]
+          ? [a, -out, -b]
           : face === 'pz'
-            ? [a, -b, 1]
-            : [-a, -b, -1]
+            ? [a, -b, out]
+            : [-a, -b, -out]
   const length = Math.hypot(x, y, z)
   return [x / length, y / length, z / length]
 }

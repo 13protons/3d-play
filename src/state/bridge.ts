@@ -216,6 +216,7 @@ export async function startSimWithScenario(scenario: {
         emissive: (render.emissive as boolean) ?? false,
         minimumLight: (render.minimumLight as number | undefined) ?? 0,
         atmosphereRender: def.atmosphereRender as AtmosphereRenderConfig | undefined,
+        hasTerrain: def.terrain !== undefined,
       }
     },
   )

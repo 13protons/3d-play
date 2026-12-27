@@ -123,7 +123,7 @@ function withSkirt(tile: TerrainTileData, drop: number): TerrainTileData {
   return { ...tile, positions, normals, uvs, indices }
 }
 
-function equirectangularUv(direction: Vec3): [number, number] {
+export function equirectangularUv(direction: Vec3): [number, number] {
   const textureU = Math.atan2(direction[2], -direction[0]) / (Math.PI * 2)
   return [
     textureU < 0 ? textureU + 1 : textureU,

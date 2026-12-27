@@ -1,5 +1,5 @@
 import { CRATER_DEPTH } from './craters'
-import { faceToDirection, tileEdgeMeters, tileKey } from './cube'
+import { gridToDirection, tileEdgeMeters, tileKey } from './cube'
 import type { TileId, Vec3 } from './cube'
 import type { Ground } from './ground'
 import type { TerrainTile } from './messages'
@@ -13,11 +13,11 @@ export function pointSpacing(radius: number, lod: number): number {
   return tileEdgeMeters(radius, lod) / TILE_SEGMENTS
 }
 
-/** Direction of a tile's point; column and row run from 0 to 32, and the border lies just past. */
+/** Direction of a tile's point; column and row run from 0 to 32, and the border is the neighbours' next points. */
 export function tilePoint({ face, lod, x, y }: TileId, column: number, row: number): Vec3 {
   // Whole numbers until the division, so neighbours get the very same direction on a shared edge.
   const half = 2 ** lod * TILE_SEGMENTS / 2
-  return faceToDirection(face, (x * TILE_SEGMENTS + column) / half - 1, (y * TILE_SEGMENTS + row) / half - 1)
+  return gridToDirection(face, (x * TILE_SEGMENTS + column) / half - 1, (y * TILE_SEGMENTS + row) / half - 1)
 }
 
 /** Height on the drawn triangles; column and row as for `tilePoint`, from -1 to 33. */

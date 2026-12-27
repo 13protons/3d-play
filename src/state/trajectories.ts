@@ -83,6 +83,8 @@ export interface BodyMeta {
   minimumLight: number
   /** Present only for bodies whose plugin bundle links an atmosphere asset. */
   atmosphereRender?: AtmosphereRenderConfig
+  /** Whether its manifest describes terrain; such ground is lit as dust without air over it. */
+  hasTerrain?: boolean
 }
 
 /**

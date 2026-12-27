@@ -212,3 +212,14 @@ export function distantBodyApparentScale(
   )
   return 1 + (maxScale - 1) * t
 }
+
+/**
+ * Brightness of dust without air over it: half the Moon's own reflection, which hardly dims towards
+ * its edge, and half that of a matt surface. BodyMaterial draws with the same formula.
+ */
+export function airlessBrightness(sunCosine: number, viewCosine: number): number {
+  const sun = Math.min(1, Math.max(0, sunCosine))
+  const view = Math.min(1, Math.max(0, viewCosine))
+  // Both are 0 where the ground is seen and lit edge on.
+  return sun / Math.max(sun + view, 1e-4) + 0.5 * sun
+}
