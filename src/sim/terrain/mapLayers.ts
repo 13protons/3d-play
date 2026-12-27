@@ -160,9 +160,11 @@ export class MapLayers {
   range(id: TileId): { min: number; max: number } {
     if (id.lod < RANGE_LOD) return { min: this.index.lowest, max: this.index.highest }
     const size = 2 / 2 ** id.lod
-    // Room for rounding where a height sits exactly on a bound.
-    let min = -1e-6
-    let max = 1e-6
+    // A coarse height stops at any layer, so the bounds cover every running sum, not only the last.
+    let sumLow = 0
+    let sumHigh = 0
+    let min = Infinity
+    let max = -Infinity
     for (const layer of this.index.layers) {
       // The cells the tile touches along one axis, with the hull of its part of each.
       const pieces = (from: number) => {
@@ -194,10 +196,13 @@ export class MapLayers {
           }
         }
       }
-      min += low
-      max += high
+      sumLow += low
+      sumHigh += high
+      min = Math.min(min, sumLow)
+      max = Math.max(max, sumHigh)
     }
-    return { min, max }
+    // Room for rounding where a height sits exactly on a bound.
+    return { min: min - 1e-6, max: max + 1e-6 }
   }
 
   /** Cells along one chunk's side: the base layer is one chunk per face. */

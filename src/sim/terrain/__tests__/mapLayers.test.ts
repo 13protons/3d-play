@@ -24,17 +24,25 @@ async function deflate(bytes: Uint8Array): Promise<ArrayBuffer> {
 const rough = ([x, y, z]: Vec3, scale: number) =>
   Math.round(scale * (Math.sin(7 * x + 1) + Math.sin(9 * y + 2) * Math.sin(5 * z + 3) + Math.sin(11 * z)))
 
-/** A base layer of 8 samples per face and, with `sharper` chunk names, a layer of 16 over them. */
-async function files(sharper: 'all' | string[] | null): Promise<Map<string, ArrayBuffer>> {
+/**
+ * A base layer of 8 samples per face and, with `sharper` chunk names, a layer of 16 over them.
+ * `oneSigned` lifts that layer wholly above zero and adds a layer of 32 wholly below it.
+ */
+async function files(sharper: 'all' | string[] | null, oneSigned = false): Promise<Map<string, ArrayBuffer>> {
   const out = new Map<string, ArrayBuffer>()
   const layers: MapIndex['layers'] = [{ samplesPerFace: CELLS, chunks: 'all' }]
   if (sharper) layers.push({ samplesPerFace: 2 * CELLS, chunks: sharper })
+  if (oneSigned) layers.push({ samplesPerFace: 4 * CELLS, chunks: 'all' })
+  const lean: Record<number, number> = oneSigned ? { [2 * CELLS]: 400, [4 * CELLS]: -800 } : {}
+  // The bounds of every run of layers from the base up, as a coarse height stops at any of them.
+  let sumLow = 0
+  let sumHigh = 0
   let lowest = 0
   let highest = 0
   for (const { samplesPerFace, chunks } of layers) {
     const scale = samplesPerFace === CELLS ? 500 : 100
-    let min = 0
-    let max = 0
+    let min = Infinity
+    let max = -Infinity
     for (const face of CUBE_FACES) {
       for (let cy = 0; cy < samplesPerFace / CELLS; cy++) {
         for (let cx = 0; cx < samplesPerFace / CELLS; cx++) {
@@ -47,7 +55,7 @@ async function files(sharper: 'all' | string[] | null): Promise<Map<string, Arra
             // A layer with partial coverage has to reach zero at its border.
             const border = chunks !== 'all' && (column <= 0 || column >= CELLS || row <= 0 || row >= CELLS)
             const at = (i: number) => (i / samplesPerFace) * 2 - 1
-            const height = rough(faceToDirection(face, at(cx * CELLS + column), at(cy * CELLS + row)), scale)
+            const height = rough(faceToDirection(face, at(cx * CELLS + column), at(cy * CELLS + row)), scale) + (lean[samplesPerFace] ?? 0)
             return border ? 0 : height
           })
           min = Math.min(min, ...samples)
@@ -56,8 +64,10 @@ async function files(sharper: 'all' | string[] | null): Promise<Map<string, Arra
         }
       }
     }
-    lowest += min - 0.28125 * (max - min)
-    highest += max + 0.28125 * (max - min)
+    sumLow += min - 0.28125 * (max - min)
+    sumHigh += max + 0.28125 * (max - min)
+    lowest = Math.min(lowest, sumLow)
+    highest = Math.max(highest, sumHigh)
   }
   const index: MapIndex = { version: 'test', radius: RADIUS, lowest, highest, layers }
   out.set('m/index.json', new TextEncoder().encode(JSON.stringify(index)).buffer)
@@ -72,8 +82,8 @@ const loader = (map: Map<string, ArrayBuffer>): LoadBytes => async (path) => {
 
 const faceTiles = (): TileId[] => CUBE_FACES.map((face) => ({ bodyId: 'moon', face, lod: 0, x: 0, y: 0 }))
 
-async function openAll(sharper: 'all' | string[] | null): Promise<MapLayers> {
-  const layers = await MapLayers.open('m', loader(await files(sharper)))
+async function openAll(sharper: 'all' | string[] | null, oneSigned = false): Promise<MapLayers> {
+  const layers = await MapLayers.open('m', loader(await files(sharper, oneSigned)))
   await Promise.all(faceTiles().map((id) => layers.prepare(id, FINE)))
   return layers
 }
@@ -120,8 +130,8 @@ describe('layered maps', () => {
     }
   })
 
-  it('never leaves its stated range', async () => {
-    const layers = await openAll('all')
+  it('never leaves its stated range, however coarse the height asked for', async () => {
+    const layers = await openAll('all', true)
     for (let n = 0; n < 50; n++) {
       const lod = n % 9
       const count = 2 ** lod
@@ -131,9 +141,12 @@ describe('layered maps', () => {
       for (let k = 0; k < 100; k++) {
         const u = ((id.x + noise(n * 100 + k)) / count) * 2 - 1
         const v = ((id.y + noise(n * 100 + k + 7777)) / count) * 2 - 1
-        const height = layers.height(faceToDirection(id.face, u, v), FINE)
-        expect(height).toBeGreaterThanOrEqual(min)
-        expect(height).toBeLessThanOrEqual(max)
+        // All three layers, then two, then the base alone.
+        for (const smallestFeature of [FINE, 300, 1000]) {
+          const height = layers.height(faceToDirection(id.face, u, v), smallestFeature)
+          expect(height).toBeGreaterThanOrEqual(min)
+          expect(height).toBeLessThanOrEqual(max)
+        }
       }
     }
   })
