@@ -111,6 +111,8 @@ interface TrajectoriesState {
   vehicleControls: Record<string, VehicleControlMeta>
   simTime: number
   warpRate: number
+  /** Fastest warp allowed at the craft's current height. */
+  maxWarpRate: number
   lastUpdateWallTime: number
   /** Mirrors the bridge clock's pause flag so the read-side time stops too. */
   paused: boolean
@@ -135,6 +137,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   vehicleControls: {},
   simTime: 0,
   warpRate: 1,
+  maxWarpRate: Infinity,
   lastUpdateWallTime: performance.now(),
   paused: false,
 
@@ -198,6 +201,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       vehicleControls: {},
       simTime: 0,
       warpRate: 1,
+      maxWarpRate: Infinity,
       lastUpdateWallTime: performance.now(),
       paused: false,
     }),

@@ -1,6 +1,23 @@
 /** Available time warp rates. Shared between UI and input handling. */
 export const WARP_RATES = [1, 5, 10, 50, 100, 1000, 10000, 100000] as const
 
+/** A craft in flight below `altitude` metres is held to `rate`: near a planet, faster warp is a blur of orbits. */
+const WARP_LIMITS = [
+  { altitude: 200_000, rate: 1000 },
+  { altitude: 1_000_000, rate: 10000 },
+]
+
+/**
+ * Fastest warp allowed `altitude` metres above the ground, closing on it at `descentSpeed` m/s.
+ * A limit starts early enough that, once slowed, the craft is about a second of real time from
+ * its line; otherwise one fast frame could jump from deep space straight into the planet.
+ */
+export function maxWarpRate(altitude: number, descentSpeed: number, inFlight: boolean): number {
+  const closing = Math.max(0, descentSpeed)
+  const limit = inFlight ? WARP_LIMITS.find((l) => altitude < l.altitude + closing * l.rate) : undefined
+  return limit?.rate ?? WARP_RATES[WARP_RATES.length - 1]
+}
+
 export function nextWarpRate(current: number): number {
   const idx = WARP_RATES.indexOf(current as (typeof WARP_RATES)[number])
   if (idx === -1) return WARP_RATES[0]

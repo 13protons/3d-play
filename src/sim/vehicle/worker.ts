@@ -106,6 +106,12 @@ let aeroForceWorld: Vec3 = [0, 0, 0]
 
 const LANDING_SPEED_THRESHOLD = 10
 
+/**
+ * Longest stretch flown in one go. The ground check follows a straight line across each
+ * stretch, and a line across a long arc of a low orbit cuts through the planet.
+ */
+const MAX_SLICE_SECONDS = 10
+
 function emitControls(): void {
   postMessage({
     type: 'vehicle-controls',
@@ -340,273 +346,289 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       return
     }
 
-    const prevTime = simTime
-    const prevState = new Float64Array(stateVec)
-    const elapsedSeconds = targetTime - simTime
-    manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
-    aeroForceWorld = [0, 0, 0]
-
-    if (surfaceContact.type === 'flying') {
-      const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
-      parentId = dominantBody(
-        position,
-        bodySois.flatMap(([id, soiRadius]) => {
-          const curve = msg.bodyCurves.find((c) => c.id === id)
-          return curve ? [{ id, position: evaluateCurve(curve, simTime), soiRadius }] : []
-        }),
-        parentId,
-      )
-    }
-
-    // Aggregate the structure for this step: mass / CoM / inertia all follow the
-    // current fuel. Propellant limits thrust — full throttle while fuel lasts,
-    // scaled down on the step that empties the tank, zero when dry. Net thrust
-    // (force + torque about the CoM) and the inertia tensor are stashed for the
-    // derivative and the attitude integrator below.
-    const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
-    const parentSurface = bodySurfaces.get(parentId)
-
-    // Ambient pressure ratio (0 = vacuum, 1 = sea level) for atmospheric engine
-    // performance. For an isothermal exponential atmosphere pressure tracks
-    // density, so the ratio is just density / surface density at this altitude.
-    let pressureRatio = 0
-    if (parentCurve && parentSurface?.atmosphere) {
-      const parentPosition = evaluateCurve(parentCurve, simTime)
-      const altitude = Math.hypot(
-        stateVec[0] - parentPosition[0],
-        stateVec[1] - parentPosition[1],
-        stateVec[2] - parentPosition[2],
-      ) - parentSurface.radius
-      const density = exponentialAtmosphereDensity(parentSurface.atmosphere, altitude)
-      pressureRatio = Math.min(1, Math.max(0, density / parentSurface.atmosphere.surfaceDensity))
-    }
-    lastPressureRatio = pressureRatio
-
-    let effectiveThrottle = throttle
+    const startTime = simTime
+    const startState = new Float64Array(stateVec)
+    const slices = Math.ceil((targetTime - startTime) / MAX_SLICE_SECONDS)
     let burnDeltaV: number | undefined
-    thrustForceBody = [0, 0, 0]
-    thrustTorqueBody = [0, 0, 0]
-    inertiaTensorStep = undefined
-    inertiaInverseStep = undefined
-    if (structure) {
-      const agg = structure.aggregate()
-      lastCenterOfMass = agg.centerOfMass
-      if (resources) resources = { dryMass: resources.dryMass, fuelMass: structure.totalFuel(), mass: agg.mass }
-      effectiveThrottle = fuelLimitedThrottle({
-        maxThrust: structure.totalMaxThrust(pressureRatio),
-        isp: structure.isp(pressureRatio),
-        throttle,
-        fuelMass: structure.stageFuel(),
-        elapsedSeconds,
-      })
-      // Use the geometric tensor only when it inverts (a real multi-part craft).
-      // The synthesized single-body case stays on the authored diagonal MoI.
-      if (agg.inertiaInverse) {
-        inertiaTensorStep = agg.inertia
-        inertiaInverseStep = agg.inertiaInverse
-        if (attitude) attitude.momentOfInertia = [agg.inertia[0], agg.inertia[4], agg.inertia[8]]
-      }
-
-      // Gimbaled thrust: point the engines toward the controller's desired
-      // steering torque; the deflected thrust imparts a torque from each engine's
-      // mount point, and the integrator + reaction wheels take it from there. The
-      // deflection range is the only limit; a centered engine has no moment arm,
-      // so the solve yields no deflection and the craft just steers with wheels.
-      const desired = attitude
-        ? desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity])
-        : ([0, 0, 0] as Vec3)
-      const { gx, gy } = structure.solveGimbal(agg.centerOfMass, effectiveThrottle, desired[0], desired[1], pressureRatio)
-      const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, gx, gy, pressureRatio)
-      thrustForceBody = thrust.force
-      thrustTorqueBody = thrust.torque
-
-      // Planned burn: shorten the last step's thrust so the burn ends on the
-      // exact ΔV instead of overshooting by up to a frame, then cut the engine.
-      if (msg.burn && effectiveThrottle > 0) {
-        const force = mat3MulVec(mat3FromQuaternion(orientation), thrustForceBody)
-        const [dx, dy, dz] = msg.burn.direction
-        burnDeltaV = ((force[0] * dx + force[1] * dy + force[2] * dz) / agg.mass) * elapsedSeconds
-        if (burnDeltaV > 0 && burnDeltaV >= msg.burn.remaining) {
-          const scale = msg.burn.remaining / burnDeltaV
-          thrustForceBody = [thrustForceBody[0] * scale, thrustForceBody[1] * scale, thrustForceBody[2] * scale]
-          thrustTorqueBody = [thrustTorqueBody[0] * scale, thrustTorqueBody[1] * scale, thrustTorqueBody[2] * scale]
-          effectiveThrottle *= scale
-          burnDeltaV = msg.burn.remaining
-          throttle = 0
-        }
-      }
+    for (let i = 1; i <= slices; i++) {
+      const sliceEnd = i === slices ? targetTime : startTime + i * MAX_SLICE_SECONDS
+      // A planned burn only runs at 1x warp, where a frame is a single slice.
+      burnDeltaV = advanceSlice(msg, stateVec, sliceEnd)
     }
-
-    // Under power = actually producing thrust force this step (engine + fuel + throttle). This,
-    // not a TWR or thrust-direction test, is what takes the craft out of the parked "landed"
-    // state: throttle up and you're a dynamic body; gravity (and, later, the collision solver)
-    // decide whether you really leave the ground.
-    const thrustProducing = structure
-      ? Math.hypot(thrustForceBody[0], thrustForceBody[1], thrustForceBody[2]) > 0
-      : effectiveThrottle > 0 && engine != null && (resources?.fuelMass ?? 0) > 0
-
-    if (surfaceContact.type !== 'flying' && parentCurve && parentSurface) {
-      if (surfaceContact.type === 'landed' && thrustProducing) {
-        // Producing thrust → leave the parked state; fall through to full integration below.
-        // Whether it actually rises is decided by the physics, not here.
-        surfaceContact = { type: 'flying' }
-      } else {
-        // Parked at rest (engine quiet, or crashed): pin to the rotating surface and co-rotate.
-        const parentPosition = evaluateCurve(parentCurve, targetTime)
-        const parentVelocity = evaluateCurveVelocity(parentCurve, targetTime)
-        const landed = rotatingSurfaceState({
-          landedAt,
-          simTime: targetTime,
-          initialSurfaceNormal: surfaceContact.surfaceNormal,
-          parentPosition,
-          parentVelocity,
-          parentRadius: parentSurface.radius + (structure?.groundClearance() ?? 0),
-          parentAngularVelocity: parentSurface.angularVelocity,
-          parentRotationAxis: parentSurface.rotationAxis,
-        })
-        stateVec.set([...landed.position, ...landed.velocity])
-        advanceAttitude(elapsedSeconds, thrustTorqueBody, inertiaTensorStep, inertiaInverseStep)
-        // Co-rotate with the parent so a landed vehicle's orientation tracks
-        // the surface it's glued to instead of drifting in inertial space.
-        orientation = rotateOrientationAroundWorldAxis(
-          orientation,
-          parentSurface.rotationAxis,
-          parentSurface.angularVelocity * elapsedSeconds,
-        )
-        simTime = targetTime
-        emitCurves(prevTime, prevState)
-        emitControls()
-        return
-      }
-    }
-
-    // Drag reference area follows the active parts (so it shrinks on staging
-    // instead of flying the whole rocket's frontal area on a bare capsule).
-    const stepAero = aero && structure && structure.dragArea > 0
-      ? { ...aero, referenceArea: structure.dragArea }
-      : aero
-
-    const deriv = vehicleDerivatives({
-      gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
-      parentId,
-      bodyCurves: msg.bodyCurves,
-      bodySurfaces,
-      resources,
-      engine,
-      aero: stepAero,
-      orientation,
-      angularVelocity,
-      throttle: effectiveThrottle,
-      simTime,
-      onAeroForce: (force) => {
-        aeroForceWorld = force
-      },
-      // Spine path: net thrust force + current mass from the structure.
-      thrustBodyForce: structure ? thrustForceBody : undefined,
-      thrustMass: structure ? resources?.mass : undefined,
-    })
-
-    advanceTo(stateVec, simTime, targetTime, deriv, 1e-10)
-    // Aerodynamic torque: drag acts at the center of pressure, so its offset from
-    // the CoM (rotated into the body frame) gives a torque that weathervanes the
-    // craft prograde when the CoP is behind the CoM, or tumbles it when ahead.
-    advanceAttitude(elapsedSeconds, vec3Add(thrustTorqueBody, aeroTorqueBody()), inertiaTensorStep, inertiaInverseStep)
-    // Burn the propellant this step consumed and drop the vehicle's mass to
-    // match (the rocket equation in action).
-    if (structure && effectiveThrottle > 0) {
-      const burned = fuelBurned({
-        maxThrust: structure.totalMaxThrust(lastPressureRatio),
-        isp: structure.isp(lastPressureRatio),
-        throttle: effectiveThrottle,
-        fuelMass: structure.stageFuel(),
-        elapsedSeconds,
-      })
-      if (burned > 0) {
-        structure.drain(burned)
-        if (resources) resources = { ...resources, fuelMass: structure.totalFuel(), mass: structure.aggregate().mass }
-      }
-    }
-    simTime = targetTime
-
-    if (surfaceContact.type === 'flying' && parentCurve && parentSurface) {
-      const parentPosition = evaluateCurve(parentCurve, simTime)
-      const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
-      const previousParentPosition = evaluateCurve(parentCurve, prevTime)
-      const relativePosition: Vec3 = [
-        stateVec[0] - parentPosition[0],
-        stateVec[1] - parentPosition[1],
-        stateVec[2] - parentPosition[2],
-      ]
-      const relativeVelocity: Vec3 = [
-        stateVec[3] - parentVelocity[0],
-        stateVec[4] - parentVelocity[1],
-        stateVec[5] - parentVelocity[2],
-      ]
-      const previousRelativePosition: Vec3 = [
-        prevState[0] - previousParentPosition[0],
-        prevState[1] - previousParentPosition[1],
-        prevState[2] - previousParentPosition[2],
-      ]
-      // The base touches when the tracked CoM descends to body radius + clearance.
-      const contactRadius = parentSurface.radius + (structure?.groundClearance() ?? 0)
-      const segmentContact = classifySurfaceContactAlongSegment({
-        previousRelativePosition,
-        currentRelativePosition: relativePosition,
-        relativeVelocity,
-        elapsedSeconds: simTime - prevTime,
-        parentRadius: contactRadius,
-        landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
-      })
-      const { rotationAxis: axis, angularVelocity: spin } = parentSurface
-      const contact = crashIfSkidding(
-        segmentContact,
-        relativePosition,
-        relativeVelocity,
-        [axis[0] * spin, axis[1] * spin, axis[2] * spin],
-        LANDING_SPEED_THRESHOLD,
-      )
-      // The surface only pushes back when the craft is moving into it; an ascending craft flies
-      // regardless of thrust (the contact radius grows as fuel drains, so a climbing craft sits
-      // briefly "within" it). thrustProducing governs the parked↔dynamic state; this gates the
-      // contact force. See surfaceResponse.
-      const outwardNormal = normalize(relativePosition)
-      const movingIntoSurface =
-        relativeVelocity[0] * outwardNormal[0] +
-        relativeVelocity[1] * outwardNormal[1] +
-        relativeVelocity[2] * outwardNormal[2] <
-        0
-      const response = surfaceResponse(contact, thrustProducing, movingIntoSurface)
-      if ((response === 'crash' || response === 'park') && contact.type !== 'flying') {
-        // Touchdown (engine quiet) or crash (too fast): pin to the rotating surface and co-rotate.
-        surfaceContact = contact
-        landedAt = prevTime + (contact.segmentT ?? 1) * (simTime - prevTime)
-        const landed = rotatingSurfaceState({
-          landedAt,
-          simTime,
-          initialSurfaceNormal: contact.surfaceNormal,
-          parentPosition,
-          parentVelocity,
-          parentRadius: contactRadius,
-          parentAngularVelocity: parentSurface.angularVelocity,
-          parentRotationAxis: parentSurface.rotationAxis,
-        })
-        stateVec.set([...landed.position, ...landed.velocity])
-        if (response === 'crash') {
-          angularVelocity = [0, 0, 0]
-          manualTorque = [0, 0, 0]
-        }
-      } else if (response === 'rest') {
-        // Under power but unable to climb out (sub-TWR): rest on the surface instead of sinking,
-        // staying dynamic so it lifts off the moment thrust beats gravity (no flicker). INTERIM,
-        // pre-collision — the collision solver replaces this; nothing downstream depends on it.
-        const rest = restingContactState({ relativePosition, relativeVelocity, parentPosition, parentVelocity, contactRadius })
-        stateVec.set([...rest.position, ...rest.velocity])
-      }
-    }
-
-    emitCurves(prevTime, prevState, burnDeltaV)
+    emitCurves(startTime, startState, burnDeltaV)
     emitControls()
   }
+}
+
+/** Fly (or sit on the ground) until `targetTime`. Returns the planned burn's delivered ΔV, if any. */
+function advanceSlice(
+  msg: Extract<VehicleWorkerInbound, { type: 'advance' }>,
+  stateVec: Float64Array,
+  targetTime: number,
+): number | undefined {
+  const prevTime = simTime
+  const prevState = new Float64Array(stateVec)
+  const elapsedSeconds = targetTime - simTime
+  manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
+  aeroForceWorld = [0, 0, 0]
+
+  if (surfaceContact.type === 'flying') {
+    const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
+    parentId = dominantBody(
+      position,
+      bodySois.flatMap(([id, soiRadius]) => {
+        const curve = msg.bodyCurves.find((c) => c.id === id)
+        return curve ? [{ id, position: evaluateCurve(curve, simTime), soiRadius }] : []
+      }),
+      parentId,
+    )
+  }
+
+  // Aggregate the structure for this step: mass / CoM / inertia all follow the
+  // current fuel. Propellant limits thrust — full throttle while fuel lasts,
+  // scaled down on the step that empties the tank, zero when dry. Net thrust
+  // (force + torque about the CoM) and the inertia tensor are stashed for the
+  // derivative and the attitude integrator below.
+  const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
+  const parentSurface = bodySurfaces.get(parentId)
+
+  // Ambient pressure ratio (0 = vacuum, 1 = sea level) for atmospheric engine
+  // performance. For an isothermal exponential atmosphere pressure tracks
+  // density, so the ratio is just density / surface density at this altitude.
+  let pressureRatio = 0
+  if (parentCurve && parentSurface?.atmosphere) {
+    const parentPosition = evaluateCurve(parentCurve, simTime)
+    const altitude = Math.hypot(
+      stateVec[0] - parentPosition[0],
+      stateVec[1] - parentPosition[1],
+      stateVec[2] - parentPosition[2],
+    ) - parentSurface.radius
+    const density = exponentialAtmosphereDensity(parentSurface.atmosphere, altitude)
+    pressureRatio = Math.min(1, Math.max(0, density / parentSurface.atmosphere.surfaceDensity))
+  }
+  lastPressureRatio = pressureRatio
+
+  let effectiveThrottle = throttle
+  let burnDeltaV: number | undefined
+  thrustForceBody = [0, 0, 0]
+  thrustTorqueBody = [0, 0, 0]
+  inertiaTensorStep = undefined
+  inertiaInverseStep = undefined
+  if (structure) {
+    const agg = structure.aggregate()
+    lastCenterOfMass = agg.centerOfMass
+    if (resources) resources = { dryMass: resources.dryMass, fuelMass: structure.totalFuel(), mass: agg.mass }
+    effectiveThrottle = fuelLimitedThrottle({
+      maxThrust: structure.totalMaxThrust(pressureRatio),
+      isp: structure.isp(pressureRatio),
+      throttle,
+      fuelMass: structure.stageFuel(),
+      elapsedSeconds,
+    })
+    // Use the geometric tensor only when it inverts (a real multi-part craft).
+    // The synthesized single-body case stays on the authored diagonal MoI.
+    if (agg.inertiaInverse) {
+      inertiaTensorStep = agg.inertia
+      inertiaInverseStep = agg.inertiaInverse
+      if (attitude) attitude.momentOfInertia = [agg.inertia[0], agg.inertia[4], agg.inertia[8]]
+    }
+
+    // Gimbaled thrust: point the engines toward the controller's desired
+    // steering torque; the deflected thrust imparts a torque from each engine's
+    // mount point, and the integrator + reaction wheels take it from there. The
+    // deflection range is the only limit; a centered engine has no moment arm,
+    // so the solve yields no deflection and the craft just steers with wheels.
+    const desired = attitude
+      ? desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity])
+      : ([0, 0, 0] as Vec3)
+    const { gx, gy } = structure.solveGimbal(agg.centerOfMass, effectiveThrottle, desired[0], desired[1], pressureRatio)
+    const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, gx, gy, pressureRatio)
+    thrustForceBody = thrust.force
+    thrustTorqueBody = thrust.torque
+
+    // Planned burn: shorten the last step's thrust so the burn ends on the
+    // exact ΔV instead of overshooting by up to a frame, then cut the engine.
+    if (msg.burn && effectiveThrottle > 0) {
+      const force = mat3MulVec(mat3FromQuaternion(orientation), thrustForceBody)
+      const [dx, dy, dz] = msg.burn.direction
+      burnDeltaV = ((force[0] * dx + force[1] * dy + force[2] * dz) / agg.mass) * elapsedSeconds
+      if (burnDeltaV > 0 && burnDeltaV >= msg.burn.remaining) {
+        const scale = msg.burn.remaining / burnDeltaV
+        thrustForceBody = [thrustForceBody[0] * scale, thrustForceBody[1] * scale, thrustForceBody[2] * scale]
+        thrustTorqueBody = [thrustTorqueBody[0] * scale, thrustTorqueBody[1] * scale, thrustTorqueBody[2] * scale]
+        effectiveThrottle *= scale
+        burnDeltaV = msg.burn.remaining
+        throttle = 0
+      }
+    }
+  }
+
+  // Under power = actually producing thrust force this step (engine + fuel + throttle). This,
+  // not a TWR or thrust-direction test, is what takes the craft out of the parked "landed"
+  // state: throttle up and you're a dynamic body; gravity (and, later, the collision solver)
+  // decide whether you really leave the ground.
+  const thrustProducing = structure
+    ? Math.hypot(thrustForceBody[0], thrustForceBody[1], thrustForceBody[2]) > 0
+    : effectiveThrottle > 0 && engine != null && (resources?.fuelMass ?? 0) > 0
+
+  if (surfaceContact.type !== 'flying' && parentCurve && parentSurface) {
+    if (surfaceContact.type === 'landed' && thrustProducing) {
+      // Producing thrust → leave the parked state; fall through to full integration below.
+      // Whether it actually rises is decided by the physics, not here.
+      surfaceContact = { type: 'flying' }
+    } else {
+      // Parked at rest (engine quiet, or crashed): pin to the rotating surface and co-rotate.
+      const parentPosition = evaluateCurve(parentCurve, targetTime)
+      const parentVelocity = evaluateCurveVelocity(parentCurve, targetTime)
+      const landed = rotatingSurfaceState({
+        landedAt,
+        simTime: targetTime,
+        initialSurfaceNormal: surfaceContact.surfaceNormal,
+        parentPosition,
+        parentVelocity,
+        parentRadius: parentSurface.radius + (structure?.groundClearance() ?? 0),
+        parentAngularVelocity: parentSurface.angularVelocity,
+        parentRotationAxis: parentSurface.rotationAxis,
+      })
+      stateVec.set([...landed.position, ...landed.velocity])
+      advanceAttitude(elapsedSeconds, thrustTorqueBody, inertiaTensorStep, inertiaInverseStep)
+      // Co-rotate with the parent so a landed vehicle's orientation tracks
+      // the surface it's glued to instead of drifting in inertial space.
+      orientation = rotateOrientationAroundWorldAxis(
+        orientation,
+        parentSurface.rotationAxis,
+        parentSurface.angularVelocity * elapsedSeconds,
+      )
+      simTime = targetTime
+      return undefined
+    }
+  }
+
+  // Drag reference area follows the active parts (so it shrinks on staging
+  // instead of flying the whole rocket's frontal area on a bare capsule).
+  const stepAero = aero && structure && structure.dragArea > 0
+    ? { ...aero, referenceArea: structure.dragArea }
+    : aero
+
+  const deriv = vehicleDerivatives({
+    gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
+    parentId,
+    bodyCurves: msg.bodyCurves,
+    bodySurfaces,
+    resources,
+    engine,
+    aero: stepAero,
+    orientation,
+    angularVelocity,
+    throttle: effectiveThrottle,
+    simTime,
+    onAeroForce: (force) => {
+      aeroForceWorld = force
+    },
+    // Spine path: net thrust force + current mass from the structure.
+    thrustBodyForce: structure ? thrustForceBody : undefined,
+    thrustMass: structure ? resources?.mass : undefined,
+  })
+
+  advanceTo(stateVec, simTime, targetTime, deriv, 1e-10)
+  // Aerodynamic torque: drag acts at the center of pressure, so its offset from
+  // the CoM (rotated into the body frame) gives a torque that weathervanes the
+  // craft prograde when the CoP is behind the CoM, or tumbles it when ahead.
+  advanceAttitude(elapsedSeconds, vec3Add(thrustTorqueBody, aeroTorqueBody()), inertiaTensorStep, inertiaInverseStep)
+  // Burn the propellant this step consumed and drop the vehicle's mass to
+  // match (the rocket equation in action).
+  if (structure && effectiveThrottle > 0) {
+    const burned = fuelBurned({
+      maxThrust: structure.totalMaxThrust(lastPressureRatio),
+      isp: structure.isp(lastPressureRatio),
+      throttle: effectiveThrottle,
+      fuelMass: structure.stageFuel(),
+      elapsedSeconds,
+    })
+    if (burned > 0) {
+      structure.drain(burned)
+      if (resources) resources = { ...resources, fuelMass: structure.totalFuel(), mass: structure.aggregate().mass }
+    }
+  }
+  simTime = targetTime
+
+  if (surfaceContact.type === 'flying' && parentCurve && parentSurface) {
+    const parentPosition = evaluateCurve(parentCurve, simTime)
+    const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
+    const previousParentPosition = evaluateCurve(parentCurve, prevTime)
+    const relativePosition: Vec3 = [
+      stateVec[0] - parentPosition[0],
+      stateVec[1] - parentPosition[1],
+      stateVec[2] - parentPosition[2],
+    ]
+    const relativeVelocity: Vec3 = [
+      stateVec[3] - parentVelocity[0],
+      stateVec[4] - parentVelocity[1],
+      stateVec[5] - parentVelocity[2],
+    ]
+    const previousRelativePosition: Vec3 = [
+      prevState[0] - previousParentPosition[0],
+      prevState[1] - previousParentPosition[1],
+      prevState[2] - previousParentPosition[2],
+    ]
+    // The base touches when the tracked CoM descends to body radius + clearance.
+    const contactRadius = parentSurface.radius + (structure?.groundClearance() ?? 0)
+    const segmentContact = classifySurfaceContactAlongSegment({
+      previousRelativePosition,
+      currentRelativePosition: relativePosition,
+      relativeVelocity,
+      elapsedSeconds: simTime - prevTime,
+      parentRadius: contactRadius,
+      landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
+    })
+    const { rotationAxis: axis, angularVelocity: spin } = parentSurface
+    const contact = crashIfSkidding(
+      segmentContact,
+      relativePosition,
+      relativeVelocity,
+      [axis[0] * spin, axis[1] * spin, axis[2] * spin],
+      LANDING_SPEED_THRESHOLD,
+    )
+    // The surface only pushes back when the craft is moving into it; an ascending craft flies
+    // regardless of thrust (the contact radius grows as fuel drains, so a climbing craft sits
+    // briefly "within" it). thrustProducing governs the parked↔dynamic state; this gates the
+    // contact force. See surfaceResponse.
+    const outwardNormal = normalize(relativePosition)
+    const movingIntoSurface =
+      relativeVelocity[0] * outwardNormal[0] +
+      relativeVelocity[1] * outwardNormal[1] +
+      relativeVelocity[2] * outwardNormal[2] <
+      0
+    const response = surfaceResponse(contact, thrustProducing, movingIntoSurface)
+    if ((response === 'crash' || response === 'park') && contact.type !== 'flying') {
+      // Touchdown (engine quiet) or crash (too fast): pin to the rotating surface and co-rotate.
+      surfaceContact = contact
+      landedAt = prevTime + (contact.segmentT ?? 1) * (simTime - prevTime)
+      const landed = rotatingSurfaceState({
+        landedAt,
+        simTime,
+        initialSurfaceNormal: contact.surfaceNormal,
+        parentPosition,
+        parentVelocity,
+        parentRadius: contactRadius,
+        parentAngularVelocity: parentSurface.angularVelocity,
+        parentRotationAxis: parentSurface.rotationAxis,
+      })
+      stateVec.set([...landed.position, ...landed.velocity])
+      if (response === 'crash') {
+        angularVelocity = [0, 0, 0]
+        manualTorque = [0, 0, 0]
+      }
+    } else if (response === 'rest') {
+      // Under power but unable to climb out (sub-TWR): rest on the surface instead of sinking,
+      // staying dynamic so it lifts off the moment thrust beats gravity (no flicker). INTERIM,
+      // pre-collision — the collision solver replaces this; nothing downstream depends on it.
+      const rest = restingContactState({ relativePosition, relativeVelocity, parentPosition, parentVelocity, contactRadius })
+      stateVec.set([...rest.position, ...rest.velocity])
+    }
+  }
+
+  return burnDeltaV
 }
 
 /**
