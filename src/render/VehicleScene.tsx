@@ -462,6 +462,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const targetUpRef = useRef(new Vector3(0, 1, 0));
   const surfaceCameraInitializedRef = useRef(false);
+  const keptPositionRef = useRef<Vector3 | null>(null);
   const camera = useThree((s) => s.camera);
 
   // Cap zoom-out (reactive: re-evaluates if the parent changes), clamped to 10 km below.
@@ -565,13 +566,14 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
     // By the drawn ground, which can be coarser and higher than the finest held; until there is any, by that.
     if (controlsRef.current) {
       const [x, y, z] = relativePosition;
-      orbitOverGround(controlsRef.current, [-x, -y, -z], (out) => {
+      if (keptPositionRef.current) camera.position.copy(keptPositionRef.current);
+      keptPositionRef.current = orbitOverGround(controlsRef.current, [-x, -y, -z], (out) => {
         const direction = toBodyFixed(out, parent, t);
         const drawn = tilesRef.current?.heightUnder(direction);
         if (drawn !== undefined) return parent.radius + drawn;
         const held = groundUnder(parent.id, direction);
         return parent.radius + (held ? heightAt(held, direction) : 0);
-      });
+      }, surfaceState === 'flying');
     }
     if (frame.mode !== 'surface') {
       surfaceCameraInitializedRef.current = false;

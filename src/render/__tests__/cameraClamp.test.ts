@@ -94,6 +94,19 @@ describe('orbitOverGround', () => {
     expect(camera.position.length()).toBeCloseTo(10_000, 0)
   })
 
+  it('gives back the view after a frame that draws a falling craft in the ground', () => {
+    const { camera, controls } = view(0.3)
+    camera.position.setLength(62)
+    orbitOverGround(controls, CENTRE, () => MOON)
+    const before = camera.position.clone()
+    const deep: Vec3 = [0, -MOON + 110, 0]
+    const kept = orbitOverGround(controls, deep, () => MOON, true)
+    expect(camera.position.distanceTo(new Vector3(...deep)) - MOON).toBeCloseTo(2, 3)
+    camera.position.copy(kept!)
+    expect(orbitOverGround(controls, CENTRE, () => MOON)).toBeNull()
+    expect(camera.position.distanceTo(before)).toBeLessThan(1e-6)
+  })
+
   it('leaves a camera over low ground where the controls put it', () => {
     const { camera, controls } = view(0)
     orbitOverGround(controls, CENTRE, () => MOON - 3000)

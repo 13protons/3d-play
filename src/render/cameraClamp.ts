@@ -35,12 +35,15 @@ export function clampOutsideSphere(
 /**
  * Moves the camera as the controls ask, then, if that took it under the ground, swings it up around its target.
  * `groundRadius` gives the ground's distance from the body's centre in a direction from there, turned as the scene.
+ * A flying craft about to crash is drawn in the ground for a frame. The camera then is only lifted, and the answer is
+ * where to put it back before the next call, so that the crash does not turn the view.
  */
 export function orbitOverGround(
   controls: Pick<OrbitControls, 'object' | 'target' | 'update'>,
   centre: Vec3,
   groundRadius: (direction: Vec3) => number,
-): void {
+  flying = false,
+): Vector3 | null {
   // First, as a fast drag takes a far camera hundreds of metres in one update.
   controls.update()
   const { object: { position }, target } = controls
@@ -48,11 +51,12 @@ export function orbitOverGround(
   const leastRadius = () => groundRadius([position.x - x, position.y - y, position.z - z]) + LEAST_CAMERA_HEIGHT
   const room = () => Math.hypot(position.x - x, position.y - y, position.z - z) - leastRadius()
 
-  // Lifting it instead would bring it closer to the target, which the controls would take for a zoom.
+  const up = new Vector3(target.x - x, target.y - y, target.z - z)
   let under = room()
-  if (under < 0) {
+  const kept = flying && under < 0 && up.length() < groundRadius([up.x, up.y, up.z]) ? position.clone() : null
+  // Lifting it instead would bring it closer to the target, which the controls would take for a zoom.
+  if (under < 0 && !kept) {
     const offset = position.clone().sub(target)
-    const up = new Vector3(target.x - x, target.y - y, target.z - z)
     const axis = offset.clone().cross(up).normalize()
     // Straight below its target, any way up will do.
     if (axis.lengthSq() === 0) axis.set(up.y, -up.x, 0).normalize()
@@ -71,4 +75,5 @@ export function orbitOverGround(
   }
   clampOutsideSphere(position, x, y, z, leastRadius())
   controls.object.lookAt(target)
+  return kept
 }
