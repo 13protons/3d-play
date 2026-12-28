@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { WebGPULine } from './WebGPULine'
 import { CanvasTexture, SpriteMaterial, type Group, type Sprite } from 'three'
@@ -21,6 +21,7 @@ import {
 } from '../sim/maneuverNode'
 import type { TrajectoryCurve } from '../sim/types'
 import { spriteWorldSize } from './lod'
+import { recomputeInterval } from './orbitPredictionMath'
 
 const RECOMPUTE_INTERVAL_SECONDS = 1
 const MANEUVER_MARKER_SIZE_PX = 20
@@ -80,6 +81,11 @@ export function ManeuverNodeOverlay({ vehicleId }: ManeuverNodeOverlayProps) {
       depthTest: false,
     })
   }, [])
+  // R3F doesn't own a material passed as a prop.
+  useEffect(() => () => {
+    markerMaterial.map?.dispose()
+    markerMaterial.dispose()
+  }, [markerMaterial])
 
   useFrame(({ camera }) => {
     const group = groupRef.current
@@ -113,7 +119,7 @@ export function ManeuverNodeOverlay({ vehicleId }: ManeuverNodeOverlayProps) {
     const dueForRecompute =
       nodeChanged ||
       lastComputedRef.current === null ||
-      Math.abs(t - lastComputedRef.current) >= RECOMPUTE_INTERVAL_SECONDS
+      Math.abs(t - lastComputedRef.current) >= recomputeInterval(RECOMPUTE_INTERVAL_SECONDS, store.warpRate)
     if (dueForRecompute) {
       const computed = computeOverlay({
         parent,

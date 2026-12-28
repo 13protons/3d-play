@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
+import type { RefObject } from 'react';
 import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGraphicsStore } from '../state/graphics';
@@ -29,17 +30,19 @@ import {
 import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
 import { CraftDebugAxes } from './CraftDebugAxes';
+import { SINGLE_BODY } from './craftShadow';
 import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
-import {
-  SURFACE_CAMERA_MIN_HEIGHT,
-  shouldHideBodySphereForLocalSurface,
-} from './surfacePatch';
-import { clampOutsideSphere } from './cameraClamp';
+import { orbitOverGround } from './cameraClamp';
+import { toBodyFixed } from '../sim/terrain/bodyFrame';
+import { heightAt } from '../sim/terrain/tile';
+import { groundUnder } from '../state/terrain';
 import { bodySurfaceOrientationEuler, vehicleBodyTransform } from './rotation';
 import { RENDER_LAYERS } from './renderLayers';
 import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles';
-import { vehiclePlanetSurfaceRenderDecision } from './terrain/terrainLodPolicy';
+import type { TerrainTilesHandle } from './terrain/PlanetTerrainTiles';
+import { UNDER_TILES } from './terrain/terrainLodPolicy';
 import { createBodySurfaceGeometry } from './bodySurfaceGeometry';
+import { FrameDriver } from './FrameDriver'
 import { PerfLogger } from './PerfLogger';
 import { countRender } from './perfCounters';
 import { VehicleSky } from './sky/VehicleSky';
@@ -60,20 +63,19 @@ const VEHICLE_VIEW_MAX_DISTANCE_FALLBACK = 2e7;
 // sky stops being convincing. Anything wider is the orbital map's job.
 const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 
-// Closest the vehicle camera may zoom to the craft. Small so it can tuck in low and
-// beside the rocket to angle up toward the sky — the surface sphere clamp still stops
-// it at the ground, so it can't break the ground plane. (Orbit-around-the-craft can't
-// fully reach the zenith; this just gets as close as the geometry allows.)
-const VEHICLE_VIEW_MIN_DISTANCE = 2.5;
+// Closest the vehicle camera may zoom to the craft's centre of mass: just clear of the farthest end of
+// any craft, the bell of the lifter with an empty first stage, 17.2 m away. So it can tuck in low and
+// beside the rocket to angle up toward the sky; `orbitOverGround` stops it at the ground.
+// (Orbit-around-the-craft can't fully reach the zenith; this just gets as close as the geometry allows.)
+const VEHICLE_VIEW_MIN_DISTANCE = 18;
 
 // Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
 // toward the south) and height (along radial-out) from the tracked point — the craft's
-// centre of mass. ~9.3 m out at ~15° elevation: a ~24 m stack drawn at
-// VEHICLE_RENDER_SCALE spans the frame from just under the top HUD to just above the
-// nav ball, its widest part ~50 css px across (was ~20 at the old 18/22 standoff), with
+// centre of mass. ~62 m out at ~15° elevation: a ~24 m stack spans the frame from just
+// under the top HUD to just above the nav ball, its widest part ~50 css px across, with
 // the horizon in the upper quarter so a launch still reads as a launch. Well clear of
-// the SURFACE_CAMERA_MIN_HEIGHT clamp, which only engages below ~4 m under the craft.
-const VEHICLE_DEFAULT_STANDOFF = { tangent: 9, height: 2.5 };
+// the clamp to 2 m over the ground.
+const VEHICLE_DEFAULT_STANDOFF = { tangent: 60, height: 16.7 };
 
 /**
  * Walk up from vehicleParentId to root, collecting ancestors and their direct children.
@@ -109,15 +111,16 @@ function VehicleBody({
   bodyId,
   vehicleId,
   visibleBodyIds,
+  tilesRef,
 }: {
   bodyId: string;
   vehicleId: string;
   visibleBodyIds: string[];
+  /** The parent body's drawn ground. */
+  tilesRef: RefObject<TerrainTilesHandle | null>;
 }) {
   const spinGroupRef = useRef<Group>(null);
   const meshRef = useRef<Mesh>(null);
-  const camera = useThree((s) => s.camera);
-  const viewport = useThree((s) => s.size);
   const body = useTrajectoriesStore((s) => s.bodies[bodyId]);
   const isParent = useTrajectoriesStore((s) => s.vehicles[vehicleId]?.parentId === bodyId);
   const radius = body?.radius;
@@ -138,17 +141,6 @@ function VehicleBody({
     const bodyCurve = curves[bodyId];
     const vehicleCurve = curves[vehicleId];
     if (!bodyCurve || !vehicleCurve) return;
-    const vehicle = store.vehicles[vehicleId];
-    const controls = store.vehicleControls[vehicleId];
-    const hideForLocalSurface =
-      vehicle ?
-        shouldHideBodySphereForLocalSurface({
-          bodyId,
-          vehicleParentId: vehicle.parentId,
-          surfaceState: controls?.surfaceState ?? 'flying',
-          cameraDistance: camera.position.length(),
-        })
-      : false;
     const bodyPos = evaluateCurve(bodyCurve, t);
     const vehiclePos = evaluateCurve(vehicleCurve, t);
     const vehicleDistance = Math.hypot(
@@ -177,33 +169,14 @@ function VehicleBody({
       renderBody ?
         renderBody.position
       : [bodyPos[0] - vehiclePos[0], bodyPos[1] - vehiclePos[1], bodyPos[2] - vehiclePos[2]];
-    const cameraRelative: Vec3 = [
-      camera.position.x - scenePosition[0],
-      camera.position.y - scenePosition[1],
-      camera.position.z - scenePosition[2],
-    ];
-    const vehicleRelative: Vec3 = [vehiclePos[0] - bodyPos[0], vehiclePos[1] - bodyPos[1], vehiclePos[2] - bodyPos[2]];
-    const surfaceDecision = vehiclePlanetSurfaceRenderDecision({
-      bodyId,
-      vehicleParentId: vehicle?.parentId,
-      bodyRadius: body.radius,
-      bodyDistance: Math.hypot(...vehicleRelative),
-      localCameraDistance: camera.position.length(),
-      cameraDistance: Math.hypot(...cameraRelative),
-      fovRadians: 'fov' in camera ? (camera.fov * Math.PI) / 180 : Math.PI / 3,
-      viewportHeight: viewport.height,
-    });
     const transform = vehicleBodyTransform(scenePosition);
     if (spinGroup) spinGroup.position.set(...transform.groupPosition);
     mesh.position.set(...transform.meshPosition);
 
-    if (renderBody) {
-      mesh.scale.setScalar(renderBody.radius / body.radius);
-    } else {
-      // Non-emissive bodies render at real positions; distant ones inflate in
-      // place by the same perceptual factor as the sun (see lighting.ts).
-      mesh.scale.setScalar(apparentScale);
-    }
+    // Non-emissive bodies render at real positions; distant ones inflate in
+    // place by the same perceptual factor as the sun (see lighting.ts).
+    const scale = renderBody ? renderBody.radius / body.radius : apparentScale;
+    spinGroup?.scale.setScalar(scale);
 
     if (spinGroup) {
       spinGroup.rotation.set(
@@ -241,7 +214,7 @@ function VehicleBody({
         )
       : 0;
 
-    mesh.visible = !hideForLocalSurface && surfaceDecision.showFallbackSphere;
+    mesh.scale.setScalar(spinGroup && isParent && tilesRef.current?.update(spinGroup) ? UNDER_TILES : 1);
 
     if (body.emissive && mesh.material && 'opacity' in mesh.material) {
       const material = mesh.material as MeshBasicMaterial;
@@ -265,6 +238,7 @@ function VehicleBody({
           <BodyMaterial body={body} rim={isParent ? 'none' : 'limb'} />
         </mesh>
       </group>
+      {isParent && !body.emissive && <PlanetTerrainTiles ref={tilesRef} body={body} craft />}
     </group>
   );
 }
@@ -386,18 +360,20 @@ function VehicleMesh() {
     return <Vessel vehicleId={vehicleId} />;
   }
 
+  // shortcut: a point mass touches the ground with its centre, so this stands on that point and turns about
+  // its foot; give the craft a length in VehicleStructure.singleBody when it should turn about its middle.
   return (
     <group ref={groupRef}>
-      <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[1, 1.5, 4, 8]} />
+      <mesh position={[0, 0, SINGLE_BODY.length / 2]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[1.4, SINGLE_BODY.radius, SINGLE_BODY.length, 16]} />
         <meshStandardMaterial color='#cccccc' />
       </mesh>
       <mesh
         ref={flameRef}
-        position={[0, 0, -3]}
+        position={[0, 0, -1.5]}
         visible={false}
       >
-        <sphereGeometry args={[0.7, 12, 8]} />
+        <sphereGeometry args={[1.5, 12, 8]} />
         <meshBasicMaterial color='#ff8a18' />
       </mesh>
       {showRotationAxes && vehicleId && <VehicleDebugAxes vehicleId={vehicleId} />}
@@ -410,11 +386,13 @@ function VehicleMesh() {
 function VehicleDebugAxes({ vehicleId }: { vehicleId: string }) {
   const controls = useTrajectoriesStore((s) => s.vehicleControls[vehicleId]);
   return (
-    <CraftDebugAxes
-      length={3}
-      aeroForceWorld={controls?.aeroForceWorld}
-      orientation={controls?.orientation}
-    />
+    <group scale={7}>
+      <CraftDebugAxes
+        length={3}
+        aeroForceWorld={controls?.aeroForceWorld}
+        orientation={controls?.orientation}
+      />
+    </group>
   );
 }
 
@@ -435,6 +413,7 @@ function EnableSceneLayers() {
 }
 
 function VehicleSceneContent() {
+  const tilesRef = useRef<TerrainTilesHandle>(null);
   const vehicles = useTrajectoriesStore((s) => s.vehicles);
   const bodies = useTrajectoriesStore((s) => s.bodies);
 
@@ -447,7 +426,7 @@ function VehicleSceneContent() {
     <>
       <VehicleAmbientLight />
       <VehicleSky />
-      <VehicleViewControls />
+      <VehicleViewControls tilesRef={tilesRef} />
       {/* God-rays replace the lens flare: the same sun glow + terrain/planet
           occlusion the flare approximated, but anchored to the real sun and
           shadowed by the actual scene depth. */}
@@ -472,22 +451,18 @@ function VehicleSceneContent() {
             bodyId={id}
             vehicleId={firstVehicle.id}
             visibleBodyIds={visibleBodyIds}
+            tilesRef={tilesRef}
           />
         ))}
-      {firstVehicle && (
-        <PlanetTerrainTiles
-          bodyId={firstVehicle.parentId}
-          vehicleId={firstVehicle.id}
-        />
-      )}
     </>
   );
 }
 
-function VehicleViewControls() {
+function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHandle | null> }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const targetUpRef = useRef(new Vector3(0, 1, 0));
   const surfaceCameraInitializedRef = useRef(false);
+  const keptPositionRef = useRef<Vector3 | null>(null);
   const camera = useThree((s) => s.camera);
 
   // Cap zoom-out (reactive: re-evaluates if the parent changes), clamped to 10 km below.
@@ -588,17 +563,21 @@ function VehicleViewControls() {
     // it dropping below the ground. Replaces the old flat tangent-plane clamp that
     // pinned the camera above the vehicle and made looking up impossible. Harmless when
     // flying (the camera is far from the planet centre, so it never engages).
-    clampOutsideSphere(
-      camera.position,
-      -relativePosition[0],
-      -relativePosition[1],
-      -relativePosition[2],
-      parent.radius + SURFACE_CAMERA_MIN_HEIGHT,
-    );
+    // By the drawn ground, which can be coarser and higher than the finest held; until there is any, by that.
+    if (controlsRef.current) {
+      const [x, y, z] = relativePosition;
+      if (keptPositionRef.current) camera.position.copy(keptPositionRef.current);
+      keptPositionRef.current = orbitOverGround(controlsRef.current, [-x, -y, -z], (out) => {
+        const direction = toBodyFixed(out, parent, t);
+        const drawn = tilesRef.current?.heightUnder(direction);
+        if (drawn !== undefined) return parent.radius + drawn;
+        const held = groundUnder(parent.id, direction);
+        return parent.radius + (held ? heightAt(held, direction) : 0);
+      }, surfaceState === 'flying');
+    }
     if (frame.mode !== 'surface') {
       surfaceCameraInitializedRef.current = false;
     }
-    controlsRef.current?.update();
   });
 
   return (
@@ -629,18 +608,18 @@ export function VehicleScene() {
         camera={{
           // Same standoff as the surface default, so a scenario that starts in orbit
           // (where the surface initialization never runs) frames the craft just as
-          // close. The old [0, 10, 30] sat ~32 m out — the craft was a ~20 px sliver.
+          // close.
           position: [0, VEHICLE_DEFAULT_STANDOFF.height, VEHICLE_DEFAULT_STANDOFF.tangent],
-          near: 0.1,
+          near: 0.5,
           far: 1e9,
           fov: 50,
         }}
-        // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
-        frameloop={active ? 'always' : 'never'}
+        frameloop='never'
         dpr={[1, resolutionCap]}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
         style={{ width: '100%', height: '100%' }}
       >
+        <FrameDriver active={active} />
         <PerfLogger view='vehicle' />
         <VehicleSceneContent />
       </Canvas>

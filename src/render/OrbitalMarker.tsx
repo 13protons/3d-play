@@ -1,4 +1,4 @@
-import { forwardRef, useMemo } from 'react'
+import { forwardRef, useEffect, useMemo } from 'react'
 import { CanvasTexture, SpriteMaterial, type Sprite } from 'three'
 import { markerStyleForBody } from './markerStyle'
 
@@ -119,6 +119,11 @@ export const OrbitalMarker = forwardRef<Sprite, OrbitalMarkerProps>(
       if (hdrBoost !== undefined) material.color.setScalar(hdrBoost)
       return material
     }, [color, shape, bodyId, hdrBoost])
+    // R3F doesn't own a material passed as a prop.
+    useEffect(() => () => {
+      material.map?.dispose()
+      material.dispose()
+    }, [material])
 
     return <sprite ref={ref} material={material} />
   },

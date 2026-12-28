@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Scene } from '../render/Scene'
 import { VehicleScene } from '../render/VehicleScene'
+import { closeGround } from '../render/terrain/closeGround'
 import { HUD } from '../ui/HUD'
 import { MissionPanel } from '../ui/MissionPanel'
 import { useInputStore } from '../state/input'
@@ -17,6 +18,8 @@ import {
 } from '../sim/vehicle/controls'
 import { useAutopilotStore } from '../state/autopilot'
 import {
+  dropButtonFocus,
+  isPressOnButton,
   throttleDirectionForKeyDown,
   throttleDirectionForKeyUp,
   throttlePresetForKeyDown,
@@ -40,6 +43,8 @@ export function Flight() {
   const reactionWheelTorqueRef = useRef<[number, number, number]>([0.25, 0.25, 0.25])
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
+
+  useEffect(() => closeGround, [])
 
   useEffect(() => {
     throttleRef.current = currentThrottle
@@ -102,6 +107,7 @@ export function Flight() {
         }
         return
       }
+      if (isPressOnButton(e)) return
       if (!shouldProcessFlightControlKey({ paused: pausedRef.current, key: e.key })) return
       const { warpRate, simTime } = useTrajectoriesStore.getState()
       if (e.repeat) return
@@ -164,10 +170,15 @@ export function Flight() {
       reactionWheelKeysRef.current.clear()
       pushRcsCommand()
     }
+    function handleMouseUp() {
+      dropButtonFocus(document.activeElement as HTMLElement | null)
+    }
+    window.addEventListener('mouseup', handleMouseUp)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
     window.addEventListener('blur', releaseHeldControls)
     return () => {
+      window.removeEventListener('mouseup', handleMouseUp)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
       window.removeEventListener('blur', releaseHeldControls)

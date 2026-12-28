@@ -2,7 +2,7 @@
 
 React Three Fiber components. Consumes Zustand stores and evaluates trajectory curves — does **not** import physics code from `sim/orbital/` or `sim/vehicle/`.
 
-Allowed `sim/` imports: `types.ts`, `curves.ts` (Hermite evaluator), `terrain.ts` (deterministic terrain generators for visual LOD), `coordinates.ts`.
+Allowed `sim/` imports: `types.ts`, `curves.ts` (Hermite evaluator), `terrain/` (cube faces and ground heights for visual LOD), `coordinates.ts`.
 
 ## Files
 

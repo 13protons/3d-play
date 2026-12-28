@@ -7,7 +7,8 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 ## Next
 
 - [ ] **Fly the Moon mission by hand.** So far only a script has flown it. Note where it gets confusing or tedious.
-- [ ] **Moon terrain with relief, landing legs, and tipping over.**
+- [x] **Moon terrain with relief.** Results: [`the plan`](superpowers/plans/2026-12-27-moon-terrain.md#results)
+- [ ] **Landing legs, and tipping over.**
 - [ ] **Vehicle builder.**
 
 ## Smaller
@@ -18,9 +19,19 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 - [ ] A craft that can fly the whole trip from the launch pad: needs about 15 km/s, the lifter has about 11.5.
 - [ ] Reentry heating.
 - [ ] Run `npm run check` and `npm run build` on pull requests. GitHub has no checks today.
+- [ ] Earth launches run against every orbit's direction; settle in stage 2.
 - [ ] Browsers without WebGPU get a black daytime sky. The atmosphere shaders are WebGPU-only. (`src/render/sky/atmosphere.ts`)
 - [ ] The haze treats the ground as a smooth sphere. Use the real distance once terrain has relief. (`src/render/sky/atmosphere.ts`)
 - [ ] Only the planet you are at gets the full atmosphere; others keep the simple rim glow.
+- [ ] Render interesting crashes: explosion, debris, dust.
+- [ ] Vehicle realism pass: self-shading looks off.
+- [ ] Tile limits and the distances at which ground is forgotten depend on each other, but only comments say so. (`src/state/contactGround.ts`, `src/sim/vehicle/terrainContact.ts`)
+- [ ] Old and new ground can mix if the terrain worker restarts while the maps cannot be fetched. (`src/sim/terrain/ground.ts`)
+- [ ] A craft leaving the ground at 300 m/s can pass through a ridge under about 4 m wide. (`src/sim/vehicle/terrainContact.ts`)
+- [ ] ALT on the Earth pad reads 11 m at rest, as it is measured from the centre of mass. (`src/ui/flightReadout.ts`)
+- [ ] Holding Enter on a focused STAGE button may stage more than once. (`src/ui/HUD.tsx`)
+- [ ] The craft's shadow has corners over uneven ground. (`src/render/craftShadow.ts`)
+- [ ] Bursts of new terrain can take more than 3 ms of a frame.
 
 ## Watch for
 

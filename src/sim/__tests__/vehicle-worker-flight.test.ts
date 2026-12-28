@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
+import { evaluateCurve } from '../curves'
 import type { PartDefinition } from '../vehicle/parts'
 import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 
@@ -96,6 +97,38 @@ describe('vehicle worker touchdown', () => {
     launch('moon', [MOON_X - MOON_RADIUS - 5, 0, 0], [2, 0, 1])
     fly(10, 0.1)
     expect(lastControls().surfaceState).toBe('landed')
+  })
+})
+
+describe('vehicle worker curves, read late', () => {
+  const lastCurve = () => trajectories().at(-1)!.curves[0]
+  const apart = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  /** Where a craft at rest on the Earth, which only turns here, is some seconds later. */
+  const onEarth = ([x, y, z]: Vec3, seconds: number): Vec3 => {
+    const [cos, sin] = [Math.cos(7.29e-5 * seconds), Math.sin(7.29e-5 * seconds)]
+    return [x * cos + z * sin, y, z * cos - x * sin]
+  }
+
+  it.each([[1, 3, 'landed'], [10, 3, 'landed'], [1, 2500, 'crashed'], [10, 2500, 'crashed']] as const)(
+    'keep a craft in its place on a smooth body at %ix after coming down at %i m/s', (warp, rate, state) => {
+      const step = warp / 60
+      launch('earth', [6_371_000 + 3.5 * step * rate, 0, 0], [-rate, 0, -7.29e-5 * 6_371_000])
+      if (warp > 1) send({ type: 'set-warp', rate: warp })
+      while (lastControls().surfaceState === 'flying') send({ type: 'advance', targetTime: lastCurve().t1 + step, bodyCurves })
+      expect(lastControls().surfaceState).toBe(state)
+      const { p1, t1 } = lastCurve()
+      for (const late of [step, 2 * step]) expect(apart(evaluateCurve(lastCurve(), t1 + late), onEarth(p1, late))).toBeLessThan(0.01)
+    })
+
+  // One frame at 10,000x, the most allowed in a low orbit. The curve is 1.4 km off then; going straight on would be some 100 km off.
+  it('follow an orbit on for one step at high warp', () => {
+    const step = 10_000 / 60
+    launch('earth', [6_371_000 + 400_000, 0, 0], [0, 0, 7672])
+    for (let i = 1; i <= 5; i++) {
+      const before = lastCurve()
+      send({ type: 'advance', targetTime: i * step, bodyCurves })
+      if (i > 1) expect(apart(evaluateCurve(before, i * step), lastCurve().p1)).toBeLessThan(1500)
+    }
   })
 })
 

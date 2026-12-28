@@ -35,6 +35,25 @@ describe('maxWarpRate', () => {
   })
 })
 
+describe('maxWarpRate near the ground', () => {
+  it('limits warp to 10x within 10 km of the highest ground, and slows in time on a 2.5 km/s fall', () => {
+    expect(maxWarpRate(20_000, 0, true, 10_800)).toBe(10)
+    expect(maxWarpRate(20_800, 0, true, 10_800)).toBe(1000)
+    expect(maxWarpRate(9_999, 0, true)).toBe(10)
+    expect(maxWarpRate(10_000, 0, true)).toBe(1000)
+    expect(maxWarpRate(0, 0, false, 10_800)).toBe(100000)
+
+    // Fall frame by frame, from every phase of a 1000x frame: 10x is reached a real second above the line.
+    for (let start = 300_000; start < 342_000; start += 1000) {
+      let altitude = start
+      while (maxWarpRate(altitude, 2500, true, 10_800) > 10) {
+        altitude -= (2500 * maxWarpRate(altitude, 2500, true, 10_800)) / 60
+      }
+      expect(altitude).toBeGreaterThanOrEqual(20_800 + 2500 * 10)
+    }
+  })
+})
+
 describe('nextWarpRate', () => {
   it('steps up through rates', () => {
     expect(nextWarpRate(1)).toBe(5)

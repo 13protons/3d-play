@@ -26,6 +26,7 @@ import {
   resolvePartTransforms,
   solveGimbalForTorque,
 } from './aggregation'
+import { nozzleExitZ } from './nozzle'
 import type { PartDefinition } from './parts'
 import type { PartInstance, StageSummary } from '../types'
 import type { Vec3 } from './mat3'
@@ -105,8 +106,9 @@ export class VehicleStructure {
    * when landed) — the craft's ground clearance. Resting the tracked CoM this far
    * above the surface sits the base on the ground instead of burying the lower half.
    * Bounding-box approximation: each part is half its render length below its centre
-   * (parts stack along the spine); part tilt and nozzle overhang are ignored. Zero for
-   * the point-mass single-body craft, which has no render geometry.
+   * (parts stack along the spine), whatever its tilt. The meshes of engine parts have a
+   * bell, which reaches farther. Zero for the point-mass single-body craft, which has
+   * no render geometry.
    */
   groundClearance(): number {
     const transforms = resolvePartTransforms(this.parts)
@@ -116,8 +118,11 @@ export class VehicleStructure {
       const def = this.definitions.get(part.defId)
       const transform = transforms.get(part.instanceId)
       if (!def || !transform) continue
-      const halfLength = (def.render?.length ?? 0) / 2
-      bottom = Math.min(bottom, transform.position[2] - halfLength)
+      const { length = 0, radius = 0 } = def.render ?? {}
+      bottom = Math.min(bottom, transform.position[2] - length / 2)
+      if (def.meshId && def.modules.some((m) => m.kind === 'engine')) {
+        bottom = Math.min(bottom, transform.position[2] + nozzleExitZ(length, radius) * transform.rotation[8])
+      }
     }
     if (!Number.isFinite(bottom)) return 0
     return Math.max(0, this.aggregate().centerOfMass[2] - bottom)

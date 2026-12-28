@@ -17,10 +17,14 @@ import { attitudeDiagnostics, type AttitudeAxisDiagnostic } from './attitudeDiag
 import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
 import { TooltipOverlay } from './Tooltip'
-import type { VehicleControlMeta } from '../state/trajectories'
+import type { BodyMeta, VehicleControlMeta } from '../state/trajectories'
+import { groundUnder } from '../state/terrain'
+import { toBodyFixed } from '../sim/terrain/bodyFrame'
+import { heightAt } from '../sim/terrain/tile'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity } from '../sim/vehicle/thrust'
+import { ClockTrouble } from './ClockTrouble'
 import { ManeuverPanel } from './ManeuverPanel'
 import { NavballCluster } from './Navball'
 import { computeForceLoadRatio } from './navballInstrumentMath'
@@ -53,6 +57,7 @@ export function HUD() {
   // per-tick sim writes don't re-render this whole component ~300x/s.
   const warpRate = useTrajectoriesStore((s) => s.warpRate)
   const warpLimited = useTrajectoriesStore((s) => s.maxWarpRate < 100000 && s.warpRate >= s.maxWarpRate)
+  const waitingForTerrain = useTrajectoriesStore((s) => s.waitingForTerrain)
   const bodies = useTrajectoriesStore((s) => s.bodies)
   const vehicles = useTrajectoriesStore((s) => s.vehicles)
   const followTargetId = useCameraStore((s) => s.followTargetId)
@@ -83,7 +88,10 @@ export function HUD() {
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>WARP</div>
           <div>{warpRate}x</div>
-          {warpLimited && <div style={{ opacity: 0.6, fontSize: 11 }}>max this close</div>}
+          {(waitingForTerrain || warpLimited) && (
+            <div style={{ opacity: 0.6, fontSize: 11 }}>{waitingForTerrain ? 'LOADING TERRAIN' : 'max this close'}</div>
+          )}
+          <ClockTrouble />
         </div>
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>FOLLOWING</div>
@@ -261,6 +269,13 @@ function DebugMenu() {
   )
 }
 
+/** Height of the ground straight below, from the finest tile held now; null without one. */
+function groundHeightBelow(body: BodyMeta, relativePosition: [number, number, number], simTime: number): number | null {
+  const direction = toBodyFixed(relativePosition, body, simTime)
+  const tile = groundUnder(body.id, direction)
+  return tile ? heightAt(tile, direction) : null
+}
+
 /**
  * High-frequency flight readouts (navball, telemetry, maneuver, attitude diag)
  * on their own ~30Hz render cadence. Reads sim state via getState() instead of
@@ -290,6 +305,9 @@ function FlightReadouts() {
   const { coasting } = useFlybyStore.getState()
   const approach = coasting?.bodyId === firstVehicle.parentId && coasting.seconds > 0 ? coasting : null
   const showFlightDebug = useModeStore.getState().showRotationAxes
+  // Read here: the compiler skips this component (its hook-like store reads follow an early return), but in
+  // PlanButton it cached this on the vessel id, so the answer went stale.
+  const target = transferTarget(firstVehicle.id)?.name ?? null
 
   const vehiclePosition = vehicleCurve ? evaluateCurve(vehicleCurve, simTime) : null
   const parentPosition = parentCurve ? evaluateCurve(parentCurve, simTime) : null
@@ -325,6 +343,8 @@ function FlightReadouts() {
             parentVelocity: pVel,
             parentRadius: parent.radius,
             referenceVelocity: frame.navVelocity,
+            groundHeight: parent.hasTerrain ? groundHeightBelow(parent, [vPos[0] - pPos[0], vPos[1] - pPos[1], vPos[2] - pPos[2]], simTime) : null,
+            groundClearance: vehicleControl?.groundClearance,
           }),
           frame,
           parentRotationAxis,
@@ -347,9 +367,10 @@ function FlightReadouts() {
           simTime={simTime}
           delivered={deliveredDeltaV}
           control={vehicleControl}
+          target={target}
         />
       )}
-      {!node && vehicleControl?.surfaceState === 'flying' && <PlanButton vesselId={firstVehicle.id} parentId={firstVehicle.parentId} />}
+      {!node && vehicleControl?.surfaceState === 'flying' && <PlanButton target={target} vesselId={firstVehicle.id} parentId={firstVehicle.parentId} />}
       {vehicleControl && relativePosition && flightReadout && (
         <NavballCluster
           orientation={vehicleControl.orientation}
@@ -630,13 +651,14 @@ interface ManeuverNodePanelProps {
   /** m/s already burned toward this node. */
   delivered: number
   control?: VehicleControlMeta
+  /** Moon the planner can aim for, if any. */
+  target: string | null
 }
 
 /** Offers the next big step from here: leave for a moon, or stay at the one being passed. */
-function PlanButton({ vesselId, parentId }: { vesselId: string; parentId: string }) {
+function PlanButton({ vesselId, parentId, target }: { vesselId: string; parentId: string; target: string | null }) {
   const flyby = useFlybyStore((s) => s.coasting)
   const parentName = useTrajectoriesStore((s) => s.bodies[parentId]?.name ?? '')
-  const target = transferTarget(vesselId)
   const canStay = flyby?.flyby && flyby.bodyId === parentId && flyby.altitude > 0 && flyby.seconds > BURN_LEAD_SECONDS
   if (!target && !canStay) return null
   return (
@@ -645,12 +667,12 @@ function PlanButton({ vesselId, parentId }: { vesselId: string; parentId: string
       onClick={() => (canStay ? planCapture(vesselId, flyby) : planTransfer(vesselId))}
       style={{ ...deltaButtonStyle, position: 'absolute', right: 16, top: 160, padding: '6px 12px', fontSize: 12, pointerEvents: 'auto' }}
     >
-      {canStay ? `PLAN ${parentName.toUpperCase()} ORBIT` : `PLAN ${target?.name.toUpperCase()} TRANSFER`}
+      {canStay ? `PLAN ${parentName.toUpperCase()} ORBIT` : `PLAN ${target?.toUpperCase()} TRANSFER`}
     </button>
   )
 }
 
-function ManeuverNodePanel({ vesselId, node, simTime, delivered, control }: ManeuverNodePanelProps) {
+function ManeuverNodePanel({ vesselId, node, simTime, delivered, control, target }: ManeuverNodePanelProps) {
   const encounter = useMemo(() => plannedEncounter(node), [node])
   useEffect(() => {
     useFlybyStore.setState({ planned: encounter })
@@ -685,7 +707,7 @@ function ManeuverNodePanel({ vesselId, node, simTime, delivered, control }: Mane
         delivered={delivered}
         available={control ? availableDeltaV(control) : null}
         pass={encounter && encounterName ? { name: encounterName, altitude: encounter.altitude, seconds: encounter.seconds } : null}
-        target={transferTarget(vesselId)?.name ?? null}
+        target={target}
         onWarp={warpTo > simTime ? () => useInputStore.getState().push({ type: 'warp-to', targetTime: warpTo, simTime }) : undefined}
         onFindWindow={() => planTransfer(vesselId)}
         onNudge={nudge}

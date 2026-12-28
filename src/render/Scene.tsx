@@ -8,16 +8,15 @@ import { RenderPipeline } from './RenderPipeline';
 import { makeWebGPURenderer } from './webgpuRenderer';
 import { Body } from './Body';
 import { FlybyOverlay } from './FlybyOverlay'
+import { FrameDriver } from './FrameDriver';
 import { ManeuverNodeOverlay } from './ManeuverNodeOverlay';
 import { OrbitMarkers } from './OrbitMarkers';
 import { OrbitPrediction } from './OrbitPrediction';
 import { VehicleMarker } from './VehicleMarker';
 import { VehicleOrbitPrediction } from './VehicleOrbitPrediction';
 import { CameraRig } from './CameraRig';
-import { RENDER_LAYERS } from './renderLayers';
 import { PerfLogger } from './PerfLogger';
 import { countRender } from './perfCounters';
-import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles';
 
 // Makes the 3px orbit line clickable within about 8px. An invisible wider line would do it
 // too, but a transparent fat line makes three copy the whole frame.
@@ -39,8 +38,7 @@ export function Scene() {
         far: 1e15,
         fov: 50,
       }}
-      // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
-      frameloop={active ? 'always' : 'never'}
+      frameloop='never'
       dpr={[1, resolutionCap]}
       gl={makeWebGPURenderer({ antialias: false })}
       raycaster={LINE_RAYCASTER}
@@ -52,6 +50,7 @@ export function Scene() {
         height: '100%',
       }}
     >
+      <FrameDriver active={active} />
       <PerfLogger view='orbital' />
       <RenderPipeline withBloom withGodRays />
       <ambientLight intensity={0.04} />
@@ -63,13 +62,6 @@ export function Scene() {
         <Body
           key={id}
           bodyId={id}
-        />
-      ))}
-      {bodyIds.map((id) => (
-        <PlanetTerrainTiles
-          key={`terrain-${id}`}
-          bodyId={id}
-          renderLayer={RENDER_LAYERS.baseBody}
         />
       ))}
       {bodyIds.map((id) => (

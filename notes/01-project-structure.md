@@ -39,7 +39,11 @@ src/
 │   │                                EnvironmentPatch, SimBody, VesselPhysics)
 │   ├── coordinates.ts             SectorPosition, normalize, relativePosition, toRenderFrame
 │   ├── curves.ts                  Hermite spline evaluation
-│   ├── terrain.ts                 Terrain generators (pure math, shared by orbital worker + renderer)
+│   ├── terrain/                   Ground of bodies with relief, as tiles (shared by vehicle worker + renderer)
+│   │   ├── worker.ts                  Terrain worker entry point, the only place tiles are made
+│   │   ├── server.ts                  Picks, builds and sends the tiles asked for
+│   │   ├── client.ts                  Asks for tiles and holds them; the app's one lives in state/terrain.ts
+│   │   └── contact.ts                 Heights, slopes and contact read from the held tiles
 │   └── constants.ts               G, AU, body masses, radii
 │
 ├── state/                    ← Zustand stores + worker bridge
@@ -87,19 +91,19 @@ They share types via `sim/types.ts` but have no direct dependency. The orbital d
 
 ### The renderer doesn't know about physics
 
-It evaluates trajectory curves (polynomials) and reads part state from stores. It doesn't import from `sim/orbital/` or `sim/vehicle/`. The only `sim/` imports are shared foundation code: types, `curves.ts` (Hermite evaluator), and `terrain.ts` (deterministic terrain generators for visual LOD).
+It evaluates trajectory curves (polynomials) and reads part state from stores. It doesn't import from `sim/orbital/` or `sim/vehicle/`. The only `sim/` imports are shared foundation code: types, `curves.ts` (Hermite evaluator), and `terrain/`. It draws the same tiles that the vehicle worker lands on and never calls the terrain generator itself.
 
 ## Module Dependencies
 
 ```
-sim/types.ts, sim/coordinates.ts, sim/curves.ts, sim/terrain.ts, sim/constants.ts
+sim/types.ts, sim/coordinates.ts, sim/curves.ts, sim/terrain/, sim/constants.ts
     ↑                    ↑                   ↑                ↑
     │                    │                   │                │
 sim/orbital/        sim/vehicle/         state/           render/
 (imports types      (imports types       (imports types   (imports types
  + coordinates       + coordinates        + curves)        + curves
- + constants         + constants)             ↑            + terrain)
- + terrain)                                   │                ↑
+ + constants)        + constants             + terrain)    + terrain)
+                     + terrain)               ↑                ↑
                                           render/  ←  ui/      │
                                               ↑                │
                                           modes/───────────────┘
@@ -107,7 +111,7 @@ sim/orbital/        sim/vehicle/         state/           render/
                                            App
 ```
 
-The dependency graph is acyclic. `sim/orbital/` and `sim/vehicle/` are leaf modules that share foundation code but don't depend on each other. `render/` imports shared foundation code (`curves.ts`, `terrain.ts`) but never imports from `sim/orbital/` or `sim/vehicle/`. Everything flows upward from the sim foundations through state and into rendering.
+The dependency graph is acyclic. `sim/orbital/` and `sim/vehicle/` are leaf modules that share foundation code but don't depend on each other. `render/` imports shared foundation code (`curves.ts`, `terrain/`) but never imports from `sim/orbital/` or `sim/vehicle/`. Everything flows upward from the sim foundations through state and into rendering.
 
 ## Data Flow Summary
 

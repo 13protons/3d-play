@@ -5,16 +5,22 @@ import { useTexture } from '@react-three/drei'
 import { BackSide, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three'
 import type { Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
+import type { Node } from 'three/webgpu'
 import {
+  attribute,
   cameraPosition,
   color,
   cross,
   float,
+  int,
+  ivec2,
   mix,
   normalWorldGeometry,
+  positionGeometry,
   positionWorld,
   step,
   texture,
+  textureLoad,
   uniform,
   vec3,
   vec4,
@@ -22,6 +28,10 @@ import {
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
 import type { BodyMeta } from '../state/trajectories'
+import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
+import type { CraftUniforms } from './craftShadow'
+import { LOW_SUN_LIFT } from './lighting'
+import type { Relief } from './terrain/drawnTiles'
 
 /**
  * Atmosphere fresnel treatment for the surface material:
@@ -37,6 +47,8 @@ type RimMode = 'limb' | 'haze' | 'none'
 interface BodyMaterialProps {
   body: BodyMeta
   rim?: RimMode
+  /** For terrain tiles, see `buildPlanetMaterial`. */
+  relief?: Relief
 }
 
 // Twilight rim colour (warm) the day-side rim blends toward at the terminator.
@@ -45,8 +57,8 @@ const TWILIGHT_RIM: [number, number, number] = [0.74, 0.29, 0.04]
 // HDR multiplier for emissive bodies (the Sun). It must sit far above everything else the bloom
 // pass sees so the sun reads as overwhelmingly the brightest object — well past the brightest
 // stars (which peak ~8× via their own HDR boost) so it doesn't look like just another star.
-// Drives the lens flare too (a brighter source → a more dramatic flare). Lit surfaces stay ≤1
-// and never reach the 2.0 bloom threshold (see RenderPipeline).
+// Drives the lens flare too (a brighter source → a more dramatic flare). Lit surfaces stay ≤1,
+// or ≤1.5 on airless ground seen edge on, and never reach the 2.0 bloom threshold (see RenderPipeline).
 const SUN_HDR_GAIN = 40
 
 // Surface textures are equirectangular and authored in sRGB. Tag the colour space so
@@ -158,6 +170,33 @@ function useSunDirectionUniform(bodyId: string, materialRef: RefObject<MeshBasic
 }
 
 /**
+ * Puts the vertices of each tile in its place, and moves them from their own ground to the parent tile's
+ * as they near the distance where the parent takes over, so that nothing jumps when it does. Returns the
+ * slope to light, and the way up, in the scene.
+ */
+function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithin }: Relief) {
+  const slot = attribute<'float'>('slot', 'float').toInt()
+  const place = textureLoad(places, ivec2(int(0), slot)).toVar()
+  const factor = textureLoad(places, ivec2(int(1), slot)).toVar()
+  const bodyToScene = uniform(turn)
+  const turned = (vector: Node<'vec3'>) => bodyToScene.mul(vec4(vector, 0)).xyz
+
+  const own = place.xyz.add(turned(positionGeometry))
+  let blend = own.distance(cameraPosition).smoothstep(place.w.mul(0.7), place.w.mul(0.95)).mul(factor.x)
+  // Gradual, or a ring would ripple through the ground around the craft. Tiles are held out to 1.125 ×.
+  if (finestWithin) blend = blend.mul(own.length().smoothstep(finestWithin, finestWithin * 1.12))
+  blend = blend.toVar()
+  const up = attribute<'vec3'>('up', 'vec3')
+  // A slot that is not to be drawn shrinks to a point.
+  material.positionNode = place.xyz.add(turned(positionGeometry.sub(up.mul(attribute<'float'>('parentDrop', 'float')).mul(blend)).mul(factor.y)))
+  const direction = (vector: Node<'vec3'>) => turned(vector).toVarying().normalize()
+  return {
+    slope: direction(mix(attribute<'vec3'>('normal', 'vec3'), attribute<'vec3'>('parentNormal', 'vec3'), blend)),
+    up: direction(up),
+  }
+}
+
+/**
  * Planet surface material — an unlit node material that shades analytically like the
  * TSL Earth example:
  *  - Emissive bodies (the Sun) render at full albedo, no shading.
@@ -166,9 +205,14 @@ function useSunDirectionUniform(bodyId: string, materialRef: RefObject<MeshBasic
  *  - Atmosphere bodies add an on-surface fresnel rim (blue by day → twilight-orange),
  *    tinted from their own scattering coefficients. The off-surface halo is a separate
  *    shell (AtmosphereGlowMaterial).
+ *  - Bodies with terrain get the light curve of airless dust instead, on the slope of the ground.
+ *
+ * `relief` is for terrain tiles, see terrain/drawnTiles.ts.
  */
-function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode): MeshBasicNodeMaterial {
+// eslint-disable-next-line react-refresh/only-export-components
+export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
+  const { slope, up } = relief ? placeTiles(material, relief) : { slope: normalWorldGeometry, up: normalWorldGeometry }
   const albedo = map ? texture(map) : color(body.color)
 
   if (body.emissive) {
@@ -178,8 +222,15 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
 
   const sunDirection = uniform(new Vector3(1, 0, 0))
   material.userData.sunDirection = sunDirection
-  const sunOrientation = normalWorldGeometry.dot(sunDirection)
-  const dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
+  const sunOrientation = up.dot(sunDirection)
+  let dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
+  if (body.hasTerrain) {
+    // As airlessBrightness, dark where the sun is below the horizon however the ground is tilted.
+    const sun = slope.dot(sunDirection).saturate()
+    const view = slope.dot(cameraPosition.sub(positionWorld).normalize()).saturate()
+    const lifted = sun.mul(sunOrientation.saturate().oneMinus().pow(4).mul(LOW_SUN_LIFT).add(1))
+    dayStrength = lifted.div(lifted.add(view).max(1e-4)).add(sun.mul(0.5)).mul(sunOrientation.smoothstep(-0.05, 0.02))
+  }
 
   // Cast shadows: dim the lit surface where a sibling body eclipses the sun as
   // seen from each fragment — the per-pixel form of sunCoverageFraction, so no
@@ -200,7 +251,7 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
   // Fragment offset from body centre ≈ outward normal × radius (heights are
   // negligible vs the body radius). Scene space is a pure translation of sim
   // space, so this shares orientation with occluderOffset and sunDirection.
-  const fragFromCenter = normalWorldGeometry.mul(float(body.radius))
+  const fragFromCenter = up.mul(float(body.radius))
   const toOcc = occluderOffset.sub(fragFromCenter)
   const occDist = toOcc.length()
   const occAngular = occluderRadius.div(occDist)
@@ -219,14 +270,20 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
   // concentric (sep ≤ diffAng) → full cover; 1 when clear (sep ≥ sumAng).
   // Invert for coverage.
   const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide)
-  const sunlight = coverage.oneMinus()
+  let sunlight: Node<'float'> = coverage.oneMinus()
+  if (relief?.finestWithin) {
+    const craft = craftUniforms()
+    material.userData.craft = craft
+    // Fades as the sun sets, when the ground may still be lit by the sky.
+    sunlight = sunlight.mul(mix(1, sunPastCraft(craft, sunDirection, sunAngularRadius), sunOrientation.smoothstep(0, 0.02)))
+  }
 
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
 
   const atmosphere = body.atmosphereRender
   if (atmosphere && rim !== 'none') {
     // fresnel → 1 at grazing incidence (the horizon / the planet's limb); gate to the lit side.
-    const fresnel = positionWorld.sub(cameraPosition).normalize().dot(normalWorldGeometry).abs().oneMinus()
+    const fresnel = positionWorld.sub(cameraPosition).normalize().dot(up).abs().oneMinus()
     const dayGate = sunOrientation.smoothstep(-0.5, 1)
     if (rim === 'haze') {
       // Thin, gentle horizon haze: high fresnel power keeps it near the limb, low strength keeps
@@ -249,24 +306,29 @@ function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode):
   return material
 }
 
-function PlanetMaterial({ body, map, rim }: { body: BodyMeta; map: Texture | null; rim: RimMode }) {
+function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Texture | null; rim: RimMode; relief?: Relief }) {
   const materialRef = useRef<MeshBasicNodeMaterial>(null)
-  const material = useMemo(() => buildPlanetMaterial(body, map, rim), [body, map, rim])
+  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief), [body, map, rim, relief])
   useEffect(() => () => material.dispose(), [material])
   useSunDirectionUniform(body.id, materialRef)
+  // For its shadow on the ground of its own view.
+  useFrame(() => {
+    const craft = materialRef.current?.userData.craft as CraftUniforms | undefined
+    if (craft) followCraft(craft)
+  })
   return <primitive object={material} attach="material" ref={materialRef} />
 }
 
-export function BodyMaterial({ body, rim = 'limb' }: BodyMaterialProps) {
+export function BodyMaterial({ body, rim = 'limb', relief }: BodyMaterialProps) {
   if (body.texture) {
-    return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} />
+    return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} relief={relief} />
   }
-  return <PlanetMaterial body={body} map={null} rim={rim} />
+  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} />
 }
 
-function TexturedBodyMaterial({ body, texture: textureUrl, rim }: BodyMaterialProps & { texture: string; rim: RimMode }) {
+function TexturedBodyMaterial({ body, texture: textureUrl, rim, relief }: BodyMaterialProps & { texture: string; rim: RimMode }) {
   const map = useTexture(textureUrl, configureSurfaceTexture)
-  return <PlanetMaterial body={body} map={map} rim={rim} />
+  return <PlanetMaterial body={body} map={map} rim={rim} relief={relief} />
 }
 
 /**

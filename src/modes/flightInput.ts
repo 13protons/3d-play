@@ -7,6 +7,19 @@ export interface FlightKeyEvent {
   ctrlKey?: boolean
 }
 
+/** Space presses a button focused by keyboard, as everywhere, so it is not a flight key there. */
+export function isPressOnButton({ key, target }: { key: string; target: unknown }): boolean {
+  return key === ' ' && (target as Partial<Element> | null)?.tagName === 'BUTTON'
+}
+
+/**
+ * For when the mouse is let go: a clicked button must not keep Space from staging. `:focus-visible` cannot tell
+ * such a button apart, as Chrome matches it from the next key on.
+ */
+export function dropButtonFocus(focused: Pick<HTMLElement, 'tagName' | 'blur'> | null): void {
+  if (focused?.tagName === 'BUTTON') focused.blur()
+}
+
 export type ThrottlePreset = 'full' | 'cut'
 
 export function throttleDirectionForKeyDown(

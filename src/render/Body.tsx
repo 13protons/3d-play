@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import type { Group, Mesh, PointLight, Sprite } from 'three'
-import { Vector3 } from 'three'
+import type { Group, Material, Mesh, PointLight, Sprite } from 'three'
+import { LessDepth, LessEqualDepth, Vector3 } from 'three'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useCameraStore } from '../state/camera'
 import { useModeStore } from '../state/mode'
@@ -20,7 +20,9 @@ import {
   shouldUseBodySprite,
   spriteWorldSize,
 } from './lod'
-import { orbitalPlanetSurfaceRenderDecision } from './terrain/terrainLodPolicy'
+import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles'
+import type { TerrainTilesHandle } from './terrain/PlanetTerrainTiles'
+import { UNDER_TILES } from './terrain/terrainLodPolicy'
 import { createBodySurfaceGeometry } from './bodySurfaceGeometry'
 
 // Bodies swap to their marker sprite below this projected radius. Kept low
@@ -46,6 +48,9 @@ const CHILD_COLLAPSE_THRESHOLD_PX = 18
 // saturates the core to a hot white centre after tone mapping.
 const EMISSIVE_SPRITE_SIZE_PX = 56
 const EMISSIVE_SPRITE_HDR_GAIN = 2
+// Steps of the depth buffer from a sphere to the tiles over it. Positive is away from the camera, as this
+// view's depth is not reversed.
+const SET_BACK = 4
 
 interface BodyProps {
   bodyId: string
@@ -57,6 +62,7 @@ export function Body({ bodyId }: BodyProps) {
   const spriteRef = useRef<Sprite>(null)
   const lightRef = useRef<PointLight>(null)
   const atmosphereRef = useRef<Mesh>(null)
+  const tilesRef = useRef<TerrainTilesHandle>(null)
   const camera = useThree((s) => s.camera)
   const viewport = useThree((s) => s.size)
   const body = useTrajectoriesStore((s) => s.bodies[bodyId])
@@ -123,12 +129,6 @@ export function Body({ bodyId }: BodyProps) {
       radiusPx,
       body.emissive ? EMISSIVE_MESH_THRESHOLD_PX : MESH_THRESHOLD_PX,
     )
-    const surfaceDecision = orbitalPlanetSurfaceRenderDecision({
-      bodyRadius: body.radius,
-      cameraDistance: distanceToCamera,
-      fovRadians: fov,
-      viewportHeight: viewport.height,
-    })
 
     let suppressSprite = false
     if (useSprite && body.parentId) {
@@ -153,7 +153,6 @@ export function Body({ bodyId }: BodyProps) {
       }
     }
 
-    mesh.visible = !useSprite && surfaceDecision.showFallbackSphere
     sprite.visible = useSprite && !suppressSprite
     // The atmosphere halo rides with the body (unrotated) and shows whenever the
     // planet is a 3D body — both base-sphere and terrain-tile ranges, not just when
@@ -163,7 +162,7 @@ export function Body({ bodyId }: BodyProps) {
       atmosphereRef.current.visible = !useSprite
     }
     if (spinGroup) {
-      spinGroup.visible = mesh.visible
+      spinGroup.visible = !useSprite
       spinGroup.rotation.set(
         ...bodySurfaceOrientationEuler({
           rotationPhase: body.rotationPhase,
@@ -172,6 +171,15 @@ export function Body({ bodyId }: BodyProps) {
           axialTilt: body.axialTilt,
         }),
       )
+      const tiled = !!tilesRef.current?.update(spinGroup)
+      mesh.scale.setScalar(tiled ? UNDER_TILES : 1)
+      // From afar both round to about the same depth, and then the sphere would show through. So it is set
+      // back a few of the smallest steps, yet still hides what is behind it where tiles are missing.
+      const material = mesh.material as Material
+      material.polygonOffset = tiled
+      material.polygonOffsetUnits = SET_BACK
+      // Three reuses a pipeline without looking at the offset, but does look at this.
+      material.depthFunc = tiled ? LessDepth : LessEqualDepth
     }
     const spriteSize = spriteWorldSize(
       body.emissive ? EMISSIVE_SPRITE_SIZE_PX : SPRITE_SIZE_PX,
@@ -191,13 +199,15 @@ export function Body({ bodyId }: BodyProps) {
   return (
     <group>
       <group ref={spinGroupRef}>
-        <mesh ref={meshRef} geometry={surfaceGeometry}>
+        {/* Before its tiles, so that they win where both have the same depth. */}
+        <mesh ref={meshRef} renderOrder={-1} geometry={surfaceGeometry}>
           <BodyMaterial body={body} />
         </mesh>
         {shouldShowBodyRotationAxisInView('orbital', showRotationAxes) && (
           <RotationLine radius={body.radius} />
         )}
       </group>
+      <PlanetTerrainTiles ref={tilesRef} body={body} />
       {body.atmosphereRender && (
         <mesh ref={atmosphereRef}>
           <sphereGeometry args={[body.radius + body.atmosphereRender.shellHeight, 64, 32]} />

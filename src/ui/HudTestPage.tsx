@@ -5,7 +5,7 @@ import {
   ANGULAR_RATE_SCALE_RAD_PER_SECOND,
 } from './magnitudeIndicatorMath'
 import { MagnitudeIndicator } from './MagnitudeIndicator'
-import { Attitude, NavballInstrument, Proximity } from './Navball'
+import { Attitude, bottomShelfRows, NavballInstrument, Proximity } from './Navball'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { HudPlaygroundBootstrap } from './HudPlaygroundBootstrap'
 import { ManeuverPanel } from './ManeuverPanel'
@@ -144,6 +144,7 @@ export function HudTestPage() {
               surfaceState={params.surfaceState}
               autopilotMode={params.autopilotMode}
               orbit={orbitFromParams(params)}
+              bottomRows={bottomShelfRows(hudRows(params), orbitFromParams(params), params.surfaceState)}
             />
           </Centered>
         )}
@@ -283,6 +284,7 @@ function configureProximityControls(gui: GUI, params: HudPlaygroundParams, updat
 function configureNavballControls(gui: GUI, params: HudPlaygroundParams, update: () => void) {
   gui.add(params, 'mode', ['orbital', 'surface']).name('Regime').onChange(update)
   gui.add(params, 'surfaceState', ['flying', 'landed', 'crashed']).name('State').onChange(update)
+  gui.add(params, 'orbitKind', ['closed', 'open', 'impacting']).name('Orbit kind').onChange(update)
   gui.add(params, 'autopilotMode', ['off', 'damp', 'prograde', 'retrograde', 'normal', 'antinormal', 'radial-out', 'radial-in']).name('Autopilot').onChange(update)
   gui.add(params, 'throttle', 0, 1, 0.01).name('Throttle').onChange(update)
   gui.add(params, 'thrustNewtons', 0, 1_000_000, 1_000).name('Force N').onChange(update)

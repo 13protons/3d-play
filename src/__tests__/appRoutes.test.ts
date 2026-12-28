@@ -26,6 +26,11 @@ describe('appRoutes', () => {
     })
   })
 
+  it('lists and routes the Moon orbit mission', () => {
+    expect(scenarios).toContainEqual({ id: 'moon-orbit', label: 'Mission: Orbit the Moon' })
+    expect(parseAppRoute('/mission/moon-orbit')).toEqual({ type: 'mission', scenarioId: 'moon-orbit' })
+  })
+
   it('rejects unknown mission ids', () => {
     expect(parseAppRoute('/mission/missing')).toEqual({
       type: 'not-found',
@@ -45,6 +50,7 @@ describe('appRoutes', () => {
   it('exports the currently available scenarios', () => {
     expect(scenarios.map((scenario) => scenario.id)).toEqual([
       'moon-landing',
+      'moon-orbit',
       'sun-earth-moon',
       'inner-solar-system',
       'full-solar-system',

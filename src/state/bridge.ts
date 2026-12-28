@@ -4,6 +4,7 @@
  */
 
 import { useCameraStore } from './camera'
+import { isFrameDue } from './frameRate'
 import { useTrajectoriesStore } from './trajectories'
 import { useInputStore } from './input'
 import { useManeuverStore } from './maneuver'
@@ -11,7 +12,19 @@ import { useMissionStore, type Mission } from './mission'
 import { useOrbitPredictionStore } from './orbitPrediction'
 import { useVehicleStore } from './vehicle'
 import { useAutopilotStore } from './autopilot'
-import type { AtmosphereRenderConfig, BodyMeta } from './trajectories'
+import type { AtmosphereRenderConfig, BodyMeta, VehicleControlMeta } from './trajectories'
+import {
+  bodyGround,
+  closeContact,
+  hasGround,
+  highestGround,
+  isGroundReady,
+  lateBodyGround,
+  lookAhead,
+  openContact,
+  startingGround,
+  type Craft,
+} from './contactGround'
 import type { PartInstance, PlannedBurn, SectorPosition, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources } from '../sim/types'
 import type { BodyResolveMeta } from '../data/sceneDraft'
 import type { TrajectoryCurve } from '../sim/types'
@@ -19,9 +32,11 @@ import type { PartDefinition } from '../sim/vehicle/parts'
 import { G } from '../sim/constants'
 import { computeAttitudeTarget } from '../sim/autopilot'
 import { maneuverBurnDirection } from '../sim/maneuverNode'
+import { VehicleStructure } from '../sim/vehicle/structure'
 import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
 import { maxWarpRate, warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
+import { mat3FromQuaternion, mat3MulVec, vec3Scale } from '../sim/vehicle/mat3'
 import { rotationAxisFromAxialTilt } from '../sim/vehicle/referenceFrame'
 import { shouldStabilizeAngularVelocityForWarp } from '../sim/vehicle/controls'
 import {
@@ -32,6 +47,8 @@ import {
 let orbitalWorker: Worker | null = null
 let vehicleWorker: Worker | null = null
 let animFrameId: number | null = null
+// Changes on every start and stop, so a start still loading can tell it is no longer wanted.
+let currentRun = 0
 
 /**
  * Load a body's plugin bundle (`/data/bodies/<id>/manifest.json`). Only the
@@ -79,8 +96,13 @@ let lastWallTime = 0
 let paused = false
 // One-shot sim-seconds to advance while paused (editor "step forward").
 let pendingStepSeconds = 0
+// How much of that to try at once: halved while its ground is missing, as a long step may need more than can be held.
+let stepShare = 1
 // Sim time an automatic warp is heading for; any manual warp change cancels it.
 let warpTarget: number | null = null
+// Wall time until which an automatic warp stays at 1x, after its ground did not keep up.
+let slowUntil = 0
+const SLOW_MS = 2000
 
 // Worker state machine
 type WorkerState = 'idle' | 'busy'
@@ -108,6 +130,12 @@ const bodySurfaceMap = new Map<string, BodySurfaceInfo>()
 // Active vehicle (for autopilot dispatch)
 let activeVehicleId: string | null = null
 let activeVehicleParentId: string | null = null
+
+// The craft as its worker last described it; not from the store, which may still show the last run.
+let vehicleCurve: TrajectoryCurve | null = null
+let vehicleControl: VehicleControlMeta | null = null
+// Whether the engine runs or has been told to. The worker cuts it when warp rises.
+let engineOn = false
 
 // Latest orbital curves (forwarded to vehicle worker)
 let latestOrbitalCurves: TrajectoryCurve[] = []
@@ -137,13 +165,16 @@ function addVector(
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-export async function startSim(scenarioId: string): Promise<void> {
+/** Resolves to false if the sim was stopped or started again before this start finished. */
+export async function startSim(scenarioId: string): Promise<boolean> {
+  const run = ++currentRun
   const scenarioResp = await fetch(`/data/scenarios/${scenarioId}.json`)
   if (!scenarioResp.ok) {
     throw new Error(`Failed to load scenario: ${scenarioId} (${scenarioResp.status})`)
   }
   const scenario = await scenarioResp.json()
-  await startSimWithScenario(scenario)
+  if (run !== currentRun) return false
+  return startSimWithScenario(scenario)
 }
 
 /**
@@ -172,20 +203,23 @@ export async function loadBodyResolveMeta(
 /**
  * Start the sim from an in-memory scenario object (already-parsed JSON). The
  * scene editor uses this to launch a resolved draft without round-tripping
- * through a fetched file; `startSim` fetches then delegates here.
+ * through a fetched file; `startSim` fetches then delegates here. Resolves to
+ * false if the sim was stopped or started again before this start finished.
  */
 export async function startSimWithScenario(scenario: {
   coordinateFrame?: string
   bodies: Record<string, { position: SectorPosition; velocity: [number, number, number]; rotationPhase?: number }>
   vehicles?: Record<string, unknown>[]
   mission?: Mission
-}): Promise<void> {
+}): Promise<boolean> {
+  const run = ++currentRun
   useVehicleStore.getState().reset()
   useMissionStore.getState().start(scenario.mission ?? null)
   const isJplEclipticFrame = scenario.coordinateFrame === 'jpl-ecliptic'
 
   const bodyIds = Object.keys(scenario.bodies)
   const bodyDefs = await Promise.all(bodyIds.map(loadBodyDef))
+  if (run !== currentRun) return false
 
   // Populate body metadata in the trajectory store
   const bodyMetas: BodyMeta[] = bodyDefs.map(
@@ -208,6 +242,7 @@ export async function startSimWithScenario(scenario: {
         emissive: (render.emissive as boolean) ?? false,
         minimumLight: (render.minimumLight as number | undefined) ?? 0,
         atmosphereRender: def.atmosphereRender as AtmosphereRenderConfig | undefined,
+        hasTerrain: def.terrain !== undefined,
       }
     },
   )
@@ -316,7 +351,9 @@ export async function startSimWithScenario(scenario: {
     for (const v of vehicles as Record<string, unknown>[]) {
       if (v.parts && v.partDefs) {
         const partDefs = v.partDefs as [string, PartDefinition][]
-        Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, await loadSavedPartSizes(partDefs)))
+        const savedSizes = await loadSavedPartSizes(partDefs)
+        if (run !== currentRun) return false
+        Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, savedSizes))
       }
       if (v.resources) {
         const resourcesInput = v.resources as { dryMass: number; fuelMass: number }
@@ -336,6 +373,7 @@ export async function startSimWithScenario(scenario: {
     }
 
     await orbitalReady
+    if (run !== currentRun) return false
 
     const v = vehicles[0] as {
       id: string
@@ -358,15 +396,38 @@ export async function startSimWithScenario(scenario: {
       vehicleVelocity = addVector(parentAppVelocity, localVelocity)
     }
 
+    const groundBodies = bodyMetas.filter((body) => body.hasTerrain)
+    const startsAtGround = groundBodies.some((body) => body.id === v.parentId)
+    const isCurrent = () => run === currentRun
+    if (startsAtGround) setWaitingForTerrain(true)
+    await openContact(groundBodies.map((body) => ({ id: body.id, gm: body.gm, radius: body.radius, spin: body })), v.parentId, isCurrent)
+    if (run !== currentRun) return false
+    const parentCurve = latestOrbitalCurves.find((curve) => curve.id === v.parentId)
+    const { parts, partDefs } = useVehicleStore.getState().models[v.id] ?? {}
+    const clearance = parts && partDefs ? new VehicleStructure(parts, new Map(partDefs)).groundClearance() : 0
+    const groundTiles = startsAtGround && parentCurve
+      ? await startingGround(v.parentId, subtractVector(sectorPositionToVector(vehiclePosition), parentCurve.p1), clearance, isCurrent)
+      : []
+    if (run !== currentRun) return false
+    setWaitingForTerrain(false)
+
     vehicleWorker = new Worker(
       new URL('../sim/vehicle/worker.ts', import.meta.url),
       { type: 'module' },
     )
 
+    vehicleWorker.onerror = (e) => {
+      console.error('The vehicle worker failed:', e.message)
+      if (animFrameId !== null) cancelAnimationFrame(animFrameId)
+      setWaitingForTerrain(false)
+      useTrajectoriesStore.setState({ flightFailed: true })
+    }
+
     vehicleWorker.onmessage = (e: MessageEvent) => {
       const msg = e.data
       if (msg.type === 'vehicle-trajectories') {
         useTrajectoriesStore.getState().mergeCurves(msg.curves)
+        vehicleCurve = msg.curves[0]
         // Before the next dispatch, which reads how much of the burn is left.
         if (msg.burnDeltaV !== undefined) recordBurn(msg.burnDeltaV)
         vehicleState = 'idle'
@@ -380,12 +441,13 @@ export async function startSimWithScenario(scenario: {
       if (msg.type === 'vehicle-controls') {
         if (msg.parentId !== activeVehicleParentId) changeReferenceBody(msg.parentId)
         useMissionStore.getState().report(msg.parentId, msg.surfaceState)
-        useTrajectoriesStore.getState().setVehicleControl(msg.id, {
+        const control: VehicleControlMeta = {
           throttle: msg.throttle,
           orientation: msg.orientation,
           angularVelocity: msg.angularVelocity,
           attitudeTargetKind: msg.attitudeTargetKind,
           surfaceState: msg.surfaceState,
+          groundClearance: msg.groundClearance,
           reactionWheelTorque: msg.reactionWheelTorque,
           commandedTorque: msg.commandedTorque,
           mass: msg.mass,
@@ -402,7 +464,9 @@ export async function startSimWithScenario(scenario: {
           torqueBody: msg.torqueBody,
           pressureRatio: msg.pressureRatio,
           centerOfPressure: msg.centerOfPressure,
-        })
+        }
+        vehicleControl = control
+        useTrajectoriesStore.getState().setVehicleControl(msg.id, control)
       }
       if (msg.type === 'vehicle-structure') {
         // Structural-sync: mirror the worker's staging on the outside tree.
@@ -423,6 +487,7 @@ export async function startSimWithScenario(scenario: {
         def.id as string,
         (def.physics as Record<string, unknown>).soiRadius as number | undefined,
       ]),
+      ...(groundBodies.length > 0 && { bodyGround: bodyGround(), groundTiles }),
       resources: useVehicleStore.getState().models[v.id as string]?.resources,
       engine: useVehicleStore.getState().models[v.id as string]?.engine,
       attitude: useVehicleStore.getState().models[v.id as string]?.attitude,
@@ -437,7 +502,9 @@ export async function startSimWithScenario(scenario: {
   warpRate = 1
   lastWallTime = performance.now()
 
-  function loop() {
+  function loop(frameTime: number) {
+    animFrameId = requestAnimationFrame(loop)
+    if (!isFrameDue(frameTime)) return
     const now = performance.now()
     // Clamp the wall-clock delta: a backgrounded tab pauses rAF, so on refocus
     // `now - lastWallTime` can be minutes. Unclamped, that single frame would
@@ -450,40 +517,86 @@ export async function startSimWithScenario(scenario: {
 
     // Flush input commands (warp changes)
     flushCommands()
+    const craft = craftNow()
+    const late = lateBodyGround()
+    const tiles = lookAhead(craft)
+    if (late.length > 0 || tiles.length > 0) vehicleWorker?.postMessage({ type: 'ground', tiles, bodyGround: late })
     if (paused) {
       // Editor step-forward: consume a queued one-shot advance even while paused.
       if (pendingStepSeconds > 0 && orbitalWorker && orbitalState === 'idle') {
-        const targetTime = simTime + pendingStepSeconds
-        pendingStepSeconds = 0
-        orbitalState = 'busy'
-        pendingTargetTime = vehicleWorker ? targetTime : null
-        orbitalWorker.postMessage({ type: 'advance', targetTime })
-        simTime = targetTime
+        const seconds = pendingStepSeconds * stepShare
+        if (advanceTo(simTime + seconds, craft)) {
+          pendingStepSeconds -= seconds
+          stepShare = 1
+        } else {
+          stepShare = seconds > 1 / 60 ? stepShare / 2 : 1
+        }
+      } else if (useTrajectoriesStore.getState().waitingForTerrain) {
+        setWaitingForTerrain(!isWayReady(simTime, craft))
       }
-      animFrameId = requestAnimationFrame(loop)
       return
     }
 
     const wantedRate = warpTarget === null ? warpRate : warpRateToward(warpTarget - simTime)
-    const rate = Math.min(wantedRate, updateWarpLimit())
+    const limit = updateWarpLimit(craft)
+    const rate = warpTarget !== null && now < slowUntil ? 1 : Math.min(wantedRate, limit)
     if (rate !== warpRate) applyWarp(rate)
-    if (rate === 1) warpTarget = null
+    if (wantedRate === 1) warpTarget = null
 
-    // Compute target time, never stepping past an automatic warp's destination
-    const targetTime = Math.min(simTime + wallDelta * warpRate, warpTarget ?? Infinity)
-
-    // Dispatch orbital worker if idle
+    // Dispatch orbital worker if idle. If it is busy, the renderer interpolates existing curves.
     if (orbitalWorker && orbitalState === 'idle') {
-      orbitalState = 'busy'
-      pendingTargetTime = vehicleWorker ? targetTime : null
-      orbitalWorker.postMessage({ type: 'advance', targetTime })
-      simTime = targetTime
+      // Compute target time, never stepping past an automatic warp's destination
+      const targetTime = () => Math.min(simTime + wallDelta * warpRate, warpTarget ?? Infinity)
+      if (warpRate > 1 && !isWayReady(targetTime(), craft)) {
+        // A low, fast pass may need more ground than can be held. 1x needs far less of it.
+        slowUntil = now + SLOW_MS
+        applyWarp(1)
+      }
+      advanceTo(targetTime(), craft)
     }
-    // If orbital is busy, the renderer interpolates existing curves
-
-    animFrameId = requestAnimationFrame(loop)
   }
   animFrameId = requestAnimationFrame(loop)
+  return true
+}
+
+/** Sends the workers to a time, unless ground on the way there is missing: then the clock waits. */
+function advanceTo(targetTime: number, craft: Craft | null): boolean {
+  const ready = isWayReady(targetTime, craft)
+  setWaitingForTerrain(!ready)
+  if (!ready) return false
+  orbitalState = 'busy'
+  pendingTargetTime = vehicleWorker ? targetTime : null
+  orbitalWorker?.postMessage({ type: 'advance', targetTime })
+  simTime = targetTime
+  return true
+}
+
+function isWayReady(targetTime: number, craft: Craft | null): boolean {
+  if (!hasGround(activeVehicleParentId)) return true
+  return craft !== null && isGroundReady(craft, targetTime)
+}
+
+function setWaitingForTerrain(waiting: boolean): void {
+  const store = useTrajectoriesStore.getState()
+  if (store.waitingForTerrain !== waiting) store.setWaitingForTerrain(waiting)
+}
+
+/** The craft where its worker last left it, relative to its reference body; null until the worker has answered. */
+function craftNow(): Craft | null {
+  const parentCurve = latestOrbitalCurves.find((curve) => curve.id === activeVehicleParentId)
+  if (!vehicleCurve || !vehicleControl || !parentCurve || !activeVehicleParentId) return null
+  const { p1, v1, t1 } = vehicleCurve
+  const { orientation, thrustBody, mass, maxThrust = 0, groundClearance = 0, surfaceState } = vehicleControl
+  return {
+    bodyId: activeVehicleParentId,
+    time: t1,
+    position: subtractVector(p1, evaluateCurve(parentCurve, t1)),
+    velocity: subtractVector(v1, evaluateCurveVelocity(parentCurve, t1)),
+    acceleration: thrustBody && mass ? vec3Scale(mat3MulVec(mat3FromQuaternion(orientation), thrustBody), 1 / mass) : [0, 0, 0],
+    maxAcceleration: engineOn && mass ? maxThrust / mass : 0,
+    clearance: groundClearance,
+    flying: surfaceState === 'flying',
+  }
 }
 
 function dispatchVehicle(targetTime: number): void {
@@ -543,19 +656,15 @@ function changeReferenceBody(parentId: string): void {
 }
 
 /** Fastest warp allowed where the craft is now, published for the HUD. */
-function updateWarpLimit(): number {
-  const { curves, vehicleControls, maxWarpRate: previous } = useTrajectoriesStore.getState()
-  const vehicleCurve = activeVehicleId ? curves[activeVehicleId] : undefined
-  const parentCurve = activeVehicleParentId ? curves[activeVehicleParentId] : undefined
+function updateWarpLimit(craft: Craft | null): number {
+  const previous = useTrajectoriesStore.getState().maxWarpRate
   const radius = activeVehicleParentId ? bodySurfaceMap.get(activeVehicleParentId)?.radius : undefined
   let limit = Infinity
-  if (activeVehicleId && vehicleCurve && parentCurve && radius !== undefined) {
-    const { p1, v1, t1 } = vehicleCurve
-    const [x, y, z] = subtractVector(p1, evaluateCurve(parentCurve, t1))
-    const [vx, vy, vz] = subtractVector(v1, evaluateCurveVelocity(parentCurve, t1))
+  if (craft && radius !== undefined) {
+    const { position: [x, y, z], velocity: [vx, vy, vz], flying } = craft
     const distance = Math.hypot(x, y, z)
     const descentSpeed = -(x * vx + y * vy + z * vz) / distance
-    limit = maxWarpRate(distance - radius, descentSpeed, vehicleControls[activeVehicleId]?.surfaceState === 'flying')
+    limit = maxWarpRate(distance - radius, descentSpeed, flying, highestGround(craft.bodyId))
   }
   if (limit !== previous) useTrajectoriesStore.setState({ maxWarpRate: limit })
   return limit
@@ -563,6 +672,7 @@ function updateWarpLimit(): number {
 
 function applyWarp(rate: number): void {
   warpRate = rate
+  if (rate > 1) engineOn = false
   useTrajectoriesStore.getState().setWarpRate(rate)
   vehicleWorker?.postMessage({ type: 'set-warp', rate })
 }
@@ -635,6 +745,7 @@ function flushCommands(): void {
     }
     if (cmd.type === 'warp-to') warpTarget = cmd.targetTime
     if (cmd.type === 'set-throttle' && vehicleWorker) {
+      engineOn = cmd.value > 0
       vehicleWorker.postMessage({ type: 'set-throttle', value: cmd.value })
     }
     if (cmd.type === 'set-attitude' && vehicleWorker) {
@@ -655,6 +766,7 @@ function flushCommands(): void {
 }
 
 export function stopSim(options: { preserveScene?: boolean } = {}): void {
+  currentRun++
   if (animFrameId !== null) {
     cancelAnimationFrame(animFrameId)
     animFrameId = null
@@ -671,11 +783,20 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   warpRate = 1
   paused = false
   pendingStepSeconds = 0
+  stepShare = 1
   warpTarget = null
+  slowUntil = 0
   orbitalState = 'idle'
   vehicleState = 'idle'
   pendingTargetTime = null
+  pendingVehicleTarget = null
+  vehicleCurve = null
+  vehicleControl = null
+  engineOn = false
   latestOrbitalCurves = []
+  closeContact()
+  setWaitingForTerrain(false)
+  useTrajectoriesStore.setState({ flightFailed: false })
   bodySurfaceMap.clear()
   if (activeVehicleId) useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
   useManeuverStore.getState().reset()

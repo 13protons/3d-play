@@ -1,3 +1,4 @@
+import type { TerrainTile } from './terrain/messages'
 import type { PartDefinition } from './vehicle/parts'
 
 // ---------------------------------------------------------------------------
@@ -118,6 +119,9 @@ export interface StageSummary {
 // Vehicle Worker Messages
 // ---------------------------------------------------------------------------
 
+/** Ground that is not a sphere: angles as the renderer draws them, bounds in metres above the radius. */
+export type BodyGround = [id: string, rotationPhase: number, axialTilt: number, lowest: number, highest: number]
+
 /** Inbound messages to the vehicle worker */
 export type VehicleWorkerInbound =
   | {
@@ -144,7 +148,12 @@ export type VehicleWorkerInbound =
        */
       parts?: PartInstance[]
       partDefs?: [id: string, def: PartDefinition][]
+      /** Bodies whose ground is not a sphere. */
+      bodyGround?: BodyGround[]
+      groundTiles?: TerrainTile[]
     }
+  /** `bodyGround` replaces what init said of those bodies, and forgets their tiles, before `tiles` are held. */
+  | { type: 'ground'; tiles: TerrainTile[]; bodyGround?: BodyGround[] }
   | {
       type: 'advance'
       targetTime: number
@@ -193,6 +202,7 @@ export type VehicleWorkerOutbound =
       angularVelocity: [number, number, number]
       attitudeTargetKind: AttitudeTarget['kind']
       surfaceState: 'flying' | 'landed' | 'crashed'
+      groundClearance?: number
       reactionWheelTorque?: [number, number, number]
       commandedTorque?: [number, number, number]
       mass?: number

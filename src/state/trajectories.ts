@@ -14,6 +14,8 @@ export interface VehicleControlMeta {
   angularVelocity: [number, number, number]
   attitudeTargetKind: AttitudeTarget['kind']
   surfaceState: 'flying' | 'landed' | 'crashed'
+  /** Height of the tracked point above the base, metres; 0 for a point-mass craft. */
+  groundClearance?: number
   reactionWheelTorque?: [number, number, number]
   commandedTorque?: [number, number, number]
   mass?: number
@@ -83,6 +85,8 @@ export interface BodyMeta {
   minimumLight: number
   /** Present only for bodies whose plugin bundle links an atmosphere asset. */
   atmosphereRender?: AtmosphereRenderConfig
+  /** Whether its manifest describes terrain; such ground is lit as dust without air over it. */
+  hasTerrain?: boolean
 }
 
 /**
@@ -115,6 +119,10 @@ interface TrajectoriesState {
   warpRate: number
   /** Fastest warp allowed at the craft's current height. */
   maxWarpRate: number
+  /** The sim clock is held until the ground has arrived. */
+  waitingForTerrain: boolean
+  /** The vehicle worker failed, so the sim clock has stopped for good. */
+  flightFailed: boolean
   lastUpdateWallTime: number
   /** Mirrors the bridge clock's pause flag so the read-side time stops too. */
   paused: boolean
@@ -127,6 +135,7 @@ interface TrajectoriesState {
   setVehicleControl: (vehicleId: string, control: VehicleControlMeta) => void
   setWarpRate: (rate: number) => void
   setPaused: (paused: boolean) => void
+  setWaitingForTerrain: (waiting: boolean) => void
   reset: () => void
   /** Interpolated sim time — use this everywhere for consistent positioning. */
   getSimTime: () => number
@@ -140,6 +149,8 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   simTime: 0,
   warpRate: 1,
   maxWarpRate: Infinity,
+  waitingForTerrain: false,
+  flightFailed: false,
   lastUpdateWallTime: performance.now(),
   paused: false,
 
@@ -183,12 +194,15 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   setPaused: (paused) =>
     set(paused ? { paused: true } : { paused: false, lastUpdateWallTime: performance.now() }),
 
+  setWaitingForTerrain: (waiting) =>
+    set(waiting ? { waitingForTerrain: true } : { waitingForTerrain: false, lastUpdateWallTime: performance.now() }),
+
   getSimTime: () => {
-    const { simTime, warpRate, lastUpdateWallTime, paused } = get()
-    // While paused the bridge isn't advancing the workers, so freeze the
+    const { simTime, warpRate, lastUpdateWallTime, paused, waitingForTerrain, flightFailed } = get()
+    // While paused, waiting for ground, or failed, the bridge isn't advancing the workers, so freeze the
     // read-side clock too — otherwise wall-clock interpolation marches on and
     // consumers extrapolate stale curves (orbit predictions diverge to escape).
-    if (paused || warpRate > 100) return simTime
+    if (paused || waitingForTerrain || flightFailed || warpRate > 100) return simTime
     // At high warp, worker updates carry enough sim-time per tick
     // that interpolation just causes overshoot. Only interpolate at low warp.
     const wallDelta = (performance.now() - lastUpdateWallTime) / 1000
@@ -204,6 +218,8 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       simTime: 0,
       warpRate: 1,
       maxWarpRate: Infinity,
+      waitingForTerrain: false,
+      flightFailed: false,
       lastUpdateWallTime: performance.now(),
       paused: false,
     }),

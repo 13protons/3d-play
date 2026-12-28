@@ -1,0 +1,223 @@
+import { BufferAttribute, BufferGeometry, DataTexture, FloatType, Group, InterleavedBuffer, InterleavedBufferAttribute, MathUtils, Matrix4, Mesh, Sphere } from 'three'
+import type { Frustum, Material } from 'three'
+import { tileAt } from '../../sim/terrain/cube'
+import type { Vec3 } from '../../sim/terrain/cube'
+import type { TerrainTile } from '../../sim/terrain/messages'
+import { distanceToTile } from '../../sim/terrain/select'
+import { heightAt } from '../../sim/terrain/tile'
+import { TILE_INDEX, TILE_LAYOUT, TILE_VERTICES, VERTEX_NUMBERS } from './tileMesh'
+import type { PackedTile } from './tileMesh'
+
+/** Tiles that 16-bit indices can reach. */
+const PAGE = Math.floor(65536 / TILE_VERTICES)
+/** Tiles in the making at a time, which is also the most that can be sent and taken in within a frame. */
+const IN_THE_MAKING = 16
+
+const pageIndex = new BufferAttribute(
+  Uint16Array.from({ length: PAGE * TILE_INDEX.length }, (_, i) =>
+    Math.floor(i / TILE_INDEX.length) * TILE_VERTICES + TILE_INDEX[i % TILE_INDEX.length]), 1)
+
+/** What the shader needs to draw the tiles; see `placeTiles` in BodyMaterial.tsx. */
+export interface Relief {
+  /** Two texels a slot: its tile's origin in the scene and takeover distance; its blend factor and whether to draw it. */
+  places: DataTexture
+  /** Body-fixed to scene; only its rotation and scale are used, as its position is too large for 32 bits. */
+  turn: Matrix4
+  /** Metres around the scene's origin, where the craft is, in which ground never blends; 0 without a craft. */
+  finestWithin: number
+}
+
+/** Tiles to draw together, and the error they were chosen for, which is known if there are any. */
+interface Ground { tiles: TerrainTile[]; maxErrorRadians?: number }
+
+interface Built { tile: TerrainTile; slot: number; origin: Vec3; reach: number }
+
+const scratch = new Sphere()
+
+/**
+ * The ground of one body in one view. Tiles share a few meshes, "pages", as a mesh for each would cost the
+ * renderer more than all other work on terrain: every tile has a slot in a page's buffer, and `places`
+ * says where that slot is drawn, if at all.
+ */
+export class DrawnTiles {
+  /** Not turned with the body: `places` holds each tile's position, worked out in 64 bits. */
+  readonly group = new Group() as Group & { material?: Material }
+  readonly relief: Relief
+  private readonly radius: number
+  private readonly layer: number
+  /** Room for the drawn tiles and the next ones. */
+  private readonly slots: number
+  private readonly build: (tile: TerrainTile, done: (packed: PackedTile | null) => void) => void
+  private readonly pages: { mesh: Mesh; buffer: InterleavedBuffer }[] = []
+  /** Taken from the end, so that few pages are used. */
+  private free: number[]
+  private readonly built = new Map<string, Built>()
+  private readonly making = new Set<string>()
+  private goal: Ground = { tiles: [] }
+  private drawn: Built[] = []
+  private drawnError = 1
+
+  constructor(
+    { radius, layer, finestWithin, maxTiles }: { radius: number; layer: number; finestWithin: number; maxTiles: number },
+    /** Gives null if it will not build the tile after all. */
+    build: (tile: TerrainTile, done: (packed: PackedTile | null) => void) => void,
+  ) {
+    this.radius = radius
+    this.layer = layer
+    this.slots = 2 * maxTiles
+    this.free = this.allSlots()
+    this.build = build
+    this.relief = {
+      places: new DataTexture(new Float32Array(this.slots * 8), 2, this.slots, undefined, FloatType),
+      turn: new Matrix4(),
+      finestWithin,
+    }
+  }
+
+  /**
+   * Works towards what `latest` gives, and draws it once all of it is here; until then the last such set
+   * stays, so there is never a hole or an overlap. Returns whether there is anything to draw.
+   */
+  show(latest: () => Ground): boolean {
+    if (this.goal.tiles.every(({ key }) => this.built.has(key))) {
+      if (this.goal.tiles.length) {
+        this.drawn = this.goal.tiles.map(({ key }) => this.built.get(key)!)
+        this.drawnError = this.goal.maxErrorRadians!
+      }
+      this.goal = latest()
+      const used = new Set([...this.goal.tiles, ...this.drawn.map(({ tile }) => tile)].map(({ key }) => key))
+      for (const [key, { slot }] of this.built) {
+        if (used.has(key)) continue
+        this.built.delete(key)
+        this.free.push(slot)
+      }
+    }
+    for (const tile of this.goal.tiles) {
+      if (this.making.size === IN_THE_MAKING) break
+      if (this.built.has(tile.key) || this.making.has(tile.key)) continue
+      this.making.add(tile.key)
+      this.build(tile, (packed) => {
+        this.making.delete(tile.key)
+        if (packed && this.goal.tiles.includes(tile)) this.keep(tile, packed)
+      })
+    }
+    return this.drawn.length > 0
+  }
+
+  /**
+   * Height of the drawn ground in a body-fixed direction, or of the ground about to be drawn if that is higher.
+   * It is for something close to it, where no tile is blended into its parent.
+   */
+  heightUnder(direction: Vec3): number | undefined {
+    let highest: number | undefined
+    for (const tile of [...this.drawn.map((built) => built.tile), ...this.goal.tiles]) {
+      const { face, x, y } = tileAt(tile.id.bodyId, direction, tile.id.lod)
+      if (face !== tile.id.face || x !== tile.id.x || y !== tile.id.y) continue
+      highest = Math.max(highest ?? -Infinity, heightAt(tile, direction))
+    }
+    return highest
+  }
+
+  /** Sets the drawn tiles where they are this frame. `eye` is body-fixed; the frustum and `toScene` are the scene's. */
+  place(toScene: Matrix4, eye: Vec3, frustum: Frustum): void {
+    const { places, turn } = this.relief
+    turn.copy(toScene)
+    const scale = toScene.getMaxScaleOnAxis()
+    const values = places.image.data as Float32Array
+    values.fill(0)
+    for (const { mesh, buffer } of this.pages) {
+      // The renderer uploads new tiles only when it draws the page; left for later they add up to a stutter.
+      mesh.visible = buffer.updateRanges.length > 0
+      mesh.material = this.group.material!
+    }
+    for (const { tile, slot, origin, reach } of this.drawn) {
+      scratch.center.set(...origin).applyMatrix4(toScene)
+      // Blending moves the ground by less than the parent's error.
+      scratch.radius = (reach + tile.parentError) * scale
+      if (!frustum.intersectsSphere(scratch)) continue
+      const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, this.radius, tile), this.drawnError)
+      const { x, y, z } = scratch.center
+      values.set([x, y, z, takeover, factor, 1], slot * 8)
+      this.pages[Math.floor(slot / PAGE)].mesh.visible = true
+    }
+    places.needsUpdate = true
+  }
+
+  clear(): void {
+    this.goal = { tiles: [] }
+    this.drawn = []
+    // It runs every frame for each distant body.
+    if (!this.built.size) return
+    this.free = this.allSlots()
+    this.built.clear()
+    for (const { mesh } of this.pages) {
+      this.group.remove(mesh)
+      // Or the index is freed with it, and uploaded again for all the others.
+      mesh.geometry.setIndex(null)
+      mesh.geometry.dispose()
+    }
+    this.pages.length = 0
+  }
+
+  dispose(): void {
+    this.clear()
+    this.relief.places.dispose()
+  }
+
+  private allSlots(): number[] {
+    return Array.from({ length: this.slots }, (_, i) => this.slots - 1 - i)
+  }
+
+  private keep(tile: TerrainTile, { origin, reach, vertices }: PackedTile): void {
+    const slot = this.free.pop()!
+    this.built.set(tile.key, { tile, slot, origin, reach })
+    while (this.pages.length <= slot / PAGE) this.addPage()
+    const { buffer } = this.pages[Math.floor(slot / PAGE)]
+    const start = (slot % PAGE) * vertices.length
+    for (let i = SLOT_OFFSET; i < vertices.length; i += VERTEX_NUMBERS) vertices[i] = slot
+    buffer.set(vertices, start)
+    buffer.addUpdateRange(start, vertices.length)
+    buffer.needsUpdate = true
+  }
+
+  private addPage(): void {
+    const buffer = new InterleavedBuffer(new Float32Array(PAGE * TILE_VERTICES * VERTEX_NUMBERS), VERTEX_NUMBERS)
+    const geometry = new BufferGeometry()
+    let offset = 0
+    for (const [name, size] of Object.entries(TILE_LAYOUT)) {
+      geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, size, offset))
+      offset += size
+    }
+    geometry.setIndex(pageIndex)
+    // The renderer sorts by its middle, which it would work out from all the vertices.
+    geometry.boundingSphere = new Sphere()
+    const mesh = new Mesh(geometry, this.group.material)
+    mesh.frustumCulled = false
+    mesh.layers.set(this.layer)
+    this.group.add(mesh)
+    this.pages.push({ mesh, buffer })
+  }
+}
+
+const SLOT_OFFSET = TILE_LAYOUT.position + TILE_LAYOUT.parentDrop + TILE_LAYOUT.up
+
+/**
+ * How a tile whose nearest ground is `distance` away blends into its parent: the distance where the
+ * parent takes its place, and how much of the blend it may show, from 0 to 1.
+ *
+ * Its own children start from its own ground, so it must show that, even at its far side, where they
+ * replace it. Known limit: a tile split sooner than its error asks, for the path, or whose
+ * `heightError` is near its `parentError`, can still step; and as the factor is the whole tile's,
+ * neighbours can differ slightly in light along their edge.
+ */
+export function parentBlend(
+  { heightError, parentError }: Pick<TerrainTile, 'heightError' | 'parentError'>,
+  distance: number,
+  maxErrorRadians: number,
+): { takeover: number; factor: number } {
+  // A tile without error has nothing to blend, but smoothstep still needs two different edges.
+  const takeover = Math.max(1, parentError / maxErrorRadians)
+  // Kept below 0.95, so that the tile always becomes its parent before that takes over.
+  const split = Math.min(0.9, heightError / parentError || 0)
+  return { takeover, factor: MathUtils.smoothstep(distance / takeover, split, 0.95) }
+}

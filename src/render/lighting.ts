@@ -212,3 +212,20 @@ export function distantBodyApparentScale(
   )
   return 1 + (maxScale - 1) * t
 }
+
+export const LOW_SUN_LIFT = 4
+
+/**
+ * Brightness of dust without air over it: half the Moon's own reflection, which hardly dims towards
+ * its edge, and half that of a matt surface. BodyMaterial draws with the same formula.
+ *
+ * `elevationSine` is the sun's height over the level horizon. When it is low the first half is
+ * brighter than on the Moon, as an eye used to the dark would see it: level ground comes out about 1.7 times as bright at 10°.
+ */
+export function airlessBrightness(sunCosine: number, viewCosine: number, elevationSine: number): number {
+  const sun = Math.min(1, Math.max(0, sunCosine))
+  const view = Math.min(1, Math.max(0, viewCosine))
+  const lifted = sun * (1 + LOW_SUN_LIFT * (1 - Math.min(1, Math.max(0, elevationSine))) ** 4)
+  // Both are 0 where the ground is seen and lit edge on.
+  return lifted / Math.max(lifted + view, 1e-4) + 0.5 * sun
+}

@@ -1,17 +1,17 @@
-import type { TerrainCubeFace, TerrainTileData, TerrainTileId, TerrainTileSource, Vec3 } from './types'
-import { tileEdgeMeters } from './terrainLodPolicy'
-import { terrainTileColumnCount } from './tileId'
+import { faceToDirection } from '../../sim/terrain/cube'
+import type { TileId, Vec3 } from '../../sim/terrain/cube'
 
 const TILE_SEGMENTS = 8
 
-export const generatedTerrainTileSource: TerrainTileSource = {
-  async getTile(id, context) {
-    return withSkirt(generateTerrainTile(id, context.bodyRadius), tileEdgeMeters(context.bodyRadius, id.lod) / 100)
-  },
+export interface TerrainTileData {
+  positions: Float32Array
+  normals: Float32Array
+  uvs: Float32Array
+  indices: Uint32Array
 }
 
-export function generateTerrainTile(id: TerrainTileId, bodyRadius: number): TerrainTileData {
-  const count = terrainTileColumnCount(id.lod)
+export function generateTerrainTile(id: TileId, bodyRadius: number): TerrainTileData {
+  const count = 2 ** id.lod
   const u0 = (id.x / count) * 2 - 1
   const u1 = ((id.x + 1) / count) * 2 - 1
   const v0 = (id.y / count) * 2 - 1
@@ -31,7 +31,7 @@ export function generateTerrainTile(id: TerrainTileId, bodyRadius: number): Terr
     for (let x = 0; x <= TILE_SEGMENTS; x++) {
       const u = x / TILE_SEGMENTS
       const faceU = u0 + (u1 - u0) * u
-      const normal = cubeFaceUvToDirection(id.face, faceU, faceV)
+      const normal = faceToDirection(id.face, faceU, faceV)
       positions[vertex * 3] = normal[0] * bodyRadius
       positions[vertex * 3 + 1] = normal[1] * bodyRadius
       positions[vertex * 3 + 2] = normal[2] * bodyRadius
@@ -78,74 +78,14 @@ export function generateTerrainTile(id: TerrainTileId, bodyRadius: number): Terr
     }
   }
 
-  return { id, positions, normals, uvs, indices, minHeight: 0, maxHeight: 0 }
+  return { positions, normals, uvs, indices }
 }
 
-/**
- * Hang a wall from the tile's edge. A coarser neighbour cuts straight across this tile's curved
- * edge, which leaves slivers of sky between them.
- */
-function withSkirt(tile: TerrainTileData, drop: number): TerrainTileData {
-  const n = TILE_SEGMENTS
-  const stride = n + 1
-  // The edge vertices in order, counter-clockwise seen from above.
-  const rim: number[] = []
-  for (let i = 0; i < n; i++) rim.push(i * stride)
-  for (let i = 0; i < n; i++) rim.push(n * stride + i)
-  for (let i = n; i > 0; i--) rim.push(i * stride + n)
-  for (let i = n; i > 0; i--) rim.push(i)
-
-  const surfaceCount = tile.positions.length / 3
-  const positions = new Float32Array(tile.positions.length + rim.length * 3)
-  const normals = new Float32Array(positions.length)
-  const uvs = new Float32Array(tile.uvs.length + rim.length * 2)
-  const indices = new Uint32Array(tile.indices.length + rim.length * 6)
-  positions.set(tile.positions)
-  normals.set(tile.normals)
-  uvs.set(tile.uvs)
-  indices.set(tile.indices)
-
-  rim.forEach((top, i) => {
-    const bottom = surfaceCount + i
-    for (let axis = 0; axis < 3; axis++) {
-      const normal = tile.normals[top * 3 + axis]
-      positions[bottom * 3 + axis] = tile.positions[top * 3 + axis] - normal * drop
-      normals[bottom * 3 + axis] = normal
-    }
-    uvs[bottom * 2] = tile.uvs[top * 2]
-    uvs[bottom * 2 + 1] = tile.uvs[top * 2 + 1]
-
-    const next = (i + 1) % rim.length
-    indices.set([rim[next], top, bottom, rim[next], bottom, surfaceCount + next], tile.indices.length + i * 6)
-  })
-
-  return { ...tile, positions, normals, uvs, indices }
-}
-
-export function cubeFaceUvToDirection(face: TerrainCubeFace, u: number, v: number): Vec3 {
-  const direction: Vec3 = face === 'px'
-    ? [1, -v, -u]
-    : face === 'nx'
-      ? [-1, -v, u]
-      : face === 'py'
-        ? [u, 1, v]
-        : face === 'ny'
-          ? [u, -1, -v]
-          : face === 'pz'
-            ? [u, -v, 1]
-            : [-u, -v, -1]
-  return normalize(direction)
-}
-
-function normalize(vector: Vec3): Vec3 {
-  const magnitude = Math.hypot(vector[0], vector[1], vector[2])
-  return [vector[0] / magnitude, vector[1] / magnitude, vector[2] / magnitude]
-}
-
-function equirectangularUv(direction: Vec3): [number, number] {
+export function equirectangularUv(direction: Vec3): [number, number] {
   const textureU = Math.atan2(direction[2], -direction[0]) / (Math.PI * 2)
   return [
     textureU < 0 ? textureU + 1 : textureU,
-    0.5 - Math.asin(Math.min(1, Math.max(-1, direction[1]))) / Math.PI,
+    // North is v = 1: textures load with flipY, which puts the picture's top row there.
+    0.5 + Math.asin(Math.min(1, Math.max(-1, direction[1]))) / Math.PI,
   ]
 }
