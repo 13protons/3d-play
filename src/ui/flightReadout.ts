@@ -9,18 +9,26 @@ export interface FlightReadoutInput {
   parentVelocity: Vec3
   parentRadius: number
   referenceVelocity?: Vec3
+  /** Metres of the ground straight below above `parentRadius`; null when none is known. */
+  groundHeight?: number | null
+  /** Height of the tracked point above the craft's base, for a craft at rest. */
+  groundClearance?: number
 }
 
 export interface FlightReadout {
   altitude: number
   speed: number
   radialSpeed: number
+  heightOverGround: number | null
 }
 
 export interface FlightTelemetryRow {
   label: string
   value: string
 }
+
+/** Metres over the ground. */
+const GROUND_READING_BELOW = 15_000
 
 export function computeFlightReadout({
   vehiclePosition,
@@ -29,14 +37,19 @@ export function computeFlightReadout({
   parentVelocity,
   parentRadius,
   referenceVelocity,
+  groundHeight,
+  groundClearance = 0,
 }: FlightReadoutInput): FlightReadout {
   const relPos = subtract(vehiclePosition, parentPosition)
   const relVel = referenceVelocity ?? subtract(vehicleVelocity, parentVelocity)
   const distance = mag(relPos)
   const radialUnit = distance > 0 ? scale(relPos, 1 / distance) : [1, 0, 0] as Vec3
 
+  const altitude = distance - parentRadius
+
   return {
-    altitude: distance - parentRadius,
+    altitude,
+    heightOverGround: groundHeight == null ? null : altitude - groundHeight - groundClearance,
     speed: mag(relVel),
     radialSpeed: dot(relVel, radialUnit),
   }
@@ -66,10 +79,14 @@ export function flightTelemetryRows({
   mass?: number
   maxThrust?: number
 }): FlightTelemetryRow[] {
+  const { heightOverGround } = readout
+  const overGround = heightOverGround !== null && heightOverGround < GROUND_READING_BELOW
   // ALT/VEL/VERT feed the left card; MASS the right card. Orbital closure +
   // PE/AP and vehicle state now live on the navball's shelves.
   const rows: FlightTelemetryRow[] = [
-    { label: 'ALT', value: formatFlightNumber(readout.altitude, 'm') },
+    overGround
+      ? { label: 'GROUND', value: formatFlightNumber(heightOverGround, 'm') }
+      : { label: 'ALT', value: formatFlightNumber(readout.altitude, 'm') },
     { label: 'VEL', value: formatFlightNumber(readout.speed, 'm/s') },
     { label: 'VERT', value: formatFlightNumber(readout.radialSpeed, 'm/s') },
   ]

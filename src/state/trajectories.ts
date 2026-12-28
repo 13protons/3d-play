@@ -14,6 +14,8 @@ export interface VehicleControlMeta {
   angularVelocity: [number, number, number]
   attitudeTargetKind: AttitudeTarget['kind']
   surfaceState: 'flying' | 'landed' | 'crashed'
+  /** Height of the tracked point above the base, metres; 0 for a point-mass craft. */
+  groundClearance?: number
   reactionWheelTorque?: [number, number, number]
   commandedTorque?: [number, number, number]
   mass?: number
@@ -117,6 +119,8 @@ interface TrajectoriesState {
   warpRate: number
   /** Fastest warp allowed at the craft's current height. */
   maxWarpRate: number
+  /** The sim clock is held until the ground has arrived. */
+  waitingForTerrain: boolean
   lastUpdateWallTime: number
   /** Mirrors the bridge clock's pause flag so the read-side time stops too. */
   paused: boolean
@@ -142,6 +146,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   simTime: 0,
   warpRate: 1,
   maxWarpRate: Infinity,
+  waitingForTerrain: false,
   lastUpdateWallTime: performance.now(),
   paused: false,
 
@@ -206,6 +211,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       simTime: 0,
       warpRate: 1,
       maxWarpRate: Infinity,
+      waitingForTerrain: false,
       lastUpdateWallTime: performance.now(),
       paused: false,
     }),

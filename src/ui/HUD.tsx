@@ -17,7 +17,10 @@ import { attitudeDiagnostics, type AttitudeAxisDiagnostic } from './attitudeDiag
 import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
 import { TooltipOverlay } from './Tooltip'
-import type { VehicleControlMeta } from '../state/trajectories'
+import type { BodyMeta, VehicleControlMeta } from '../state/trajectories'
+import { groundUnder } from '../state/terrain'
+import { toBodyFixed } from '../sim/terrain/bodyFrame'
+import { heightAt } from '../sim/terrain/tile'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity } from '../sim/vehicle/thrust'
@@ -53,6 +56,7 @@ export function HUD() {
   // per-tick sim writes don't re-render this whole component ~300x/s.
   const warpRate = useTrajectoriesStore((s) => s.warpRate)
   const warpLimited = useTrajectoriesStore((s) => s.maxWarpRate < 100000 && s.warpRate >= s.maxWarpRate)
+  const waitingForTerrain = useTrajectoriesStore((s) => s.waitingForTerrain)
   const bodies = useTrajectoriesStore((s) => s.bodies)
   const vehicles = useTrajectoriesStore((s) => s.vehicles)
   const followTargetId = useCameraStore((s) => s.followTargetId)
@@ -83,7 +87,9 @@ export function HUD() {
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>WARP</div>
           <div>{warpRate}x</div>
-          {warpLimited && <div style={{ opacity: 0.6, fontSize: 11 }}>max this close</div>}
+          {(waitingForTerrain || warpLimited) && (
+            <div style={{ opacity: 0.6, fontSize: 11 }}>{waitingForTerrain ? 'LOADING TERRAIN' : 'max this close'}</div>
+          )}
         </div>
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>FOLLOWING</div>
@@ -261,6 +267,13 @@ function DebugMenu() {
   )
 }
 
+/** Height of the ground straight below, from the finest tile held now; null without one. */
+function groundHeightBelow(body: BodyMeta, relativePosition: [number, number, number], simTime: number): number | null {
+  const direction = toBodyFixed(relativePosition, body, simTime)
+  const tile = groundUnder(body.id, direction)
+  return tile ? heightAt(tile, direction) : null
+}
+
 /**
  * High-frequency flight readouts (navball, telemetry, maneuver, attitude diag)
  * on their own ~30Hz render cadence. Reads sim state via getState() instead of
@@ -328,6 +341,8 @@ function FlightReadouts() {
             parentVelocity: pVel,
             parentRadius: parent.radius,
             referenceVelocity: frame.navVelocity,
+            groundHeight: parent.hasTerrain ? groundHeightBelow(parent, [vPos[0] - pPos[0], vPos[1] - pPos[1], vPos[2] - pPos[2]], simTime) : null,
+            groundClearance: vehicleControl?.surfaceState === 'landed' ? vehicleControl.groundClearance : 0,
           }),
           frame,
           parentRotationAxis,

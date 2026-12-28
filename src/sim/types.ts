@@ -193,6 +193,7 @@ export type VehicleWorkerOutbound =
       angularVelocity: [number, number, number]
       attitudeTargetKind: AttitudeTarget['kind']
       surfaceState: 'flying' | 'landed' | 'crashed'
+      groundClearance?: number
       reactionWheelTorque?: [number, number, number]
       commandedTorque?: [number, number, number]
       mass?: number

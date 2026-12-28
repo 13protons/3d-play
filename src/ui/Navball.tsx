@@ -298,6 +298,7 @@ interface NavballInstrumentProps extends NavballProps {
 /** Full names for the bottom-shelf abbreviations (hover tooltips). */
 const BOTTOM_SHELF_TITLES: Record<string, string> = {
   ALT: 'Altitude',
+  GROUND: 'Height over ground',
   VEL: 'Velocity',
   VERT: 'Vertical speed',
 };
@@ -533,6 +534,16 @@ export function Navball({
   );
 }
 
+/** Height and speed; on a path that meets the ground, the descent rate too. */
+// eslint-disable-next-line react-refresh/only-export-components -- tested here, beside the shelf it fills
+export function bottomShelfRows(
+  rows: FlightTelemetryRow[],
+  orbit: OrbitSummary | undefined,
+  surfaceState: SurfaceState,
+): FlightTelemetryRow[] {
+  return rows.slice(0, surfaceState === 'flying' && orbit?.kind === 'impacting' ? 3 : 2);
+}
+
 export function NavballCluster({
   orientation,
   relativePosition,
@@ -598,9 +609,9 @@ export function NavballCluster({
           maneuverDirection={maneuverDirection}
           orbitNormal={orbitNormal}
           orbit={orbit}
-          bottomRows={rows.slice(0, 2)}
+          bottomRows={bottomShelfRows(rows, orbit, surfaceState)}
         />
-        <div style={{ position: 'absolute', left: '100%', bottom: 10, marginLeft: -8 }}>
+        <div style={{ position: 'absolute', left: '100%', bottom: 16, marginLeft: -8 }}>
           <StatusColumn orbit={orbit} surfaceState={surfaceState} />
         </div>
       </div>
