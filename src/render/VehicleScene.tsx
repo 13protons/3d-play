@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
+import type { RefObject } from 'react';
 import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGraphicsStore } from '../state/graphics';
@@ -31,9 +32,10 @@ import { BodyMaterial } from './BodyMaterial';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
 import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
-import { clampOutsideSphere, leastCameraRadius } from './cameraClamp';
+import { orbitOverGround } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
-import { terrain } from '../state/terrain';
+import { heightAt } from '../sim/terrain/tile';
+import { groundUnder } from '../state/terrain';
 import { bodySurfaceOrientationEuler, vehicleBodyTransform } from './rotation';
 import { RENDER_LAYERS } from './renderLayers';
 import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles';
@@ -109,14 +111,16 @@ function VehicleBody({
   bodyId,
   vehicleId,
   visibleBodyIds,
+  tilesRef,
 }: {
   bodyId: string;
   vehicleId: string;
   visibleBodyIds: string[];
+  /** The parent body's drawn ground. */
+  tilesRef: RefObject<TerrainTilesHandle | null>;
 }) {
   const spinGroupRef = useRef<Group>(null);
   const meshRef = useRef<Mesh>(null);
-  const tilesRef = useRef<TerrainTilesHandle>(null);
   const body = useTrajectoriesStore((s) => s.bodies[bodyId]);
   const isParent = useTrajectoriesStore((s) => s.vehicles[vehicleId]?.parentId === bodyId);
   const radius = body?.radius;
@@ -210,7 +214,7 @@ function VehicleBody({
         )
       : 0;
 
-    mesh.scale.setScalar(spinGroup && tilesRef.current?.update(spinGroup) ? UNDER_TILES : 1);
+    mesh.scale.setScalar(spinGroup && isParent && tilesRef.current?.update(spinGroup) ? UNDER_TILES : 1);
 
     if (body.emissive && mesh.material && 'opacity' in mesh.material) {
       const material = mesh.material as MeshBasicMaterial;
@@ -409,6 +413,7 @@ function EnableSceneLayers() {
 }
 
 function VehicleSceneContent() {
+  const tilesRef = useRef<TerrainTilesHandle>(null);
   const vehicles = useTrajectoriesStore((s) => s.vehicles);
   const bodies = useTrajectoriesStore((s) => s.bodies);
 
@@ -421,7 +426,7 @@ function VehicleSceneContent() {
     <>
       <VehicleAmbientLight />
       <VehicleSky />
-      <VehicleViewControls />
+      <VehicleViewControls tilesRef={tilesRef} />
       {/* God-rays replace the lens flare: the same sun glow + terrain/planet
           occlusion the flare approximated, but anchored to the real sun and
           shadowed by the actual scene depth. */}
@@ -446,13 +451,14 @@ function VehicleSceneContent() {
             bodyId={id}
             vehicleId={firstVehicle.id}
             visibleBodyIds={visibleBodyIds}
+            tilesRef={tilesRef}
           />
         ))}
     </>
   );
 }
 
-function VehicleViewControls() {
+function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHandle | null> }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const targetUpRef = useRef(new Vector3(0, 1, 0));
   const surfaceCameraInitializedRef = useRef(false);
@@ -556,19 +562,20 @@ function VehicleViewControls() {
     // it dropping below the ground. Replaces the old flat tangent-plane clamp that
     // pinned the camera above the vehicle and made looking up impossible. Harmless when
     // flying (the camera is far from the planet centre, so it never engages).
-    const { x, y, z } = camera.position;
-    const under = toBodyFixed([x + relativePosition[0], y + relativePosition[1], z + relativePosition[2]], parent, t);
-    clampOutsideSphere(
-      camera.position,
-      -relativePosition[0],
-      -relativePosition[1],
-      -relativePosition[2],
-      leastCameraRadius(parent.radius, under, terrain().under(parent.id, under)),
-    );
+    // By the drawn ground, which can be coarser and higher than the finest held; until there is any, by that.
+    if (controlsRef.current) {
+      const [x, y, z] = relativePosition;
+      orbitOverGround(controlsRef.current, [-x, -y, -z], (out) => {
+        const direction = toBodyFixed(out, parent, t);
+        const drawn = tilesRef.current?.heightUnder(direction);
+        if (drawn !== undefined) return parent.radius + drawn;
+        const held = groundUnder(parent.id, direction);
+        return parent.radius + (held ? heightAt(held, direction) : 0);
+      });
+    }
     if (frame.mode !== 'surface') {
       surfaceCameraInitializedRef.current = false;
     }
-    controlsRef.current?.update();
   });
 
   return (

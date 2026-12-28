@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { Vector3 } from 'three'
-import { faceToDirection, tileAt } from '../../sim/terrain/cube'
-import type { TerrainTile } from '../../sim/terrain/messages'
-import { TILE_STRIDE } from '../../sim/terrain/tile'
-import { clampOutsideSphere, leastCameraRadius } from '../cameraClamp'
+import { PerspectiveCamera, Vector3 } from 'three'
+import { OrbitControls } from 'three-stdlib'
+import type { Vec3 } from '../../sim/terrain/cube'
+import { clampOutsideSphere, orbitOverGround } from '../cameraClamp'
 
 describe('clampOutsideSphere', () => {
   it('pushes a point inside the sphere out to its surface along the same radial', () => {
@@ -28,31 +27,49 @@ describe('clampOutsideSphere', () => {
   })
 })
 
-describe('leastCameraRadius', () => {
-  const MOON = 1_737_400
-  const direction = faceToDirection('pz', 0.31, -0.47)
-  const ground = (height: (column: number) => number) => ({
-    id: tileAt('moon', direction, 9),
-    heights: Float32Array.from({ length: TILE_STRIDE ** 2 }, (_, i) => height((i % TILE_STRIDE) - 1)),
-  }) as TerrainTile
+describe('orbitOverGround', () => {
+  const MOON = 1_737_000
+  /** The craft is at the origin, 6 m over the ground; up is y. */
+  const CENTRE: Vec3 = [0, -MOON - 6, 0]
 
-  it('keeps the camera above ground that is 3 km below the reference sphere without lifting it 3 km', () => {
-    const least = leastCameraRadius(MOON, direction, ground(() => -3000))
-    const camera = new Vector3(...direction).setLength(MOON - 2990)
-    clampOutsideSphere(camera, 0, 0, 0, least)
-    expect(camera.length()).toBeCloseTo(MOON - 2990, 6)
-    camera.setLength(MOON - 3010)
-    clampOutsideSphere(camera, 0, 0, 0, least)
-    expect(camera.length()).toBeCloseTo(MOON - 2998, 6)
+  function view(tilt: number) {
+    const camera = new PerspectiveCamera()
+    camera.position.set(0, 10_000 * Math.sin(tilt), 10_000 * Math.cos(tilt))
+    const controls = new OrbitControls(camera)
+    controls.enableDamping = true
+    controls.maxDistance = 10_000
+    return { camera, controls }
+  }
+  const height = ({ position }: PerspectiveCamera) => position.distanceTo(new Vector3(...CENTRE)) - MOON
+
+  it('keeps a camera 10 km out over the ground through a fast drag down, on hills too, looking at the craft', () => {
+    const hills = (out: Vec3) => {
+      const [x, , z] = out.map((value) => value / Math.hypot(...out) * MOON)
+      return 800 * Math.cos(x / 900) * Math.cos(z / 900) - 900
+    }
+    for (const hill of [() => 0, hills]) {
+      const { camera, controls } = view(0.4)
+      let lowest = Infinity
+      for (let frame = 0; frame < 60; frame++) {
+        // A drag's own update, and drei's before ours.
+        controls.setPolarAngle(Math.PI)
+        controls.setAzimuthalAngle(frame)
+        controls.update()
+        orbitOverGround(controls, CENTRE, (out) => MOON + hill(out))
+        const { x, y, z } = camera.position
+        lowest = Math.min(lowest, height(camera) - hill([x - CENTRE[0], y - CENTRE[1], z - CENTRE[2]]))
+        const aim = camera.getWorldDirection(new Vector3())
+        expect(aim.angleTo(camera.position.clone().negate())).toBeLessThan(1e-6)
+      }
+      expect(lowest).toBeGreaterThan(1.99)
+      expect(lowest).toBeLessThan(2.01)
+    }
   })
 
-  it('reads the height right under the camera', () => {
-    const tile = ground((column) => column * 10)
-    const column = ((0.31 + 1) / 2 * 2 ** 9 - tile.id.x) * 32
-    expect(leastCameraRadius(MOON, direction, tile)).toBeCloseTo(MOON + 2 + column * 10, 3)
-  })
-
-  it('goes by the reference sphere where no ground is held', () => {
-    expect(leastCameraRadius(MOON, direction, undefined)).toBe(MOON + 2)
+  it('leaves a camera over low ground where the controls put it', () => {
+    const { camera, controls } = view(0)
+    orbitOverGround(controls, CENTRE, () => MOON - 3000)
+    expect(camera.position.y).toBeCloseTo(0, 6)
+    expect(camera.position.z).toBeCloseTo(10_000, 6)
   })
 })

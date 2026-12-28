@@ -1,7 +1,6 @@
 import type { Vector3 } from 'three'
+import type { OrbitControls } from 'three-stdlib'
 import type { Vec3 } from '../sim/terrain/cube'
-import type { TerrainTile } from '../sim/terrain/messages'
-import { heightAt } from '../sim/terrain/tile'
 
 const LEAST_CAMERA_HEIGHT = 2
 
@@ -31,7 +30,19 @@ export function clampOutsideSphere(
   }
 }
 
-/** How near a body's centre the camera may come; `tile` is the ground held in the body-fixed `direction`, if any. */
-export function leastCameraRadius(radius: number, direction: Vec3, tile: TerrainTile | undefined): number {
-  return radius + (tile ? heightAt(tile, direction) : 0) + LEAST_CAMERA_HEIGHT
+/**
+ * Moves the camera as the controls ask, then lifts it if that took it under the ground, still looking at its target.
+ * `groundRadius` gives the ground's distance from the body's centre in a direction from there, turned as the scene.
+ */
+export function orbitOverGround(
+  controls: Pick<OrbitControls, 'object' | 'target' | 'update'>,
+  centre: Vec3,
+  groundRadius: (direction: Vec3) => number,
+): void {
+  // First, as a fast drag takes a far camera hundreds of metres in one update.
+  controls.update()
+  const { position } = controls.object
+  const [x, y, z] = centre
+  clampOutsideSphere(position, x, y, z, groundRadius([position.x - x, position.y - y, position.z - z]) + LEAST_CAMERA_HEIGHT)
+  controls.object.lookAt(controls.target)
 }

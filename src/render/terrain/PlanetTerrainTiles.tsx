@@ -26,6 +26,7 @@ export interface TerrainTilesHandle {
    * is drawn by tiles; if not, draw the far sphere.
    */
   update(body: Object3D): boolean
+  heightUnder: DrawnTiles['heightUnder']
 }
 
 /** A body's ground in one view, as tiles. With `craft`, the scene's origin is a craft at this body. */
@@ -73,6 +74,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
       tiles.place(group.matrixWorld, eye, frustum)
       return true
     },
+    heightUnder: (direction) => tiles.heightUnder(direction),
   }), [body, camera, craft, dpr, id, size.height, tiles])
 
   return (

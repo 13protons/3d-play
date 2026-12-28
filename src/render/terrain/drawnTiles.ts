@@ -1,8 +1,10 @@
 import { BufferAttribute, BufferGeometry, DataTexture, FloatType, Group, InterleavedBuffer, InterleavedBufferAttribute, MathUtils, Matrix4, Mesh, Sphere } from 'three'
 import type { Frustum, Material } from 'three'
+import { tileAt } from '../../sim/terrain/cube'
 import type { Vec3 } from '../../sim/terrain/cube'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { distanceToTile } from '../../sim/terrain/select'
+import { heightAt } from '../../sim/terrain/tile'
 import { TILE_INDEX, TILE_LAYOUT, TILE_VERTICES, VERTEX_NUMBERS } from './tileMesh'
 import type { PackedTile } from './tileMesh'
 
@@ -100,6 +102,20 @@ export class DrawnTiles {
       })
     }
     return this.drawn.length > 0
+  }
+
+  /**
+   * Height of the drawn ground in a body-fixed direction, or of the ground about to be drawn if that is higher.
+   * It is for something close to it, where no tile is blended into its parent.
+   */
+  heightUnder(direction: Vec3): number | undefined {
+    let highest: number | undefined
+    for (const tile of [...this.drawn.map((built) => built.tile), ...this.goal.tiles]) {
+      const { face, x, y } = tileAt(tile.id.bodyId, direction, tile.id.lod)
+      if (face !== tile.id.face || x !== tile.id.x || y !== tile.id.y) continue
+      highest = Math.max(highest ?? -Infinity, heightAt(tile, direction))
+    }
+    return highest
   }
 
   /** Sets the drawn tiles where they are this frame. `eye` is body-fixed; the frustum and `toScene` are the scene's. */

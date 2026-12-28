@@ -1,9 +1,11 @@
 import { Frustum, Matrix4, MeshBasicMaterial, PerspectiveCamera } from 'three'
 import type { InterleavedBufferAttribute, Mesh } from 'three'
 import { describe, expect, it } from 'vitest'
+import { tileAt } from '../../sim/terrain/cube'
 import type { Vec3 } from '../../sim/terrain/cube'
 import { TerrainClient } from '../../sim/terrain/client'
 import type { TerrainReply, TerrainTile } from '../../sim/terrain/messages'
+import { heightAt, TILE_STRIDE } from '../../sim/terrain/tile'
 import { DrawnTiles, parentBlend } from '../terrain/drawnTiles'
 import { TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
 import type { PackedTile } from '../terrain/tileMesh'
@@ -166,6 +168,32 @@ describe('DrawnTiles', () => {
       expect([...tiles.relief.places.image.data as Float32Array]).toEqual(before)
     }
     client.close()
+  })
+})
+
+describe('heightUnder', () => {
+  const HERE: Vec3 = [0.001, 0.001, 1]
+  /** Rises by a metre a column. */
+  const ground = (key: number, lod: number, height: number): TerrainTile => ({
+    ...tile(key), id: tileAt('moon', HERE, lod), heights: Float32Array.from({ length: TILE_STRIDE ** 2 }, (_, i) => height + (i % TILE_STRIDE)),
+  })
+
+  it('goes by the ground that is drawn, not by finer ground still in the making, unless that is higher', () => {
+    const { tiles, arrive } = view()
+    const show = (...ground: TerrainTile[]) => tiles.show(() => ({ tiles: ground, maxErrorRadians: 0.001 }))
+    const coarse = ground(1, 9, 500)
+    expect(tiles.heightUnder(HERE)).toBeUndefined()
+    show(coarse)
+    show()
+    arrive()
+    show(ground(2, 16, 100))
+    expect(tiles.heightUnder(HERE)).toBe(heightAt(coarse, HERE))
+    expect(tiles.heightUnder([-1, 0, 0])).toBeUndefined()
+    show()
+    arrive()
+    const higher = ground(3, 16, 900)
+    show(higher)
+    expect(tiles.heightUnder(HERE)).toBe(heightAt(higher, HERE))
   })
 })
 
