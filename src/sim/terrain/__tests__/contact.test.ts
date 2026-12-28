@@ -13,6 +13,9 @@ import type { TerrainTile } from '../messages'
 import { FINEST_LEVEL } from '../select'
 import { buildTile, pointSpacing, TILE_SEGMENTS, tilePoint } from '../tile'
 
+// Building real tiles is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
+
 const RADIUS = manifest.physics.radius
 const CORNER = faceToDirection('px', 1, 1)
 

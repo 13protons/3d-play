@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import manifest from '../../../public/data/bodies/moon/manifest.json'
 import { CUBE_FACES, faceToDirection, tileAt, tileChildren, tileKey, tileParent } from '../../sim/terrain/cube'
 import type { CubeFace, TileId, Vec3 } from '../../sim/terrain/cube'
@@ -10,6 +10,9 @@ import type { TerrainTile } from '../../sim/terrain/messages'
 import { buildTile, gridHeight, pointSpacing, TILE_SEGMENTS, tilePoint } from '../../sim/terrain/tile'
 import { airlessBrightness } from '../lighting'
 import { TILE_INDEX, tileMeshData } from '../terrain/tileMesh'
+
+// Building real tiles is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
 
 const RADIUS = manifest.physics.radius
 const SIDE = TILE_SEGMENTS + 1

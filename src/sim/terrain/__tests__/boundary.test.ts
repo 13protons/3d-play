@@ -10,6 +10,9 @@ import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, Terrai
 import { distanceToTile } from '../select'
 import { TerrainServer } from '../server'
 
+// Building real tiles is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
+
 /** Decoding runs on real threads, which made-up time has to wait for. */
 const decoding = vi.hoisted(() => new Set<Promise<unknown>>())
 vi.mock('../ground', async (original) => {

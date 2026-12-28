@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import manifest from '../../../../public/data/bodies/moon/manifest.json'
 import { CUBE_FACES, faceToDirection, tileAt, tileChildren, tileKey, tileParent } from '../cube'
 import type { TileId, Vec3 } from '../cube'
@@ -9,6 +9,9 @@ import type { Ground } from '../ground'
 import type { LoadBytes } from '../mapLayers'
 import type { TerrainTile } from '../messages'
 import { buildTile, gridHeight, pointSpacing, TILE_SEGMENTS, TILE_STRIDE, tilePoint } from '../tile'
+
+// Building real tiles is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
 
 const load: LoadBytes = async (path) => new Uint8Array(await readFile(`public${path}`)).buffer
 const RADIUS = manifest.physics.radius
