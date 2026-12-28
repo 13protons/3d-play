@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import manifest from '../../../../public/data/bodies/moon/manifest.json'
 import { TILE_INDEX, tileMeshData } from '../../../render/terrain/tileMesh'
 import { fromBodyFixed, toBodyFixed } from '../bodyFrame'
@@ -302,6 +302,60 @@ describe('contact with the ground', () => {
     }
     expect(Math.min(...Object.values(answers))).toBeGreaterThan(10)
   }, 30_000)
+
+  it('walks an equatorial path in few steps, though rounding wobbles it across the tiles\u2019 edge', async () => {
+    const spin = { rotationPhase: 0.5238, angularVelocity: 2.662e-6, axialTilt: 178.46 }
+    const flat = world(shaped(-10, 20_000, () => 0))
+    const held = flat.empty()
+    // Coarse tiles on both sides of the equator, with ceilings the path is above.
+    for (let k = 0; k < 40; k++) {
+      for (const side of [-1e-6, 1e-6]) {
+        const tile = await flat.build(tileAt('moon', [Math.cos(k / 100), side, Math.sin(k / 100)], 7))
+        held.add({ ...tile, maxHeight: 10 })
+      }
+    }
+    const lookups = vi.spyOn(Map.prototype, 'get')
+    let most = 0
+    for (let n = 0; n < 150; n++) {
+      const angle = 0.05 + 0.3 * noise(n)
+      const point = (ahead: number) => {
+        const turned = angle + ahead / RADIUS
+        const local = at([Math.cos(turned), 0, Math.sin(turned)], 5000)
+        return toBodyFixed(fromBodyFixed(local, spin, n * 977), spin, n * 977)
+      }
+      const [from, to] = [point(0), point(2750)]
+      lookups.mockClear()
+      const answer = held.ready(from, to, 5)
+      most = Math.max(most, lookups.mock.calls.length)
+      if (answer !== 'clear') expect.fail(`path ${n} is ${answer}`)
+    }
+    lookups.mockRestore()
+    expect(most).toBeLessThan(200)
+  })
+
+  it('waits for the tiles on both sides of an edge that a path runs along', async () => {
+    const flat = world(shaped(-10, 10, () => 0))
+    for (const drift of [-0.09, -1e-9, 0, 1e-9, 0.09]) {
+      const path = (metres: number, side: number) => at([Math.cos(metres / RADIUS), side / RADIUS, Math.sin(metres / RADIUS)], 3)
+      const [from, to] = [path(200, -drift / 2), path(500, drift / 2)]
+      const both = await flat.under(flat.empty(), from, to)
+      expect(both.ready(from, to, 5)).toBe('held')
+      for (const side of [-1, 1]) {
+        const one = flat.empty()
+        for (let metres = 100; metres < 600; metres += 10) one.add(await flat.build(tileAt('moon', path(metres, side), FINEST_LEVEL)))
+        expect(one.ready(from, to, 5)).toBe('missing')
+      }
+    }
+  })
+
+  it('waits when a path is not made of finite numbers', () => {
+    const good = at(CORNER, 1e6)
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      expect(moon.empty().ready([bad, 0, 0], good, 5)).toBe('missing')
+      expect(moon.empty().ready(good, [0, 0, bad], 5)).toBe('missing')
+      expect(moon.empty().ready([bad, 0, 0], [bad, 0, 0], 5)).toBe('missing')
+    }
+  })
 
   it('handles ground below the reference sphere', async () => {
     let n = 0

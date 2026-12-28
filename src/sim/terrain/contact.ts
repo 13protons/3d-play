@@ -6,7 +6,12 @@ import { heightAt, pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Metres either side over which the slope is measured. */
 const SLOPE_REACH = 2
-/** Metres to move on when rounding leaves a path on the edge of the tile it has just crossed. */
+/**
+ * Metres to move on when rounding leaves a path on the edge of the tile it has just crossed, and
+ * metres sideways over an edge that do not count as crossing it. Up to this much of a neighbour
+ * tile is passed unchecked, so a contact can be found up to 0.1 m late along the path. Along an
+ * edge, a graze no deeper than the ground rises over 0.1 m can be missed.
+ */
 const NUDGE = 0.1
 /** Metres along the path to which a contact is found. */
 const CONTACT_PRECISION = 1e-4
@@ -83,9 +88,11 @@ export class HeldGround {
 
   /**
    * Whether the straight path can be swept. 'clear': it cannot touch. 'held': the finest ground is
-   * here wherever it could, and for the slope there. 'missing': wait for tiles.
+   * here wherever it could, and for the slope there. 'missing': wait for tiles,
+   * or the path is not made of finite numbers.
    */
   ready(from: Vec3, to: Vec3, clearance: number): 'clear' | 'held' | 'missing' {
+    if (![...from, ...to].every(Number.isFinite)) return 'missing'
     let answer: 'clear' | 'held' = 'clear'
     for (const { tile, start, end, edges } of this.lowStretches(from, to, clearance)) {
       if (tile?.id.lod !== FINEST_LEVEL) return 'missing'
@@ -183,7 +190,8 @@ export class HeldGround {
       if (range && range[low ? 1 : 0] >= t) next = Math.min(next, range[low ? 1 : 0])
       for (const edge of edges) {
         const rate = dot(edge, span)
-        if (rate < 0) next = Math.min(next, t - dot(edge, point) / rate)
+        // Along an edge the drift across it is mere rounding, and would be walked a nudge at a time.
+        if (-rate * (end - t) > NUDGE) next = Math.min(next, t - dot(edge, point) / rate)
       }
       if (next <= t) next = Math.min(end, t + NUDGE / Math.sqrt(lengthSquared))
       if (low) yield { tile, start: t, end: next, edges }
