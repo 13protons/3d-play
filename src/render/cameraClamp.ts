@@ -3,7 +3,7 @@ import type { Vec3 } from '../sim/terrain/cube'
 import type { TerrainTile } from '../sim/terrain/messages'
 import { heightAt } from '../sim/terrain/tile'
 
-const LEAST_CAMERA_HEIGHT = 5
+const LEAST_CAMERA_HEIGHT = 2
 
 /**
  * Push a point radially out to a sphere's surface if it's inside it; leave it alone

@@ -2,9 +2,9 @@
  * Assembles part meshes from the vehicle's render mirror (the outside copy of
  * the part tree in the vehicle store). Each part is placed at its body-frame
  * transform — resolved from the tree by the same pure helper the physics
- * aggregation uses — inside a group that carries the craft's orientation and a
- * single metres→scene scale. Staging deactivates parts in the store, so they
- * simply drop out of this render on the next React pass.
+ * aggregation uses — at true size (a scene unit is a metre), inside a group
+ * that carries the craft's orientation. Staging deactivates parts in the store,
+ * so they simply drop out of this render on the next React pass.
  *
  * When flight debug is on, the FlightDebugOverlay rides inside the same oriented
  * / CoM-pivoted / vehicle-layer group, so its markers line up with the craft.
@@ -29,10 +29,7 @@ import { partMeshUrl, usesBakedMesh } from './partMesh'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { createPlumeTexture } from './plume'
 import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './partEnvMap'
-import { nozzleExitRadius, nozzleExitZ } from './nozzle'
-
-/** Metres → scene units. A ~25 m rocket renders at a few units, like the old cylinder. */
-const VEHICLE_RENDER_SCALE = 0.15
+import { nozzleExitRadius, nozzleExitZ } from '../sim/vehicle/nozzle'
 
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
 
@@ -112,10 +109,10 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       group.quaternion.set(x, y, z, w)
     }
     // Pivot about the live CoM: the tracked position is the CoM, so offset the
-    // parts by −CoM (scaled into scene units) inside the rotated group.
+    // parts by −CoM inside the rotated group.
     if (comRef.current) {
       const com = controls.centerOfMass
-      if (com && allFinite(com)) comRef.current.position.set(-com[0] * VEHICLE_RENDER_SCALE, -com[1] * VEHICLE_RENDER_SCALE, -com[2] * VEHICLE_RENDER_SCALE)
+      if (com && allFinite(com)) comRef.current.position.set(-com[0], -com[1], -com[2])
       else if (!com) comRef.current.position.set(0, 0, 0)
     }
     // Each engine's flame fires only when its stage is the firing one and the
@@ -133,7 +130,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
 
   return (
     <group ref={groupRef}>
-      <group ref={comRef} scale={VEHICLE_RENDER_SCALE}>
+      <group ref={comRef}>
         {placed.map((p) => (
           <group
             key={p.instanceId}
@@ -175,7 +172,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
         ))}
       </group>
       {showDebug && (
-        <FlightDebugOverlay vehicleId={vehicleId} scale={VEHICLE_RENDER_SCALE} engines={debugEngines} />
+        <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />
       )}
     </group>
   )

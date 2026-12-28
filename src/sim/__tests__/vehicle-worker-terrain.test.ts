@@ -63,7 +63,8 @@ function launchFromEarth(): unknown[] {
     aero: craft.aero as VehicleAero,
     resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
     parts: craft.parts as unknown as PartInstance[],
-    partDefs: craft.partDefs as unknown as [string, PartDefinition][],
+    // Without the meshes there are no engine bells, which the clearance did not count then.
+    partDefs: (craft.partDefs as unknown as [string, PartDefinition][]).map(([id, def]) => [id, { ...def, meshId: undefined }]),
   })
   const seen: unknown[] = []
   const note = () => seen.push([lastControls().surfaceState, ...lastCurve().p1, ...lastCurve().v1, ...lastControls().orientation])
@@ -219,7 +220,7 @@ describe('on ground with relief', () => {
     expect(size(speed())).toBeLessThan(1e-4)
   }
   const throttle = (value: number) => send({ type: 'set-throttle', value })
-  const above = (metres: number, height = -2000) => at(PLACE, height + 4.5 + metres)
+  const above = (metres: number, height = -2000) => at(PLACE, height + 6.4 + metres)
   const falling = (rate: number) => up.map((value) => -value * rate) as Vec3
 
   it('lands on ground 2 km below the reference sphere at the drawn height', () => {
@@ -675,7 +676,7 @@ describe('on ground with relief', () => {
       (x: number) => 0.5 * Math.exp(-(x ** 2)),
       (x: number) => x ** 2 / 6,
       // Just wider than its clearance: square to it, the foot would be on a steep spot well aside.
-      (x: number) => x ** 2 / 12,
+      (x: number) => x ** 2 / 17.5,
     ]
     for (const [n, shape] of shapes.entries()) {
       for (let offset = -4; offset <= 4; offset += 0.5) {

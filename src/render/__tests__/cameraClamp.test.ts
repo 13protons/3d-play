@@ -43,16 +43,16 @@ describe('leastCameraRadius', () => {
     expect(camera.length()).toBeCloseTo(MOON - 2990, 6)
     camera.setLength(MOON - 3010)
     clampOutsideSphere(camera, 0, 0, 0, least)
-    expect(camera.length()).toBeCloseTo(MOON - 2995, 6)
+    expect(camera.length()).toBeCloseTo(MOON - 2998, 6)
   })
 
   it('reads the height right under the camera', () => {
     const tile = ground((column) => column * 10)
     const column = ((0.31 + 1) / 2 * 2 ** 9 - tile.id.x) * 32
-    expect(leastCameraRadius(MOON, direction, tile)).toBeCloseTo(MOON + 5 + column * 10, 3)
+    expect(leastCameraRadius(MOON, direction, tile)).toBeCloseTo(MOON + 2 + column * 10, 3)
   })
 
   it('goes by the reference sphere where no ground is held', () => {
-    expect(leastCameraRadius(MOON, direction, undefined)).toBe(MOON + 5)
+    expect(leastCameraRadius(MOON, direction, undefined)).toBe(MOON + 2)
   })
 })

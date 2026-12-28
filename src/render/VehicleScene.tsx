@@ -60,20 +60,19 @@ const VEHICLE_VIEW_MAX_DISTANCE_FALLBACK = 2e7;
 // sky stops being convincing. Anything wider is the orbital map's job.
 const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 
-// Closest the vehicle camera may zoom to the craft. Small so it can tuck in low and
-// beside the rocket to angle up toward the sky — the surface sphere clamp still stops
-// it at the ground, so it can't break the ground plane. (Orbit-around-the-craft can't
+// Closest the vehicle camera may zoom to the craft: just clear of the tallest stack's nose, so
+// it can tuck in low and beside the rocket to angle up toward the sky — the surface sphere clamp
+// still stops it at the ground, so it can't break the ground plane. (Orbit-around-the-craft can't
 // fully reach the zenith; this just gets as close as the geometry allows.)
-const VEHICLE_VIEW_MIN_DISTANCE = 2.5;
+const VEHICLE_VIEW_MIN_DISTANCE = 16;
 
 // Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
 // toward the south) and height (along radial-out) from the tracked point — the craft's
-// centre of mass. ~9.3 m out at ~15° elevation: a ~24 m stack drawn at
-// VEHICLE_RENDER_SCALE spans the frame from just under the top HUD to just above the
-// nav ball, its widest part ~50 css px across (was ~20 at the old 18/22 standoff), with
+// centre of mass. ~62 m out at ~15° elevation: a ~24 m stack spans the frame from just
+// under the top HUD to just above the nav ball, its widest part ~50 css px across, with
 // the horizon in the upper quarter so a launch still reads as a launch. Well clear of
-// the clamp to 5 m over the ground, which only engages below ~4 m under the craft.
-const VEHICLE_DEFAULT_STANDOFF = { tangent: 9, height: 2.5 };
+// the clamp to 2 m over the ground.
+const VEHICLE_DEFAULT_STANDOFF = { tangent: 60, height: 16.7 };
 
 /**
  * Walk up from vehicleParentId to root, collecting ancestors and their direct children.
@@ -356,18 +355,21 @@ function VehicleMesh() {
     return <Vessel vehicleId={vehicleId} />;
   }
 
+  // 150 t of propellant behind 10 m² of front, as in the scenarios that have such a craft.
+  // shortcut: a point mass touches the ground with its centre, so this stands on that point and turns about
+  // its foot; give the craft a length in VehicleStructure.singleBody when it should turn about its middle.
   return (
     <group ref={groupRef}>
-      <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[1, 1.5, 4, 8]} />
+      <mesh position={[0, 0, 8]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[1.4, 1.8, 16, 16]} />
         <meshStandardMaterial color='#cccccc' />
       </mesh>
       <mesh
         ref={flameRef}
-        position={[0, 0, -3]}
+        position={[0, 0, -1.5]}
         visible={false}
       >
-        <sphereGeometry args={[0.7, 12, 8]} />
+        <sphereGeometry args={[1.5, 12, 8]} />
         <meshBasicMaterial color='#ff8a18' />
       </mesh>
       {showRotationAxes && vehicleId && <VehicleDebugAxes vehicleId={vehicleId} />}
@@ -380,11 +382,13 @@ function VehicleMesh() {
 function VehicleDebugAxes({ vehicleId }: { vehicleId: string }) {
   const controls = useTrajectoriesStore((s) => s.vehicleControls[vehicleId]);
   return (
-    <CraftDebugAxes
-      length={3}
-      aeroForceWorld={controls?.aeroForceWorld}
-      orientation={controls?.orientation}
-    />
+    <group scale={7}>
+      <CraftDebugAxes
+        length={3}
+        aeroForceWorld={controls?.aeroForceWorld}
+        orientation={controls?.orientation}
+      />
+    </group>
   );
 }
 
@@ -595,9 +599,9 @@ export function VehicleScene() {
         camera={{
           // Same standoff as the surface default, so a scenario that starts in orbit
           // (where the surface initialization never runs) frames the craft just as
-          // close. The old [0, 10, 30] sat ~32 m out — the craft was a ~20 px sliver.
+          // close.
           position: [0, VEHICLE_DEFAULT_STANDOFF.height, VEHICLE_DEFAULT_STANDOFF.tangent],
-          near: 0.1,
+          near: 0.5,
           far: 1e9,
           fov: 50,
         }}

@@ -3,7 +3,8 @@
  *
  * The runtime only ever loads baked `.glb` and deliberately imports nothing from
  * the builders, so these cannot be shared code — if a nozzle's shape changes
- * there, these must follow or the plume detaches from the exit plane.
+ * there, these must follow or the plume detaches from the exit plane
+ * and landed craft float or sink.
  */
 export const NOZZLE_LENGTH_PER_RADIUS = 1.2
 export const NOZZLE_EXIT_RADIUS_PER_RADIUS = 0.7
