@@ -8,6 +8,10 @@ export const TILE_SEGMENTS = 32
 /** Points in a row: one more than the segments, and a border point at each end. */
 export const TILE_STRIDE = 35
 
+// How far a shore may lie from its place, for each metre of ground height off by as much. The step
+// from sea to land shows from afar, though the ground there is nearly level.
+const SHORE_ERROR = 1 / 6
+
 /** Metres between a tile's points, at most. */
 export function pointSpacing(radius: number, lod: number): number {
   return tileEdgeMeters(radius, lod) / TILE_SEGMENTS
@@ -63,7 +67,8 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
   // How far the sphere rises over the middle of a cell's diagonal.
   const curve = spacing ** 2 / (4 * ground.radius)
   // Half the deepest crater still to come, which the change from the parent says nothing about.
-  const hidden = CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing)
+  const shore = ground.sea && heights.includes(0) && heights.some((height) => height > 0) ? SHORE_ERROR * spacing : 0
+  const hidden = Math.max(CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing), (ground.hidden?.(id, 2 * spacing) ?? 0) / 4, shore)
   // The parent's caps it, so a tile blends out just where selection merges it; `hidden` only shrinks, so still fits.
   const heightError = parent
     ? Math.min(parent.heightError, Math.max(change / 2 + curve, hidden))

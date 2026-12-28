@@ -119,6 +119,7 @@ export function tileMeshData(
   const normal = new Float32Array(TILE_VERTICES * 3)
   const parentNormal = new Float32Array(TILE_VERTICES * 3)
   const uv = new Float32Array(TILE_VERTICES * 2)
+  const height = new Float32Array(TILE_VERTICES)
   for (let vertex = 0; vertex < TILE_VERTICES; vertex++) {
     const source = vertex < SURFACE ? vertex : RIM[vertex - SURFACE]
     const i = STORED[vertex]
@@ -127,6 +128,7 @@ export function tileMeshData(
     // along the same line its triangles are cut, which these steps lead to.
     const step = (Math.floor(source / SIDE) % 2) * SIDE - ((source % SIDE) % 2)
     parentDrop[vertex] = heights[i] - parentHeights[i]
+    height[vertex] = heights[i]
     for (let axis = 0; axis < 3; axis++) {
       const to = vertex * 3 + axis
       const from = source * 3 + axis
@@ -138,12 +140,12 @@ export function tileMeshData(
     uv[vertex * 2] = uvs[source * 2]
     uv[vertex * 2 + 1] = uvs[source * 2 + 1]
   }
-  return { origin, attributes: { position, up, parentDrop, normal, parentNormal, uv } }
+  return { origin, attributes: { position, up, parentDrop, normal, parentNormal, uv, height } }
 }
 
 /** Numbers per vertex of each attribute, in the order `packTile` lays them out. */
-export const TILE_LAYOUT = { position: 3, parentDrop: 1, up: 3, slot: 1, normal: 3, parentNormal: 3, uv: 2 }
-export const VERTEX_NUMBERS = 16
+export const TILE_LAYOUT = { position: 3, parentDrop: 1, up: 3, slot: 1, normal: 3, parentNormal: 3, uv: 2, height: 1 }
+export const VERTEX_NUMBERS = 17
 
 export interface PackedTile {
   origin: Vec3

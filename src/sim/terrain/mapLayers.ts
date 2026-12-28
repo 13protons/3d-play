@@ -12,7 +12,12 @@ export interface MapIndex {
    * Coarsest first. The first holds heights in one chunk per face, the rest differences from
    * the layers below. A layer that does not cover everything must be zero at its border.
    */
-  layers: { samplesPerFace: number; chunks: 'all' | string[] }[] // chunk name: `${face}-${cx}-${cy}`
+  layers: {
+    samplesPerFace: number
+    chunks: 'all' | string[] // chunk name: `${face}-${cx}-${cy}`
+    /** Bounds of the layer's own differences, for tiles too large to read them all. */
+    bounds?: { min: number; max: number }
+  }[]
 }
 
 export type LoadBytes = (path: string) => Promise<ArrayBuffer>
@@ -24,6 +29,8 @@ type Patch = { samples: Int16Array; side: number; start: number }
 // Tiles this deep read their range from samples; larger ones take the whole body's, so that a
 // tile's range never depends on which chunks happen to be loaded.
 const RANGE_LOD = 4
+// A tile wider than this many samples of a layer takes the layer's stored bounds instead.
+const RANGE_SAMPLES = 64
 
 /** Row differences, zigzagged, all high bytes then all low bytes: what deflate packs best. */
 export function encodeChunk(samples: Int16Array): Uint8Array {
@@ -119,7 +126,8 @@ export class MapLayers {
 
   /** The chunks a tile needs that are not held yet. */
   missing(id: TileId, smallestFeature: number): string[] {
-    const layers = id.lod >= RANGE_LOD ? this.index.layers : this.layersFor(smallestFeature)
+    const drawn = this.layersFor(smallestFeature)
+    const layers = id.lod < RANGE_LOD ? drawn : this.index.layers.filter((layer) => drawn.includes(layer) || !this.tooWide(layer, id))
     const size = 2 / 2 ** id.lod
     // Tiles also sample a little past their edges, possibly on the next face.
     const margin = size / 16
@@ -166,6 +174,30 @@ export class MapLayers {
     return this.layersFor(smallestFeature).length < this.index.layers.length
   }
 
+  /** The most the layers left out at this detail can change the ground inside the tile. */
+  hidden(id: TileId, smallestFeature: number): number {
+    const drawn = this.layersFor(smallestFeature)
+    return this.index.layers.reduce((most, layer) => {
+      if (!layer.bounds || drawn.includes(layer) || !this.touches(layer, id)) return most
+      return Math.max(most, layer.bounds.max, -layer.bounds.min)
+    }, 0)
+  }
+
+  private tooWide(layer: Layer, id: TileId): boolean {
+    return layer.bounds !== undefined && layer.samplesPerFace / 2 ** id.lod > RANGE_SAMPLES
+  }
+
+  /** Whether the layer has any chunk inside the tile. */
+  private touches(layer: Layer, { face, lod, x, y }: TileId): boolean {
+    if (layer.chunks === 'all') return true
+    const perTile = layer.samplesPerFace / this.cells / 2 ** lod
+    return layer.chunks.some((name) => {
+      const [on, cx, cy] = name.split('-')
+      const overlaps = (chunk: number, tile: number) => chunk < (tile + 1) * perTile && chunk + 1 > tile * perTile
+      return on === face && overlaps(Number(cx), x) && overlaps(Number(cy), y)
+    })
+  }
+
   /**
    * Bounds every height the map layers give inside the tile for `smallestFeature` or anything
    * finer. Heights asked more coarsely than that are not bounded.
@@ -180,6 +212,17 @@ export class MapLayers {
     let min = Infinity
     let max = -Infinity
     for (const [k, layer] of this.index.layers.entries()) {
+      if (this.tooWide(layer, id) || !this.touches(layer, id)) {
+        if (this.touches(layer, id)) {
+          sumLow += Math.min(0, layer.bounds!.min)
+          sumHigh += Math.max(0, layer.bounds!.max)
+        }
+        if (k >= coarsest) {
+          min = Math.min(min, sumLow)
+          max = Math.max(max, sumHigh)
+        }
+        continue
+      }
       // The cells the tile touches along one axis, with the hull of its part of each.
       const pieces = (from: number) => {
         const start = ((from + 1) / 2) * layer.samplesPerFace

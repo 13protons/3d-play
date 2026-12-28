@@ -23,5 +23,11 @@
     "surfaceDensity": 1.225,
     "scaleHeight": 7200,
     "maxAltitude": 120000
+  },
+  "terrain": {
+    "seed": 1969,
+    "maps": "/data/bodies/earth/terrain",
+    "largestRoughness": 30,
+    "sea": true
   }
 }

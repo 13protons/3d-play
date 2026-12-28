@@ -30,7 +30,15 @@ async function openMaps(root: string, load: LoadBytes): Promise<MapLayers> {
 
 export interface BodyManifest {
   physics: { radius: number }
-  terrain?: { seed: number; maps: string; craters: { largest: number; smallest: number } }
+  terrain?: {
+    seed: number
+    maps: string
+    craters?: { largest: number; smallest: number }
+    /** Metres; leaves out larger sizes of roughness, which the maps already hold. */
+    largestRoughness?: number
+    /** Ground below height 0 is under a flat sea. */
+    sea?: boolean
+  }
 }
 
 /** The one description of a body's surface; heights are metres above its reference radius. */
@@ -38,6 +46,8 @@ export interface Ground {
   bodyId: string
   version: string
   radius: number
+  /** Whether height 0 is a flat sea. */
+  sea?: boolean
   lowest: number
   highest: number
   prepare(id: TileId, smallestFeature: number): Promise<void>
@@ -47,6 +57,8 @@ export interface Ground {
   height(direction: Vec3, smallestFeature: number): number
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
+  /** Most that map layers left out at this detail can change the ground inside the tile. */
+  hidden?(id: TileId, smallestFeature: number): number
   /** Largest crater size left out of a height read at this detail; 0 when none is. */
   largestOmitted(smallestFeature: number): number
   /** True bounds inside the tile, all detail included, read at twice its point spacing or finer. */
@@ -63,9 +75,9 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       console.error(`No height maps for ${bodyId}, using craters alone`, error)
       return null
     })
-    const { largest, smallest } = terrain.craters
+    const { largest, smallest } = terrain.craters ?? { largest: 0, smallest: 1 }
     for (let size = largest; size >= smallest; size /= 2) craters.push({ size, grid: craterGrid(radius, size, terrain.seed) })
-    for (const size of ROUGHNESS_SIDES) roughness.push({ size, height: roughnessOf(craterGrid(radius, size / 1.5, terrain.seed)) })
+    for (const size of ROUGHNESS_SIDES.filter((side) => side <= (terrain.largestRoughness ?? Infinity))) roughness.push({ size, height: roughnessOf(craterGrid(radius, size / 1.5, terrain.seed)) })
   }
   // A size is drawn once it is at least twice the smallest feature asked for.
   const drawn = (size: number, smallestFeature: number) => size >= 2 * smallestFeature
@@ -76,8 +88,9 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     CRATER_DEPTH * omitted(craters, smallestFeature) + ROUGHNESS * omitted(roughness, smallestFeature)
   const raises = (smallestFeature: number) =>
     CRATER_RIM * omitted(craters, smallestFeature) + ROUGHNESS * omitted(roughness, smallestFeature)
-  const lowest = (maps?.index.lowest ?? 0) - digs(Infinity)
-  const highest = (maps?.index.highest ?? 0) + raises(Infinity)
+  const atSea = (height: number) => terrain?.sea ? Math.max(0, height) : height
+  const lowest = atSea((maps?.index.lowest ?? 0) - digs(Infinity))
+  const highest = atSea((maps?.index.highest ?? 0) + raises(Infinity))
 
   /** The point of the reference sphere in a direction, in metres from its centre. */
   const onSphere = ([x, y, z]: Vec3): Vec3 => {
@@ -88,9 +101,10 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   return {
     bodyId,
     version: terrain
-      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters.largest, terrain.craters.smallest, GENERATOR_VERSION].join('-')
+      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, GENERATOR_VERSION].join('-')
       : 'flat',
     radius,
+    sea: terrain?.sea,
     lowest,
     highest,
     prepare: async (id, smallestFeature) => maps?.prepare(id, smallestFeature),
@@ -105,7 +119,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       for (const { size, height: rough } of roughness) {
         if (drawn(size, smallestFeature)) height += rough(point)
       }
-      return height
+      return atSea(height)
     },
     detailBound(smallestFeature) {
       // Rims already drawn still sharpen.
@@ -114,6 +128,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const layers = maps?.omits(smallestFeature) ? maps.index.highest - maps.index.lowest : 0
       return layers + digs(smallestFeature) + rims
     },
+    hidden: (id, smallestFeature) => maps?.hidden(id, smallestFeature) ?? 0,
     // Sizes run from the largest down.
     largestOmitted: (smallestFeature) => craters.find(({ size }) => !drawn(size, smallestFeature))?.size ?? 0,
     range(id) {
@@ -144,7 +159,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
         }
       }
       const map = maps?.range(id, feature) ?? { min: 0, max: 0 }
-      return { min: map.min + deepest - digs(feature), max: map.max + tallest + raises(feature) }
+      return { min: atSea(map.min + deepest - digs(feature)), max: atSea(map.max + tallest + raises(feature)) }
     },
   }
 }

@@ -25,7 +25,7 @@
       "name": "Orbiter",
       "parentId": "earth",
       "position": { "sector": [149600, 0, 0], "local": [-6371000, 0, 0] },
-      "velocity": [0, 0, 29783],
+      "velocity": [0, 0, 29356.77],
       "mesh": "cylinder",
       "resources": {
         "dryMass": 9000,

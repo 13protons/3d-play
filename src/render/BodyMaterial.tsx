@@ -197,6 +197,27 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
 }
 
 /**
+ * The map's colour is land everywhere, and its alpha says where the sea is (0.5) and is not (1).
+ * Tiles know their height, which gives a far sharper shore than the map can.
+ * shortcut: colours by height and slope alone, replace with a material per point when Earth gets biomes.
+ */
+function seaAndLand(map: Texture, slope: Node<'vec3'>, up: Node<'vec3'>, relief?: Relief) {
+  const texel = texture(map)
+  // The map's greens are a chart's; real forest is darker and browner.
+  const land = mix(texel.rgb, vec3(0.09, 0.08, 0.045), 0.45)
+  const sea = vec3(0.012, 0.05, 0.11)
+  if (!relief) return mix(sea, land, texel.a.sub(0.5).mul(2).clamp(0, 1))
+  const height = attribute<'float'>('height', 'float').toVarying()
+  // How much of a pixel's height range each band must cover, or thin beaches sparkle from afar.
+  const blur = height.fwidth()
+  const steep = slope.dot(up).oneMinus().smoothstep(0.04, 0.16)
+  const ground = mix(land, vec3(0.16, 0.13, 0.1), steep)
+  const sand = height.smoothstep(1, 3).oneMinus().mul(blur.smoothstep(0.5, 4).oneMinus())
+  const shore = mix(ground, vec3(0.42, 0.35, 0.23), sand)
+  return mix(sea, shore, height.div(blur.max(0.3)).clamp(0, 1))
+}
+
+/**
  * Planet surface material — an unlit node material that shades analytically like the
  * TSL Earth example:
  *  - Emissive bodies (the Sun) render at full albedo, no shading.
@@ -213,7 +234,7 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
 export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
   const { slope, up } = relief ? placeTiles(material, relief) : { slope: normalWorldGeometry, up: normalWorldGeometry }
-  const albedo = map ? texture(map) : color(body.color)
+  const albedo = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, slope, up, relief) : map ? texture(map) : color(body.color)
 
   if (body.emissive) {
     material.colorNode = albedo.mul(SUN_HDR_GAIN)
@@ -224,7 +245,10 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   material.userData.sunDirection = sunDirection
   const sunOrientation = up.dot(sunDirection)
   let dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
-  if (body.hasTerrain) {
+  if (body.hasTerrain && body.atmosphereRender) {
+    // Air spreads the light, so slopes only lean it: brighter toward the sun, dimmer away.
+    dayStrength = dayStrength.mul(slope.dot(sunDirection).sub(sunOrientation).mul(1.2).add(1).clamp(0.25, 1.4))
+  } else if (body.hasTerrain) {
     // As airlessBrightness, dark where the sun is below the horizon however the ground is tilted.
     const sun = slope.dot(sunDirection).saturate()
     const view = slope.dot(cameraPosition.sub(positionWorld).normalize()).saturate()

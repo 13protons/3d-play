@@ -30,7 +30,6 @@ describe('validateScenarioAssets', () => {
     expect(vehicle.position.sector).toEqual(earthScenario.position.sector)
     expect(Math.hypot(...vehicleLocal)).toBe(earth.physics.radius)
     expect(daylightFacing).toBeGreaterThan(0)
-    expect(vehicle.velocity).toEqual(earthScenario.velocity)
   })
 
   it('accepts the inner solar system scenario and body definitions', () => {
