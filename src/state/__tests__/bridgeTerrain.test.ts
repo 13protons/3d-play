@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import earth from '../../../public/data/bodies/earth/manifest.json'
 import moon from '../../../public/data/bodies/moon/manifest.json'
 import ascent from '../../../public/data/scenarios/two-stage-ascent.json'
-import { toBodyFixed } from '../../sim/terrain/bodyFrame'
+import { fromBodyFixed, toBodyFixed } from '../../sim/terrain/bodyFrame'
 import { HeldGround } from '../../sim/terrain/contact'
-import { tileAt, tileKey } from '../../sim/terrain/cube'
+import { faceToDirection, tileAt, tileKey } from '../../sim/terrain/cube'
 import type { Ground } from '../../sim/terrain/ground'
 import type { TerrainReply, TerrainRequest, TerrainTile } from '../../sim/terrain/messages'
 import { TerrainServer } from '../../sim/terrain/server'
@@ -14,7 +14,7 @@ import { heightAt } from '../../sim/terrain/tile'
 import type { TrajectoryCurve } from '../../sim/types'
 import { forgetFarGround } from '../../sim/vehicle/terrainContact'
 import { pauseSim, resumeSim, startSimWithScenario, stepSim, stopSim } from '../bridge'
-import { isGroundReady, lookAhead, openContact, type Craft } from '../contactGround'
+import { closeContact, isGroundReady, lookAhead, openContact, type Craft } from '../contactGround'
 import { useInputStore } from '../input'
 import { closeTerrain, terrain } from '../terrain'
 import { useTrajectoriesStore } from '../trajectories'
@@ -45,6 +45,19 @@ vi.mock('../../sim/terrain/ground', async (original) => {
   }
 })
 
+/** Counts the tiles whose distance is taken to hold or forget them. */
+const looks = vi.hoisted(() => ({ count: 0 }))
+vi.mock('../../sim/terrain/select', async (original) => {
+  const select = await original<typeof import('../../sim/terrain/select')>()
+  const distanceToTile: typeof select.distanceToTile = (...args) => {
+    looks.count++
+    return select.distanceToTile(...args)
+  }
+  return { ...select, distanceToTile }
+})
+
+/** How many times starting the terrain worker fails at once. */
+let failures: number
 /** Whether the terrain worker does anything; while false, requests and tiles pile up. */
 let serving: boolean
 let workers: FakeWorker[]
@@ -62,6 +75,7 @@ class FakeWorker {
 
   constructor(url: URL) {
     this.name = /sim\/(\w+)\/worker/.exec(url.href)![1]
+    if (this.name === 'terrain' && failures-- > 0) throw new Error('No worker')
     workers.push(this)
     this.handler = this.name === 'terrain' ? Promise.resolve(this.terrain()) : this.module()
   }
@@ -140,11 +154,12 @@ const craftAt = () => {
 }
 const altitude = () => Math.hypot(...craftAt()) - RADIUS
 
-interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; stretch?: number }
+interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; stretch?: number; up?: Vec3; along?: Vec3 }
 /** Starts a craft at the Moon, `height` over the reference sphere. */
-function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, stretch = 1 }: Start) {
+function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, stretch = 1, up = UP, along = ALONG }: Start) {
   const { parts, partDefs, resources } = structuredClone(ascent.vehicles[0])
   for (const part of parts) part.localPosition[2] *= stretch
+  for (const [, def] of partDefs as [string, { render: { length: number } }][]) def.render.length *= stretch
   return startSimWithScenario({
     bodies: {
       ...(parentId === 'earth' && { earth: { position: { sector: [0, 0, 0], local: [0, 0, 0] }, velocity: [0, 0, 0] } }),
@@ -152,8 +167,8 @@ function start({ height, climb = 0, across = 0, parentId = 'moon', powered = fal
     },
     vehicles: [{
       id: 'craft', name: 'Craft', parentId, mesh: '',
-      position: { sector: [0, 0, 0], local: UP.map((value, i) => value * (RADIUS + height) + (i ? 0 : MOON_AT)) },
-      velocity: UP.map((value, i) => value * climb + ALONG[i] * across),
+      position: { sector: [0, 0, 0], local: up.map((value, i) => value * (RADIUS + height) + (i ? 0 : MOON_AT)) },
+      velocity: up.map((value, i) => value * climb + along[i] * across),
       ...(powered && { parts, partDefs, resources }),
     }],
   } as unknown as Parameters<typeof startSimWithScenario>[0])
@@ -185,6 +200,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
   real.ground = false
   serving = true
+  failures = 0
   workers = []
   complaints = vi.spyOn(console, 'error')
   vi.stubGlobal('Worker', FakeWorker)
@@ -240,6 +256,19 @@ describe('starting at a body with ground', () => {
     closeTerrain()
     serving = true
     expect(await running(done)).toBe(true)
+  })
+
+  it('leaves the page alive between tries when the terrain worker cannot be started', async () => {
+    failures = 1000
+    void start({ height: 0 })
+    await vi.waitFor(async () => { await pass(FRAME); if (!waiting()) throw new Error('Not waiting') }, { timeout: 5000, interval: 1 })
+    await pass(1000)
+    expect(failures).toBeGreaterThan(950)
+    stopSim()
+    await pass(1000)
+    const { length } = workers
+    await pass(1000)
+    expect(workers).toHaveLength(length)
   })
 
   it('starts no terrain worker without a body that has ground', async () => {
@@ -320,7 +349,12 @@ describe('waiting for ground', () => {
   })
 
   it('does not wait on Earth, though the terrain worker never answers', async () => {
+    // Loads the modules, which takes made-up time too.
+    await started({ height: 100_000, across: 1650 })
+    stopSim()
+    closeTerrain()
     serving = false
+    const from = performance.now()
     const seen: boolean[] = []
     const off = useTrajectoriesStore.subscribe(({ waitingForTerrain }) => seen.push(waitingForTerrain))
     expect(await running(startSimWithScenario({
@@ -330,6 +364,8 @@ describe('waiting for ground', () => {
       },
       vehicles: [{ id: 'craft', name: 'Craft', parentId: 'earth', mesh: '', position: { sector: [0, 0, 0], local: [-6_371_000, 0, 0] }, velocity: [0, 0, 0] }],
     }))).toBe(true)
+    // Nor does it start later.
+    expect(performance.now() - from).toBeLessThan(500)
     await pass(2000)
     off()
     expect(advances().at(-1)).toBeGreaterThan(1.8)
@@ -388,6 +424,19 @@ describe('waiting for ground', () => {
 })
 
 describe('warp near ground', () => {
+  it.each([100, 1000])('keeps %ix in a high orbit after full thrust', async (rate) => {
+    await started({ height: 250_000, across: 1570, powered: true })
+    command({ type: 'set-throttle', value: 1, simTime: 0 })
+    await pass(500)
+    expect(store().vehicleControls.craft.throttle).toBe(1)
+    command({ type: 'set-warp', rate, simTime: 0 })
+    for (let i = 0; i < 30; i++) {
+      await pass(FRAME)
+      expect(waiting()).toBe(false)
+      if (i > 1) expect(store().warpRate).toBe(rate)
+    }
+  })
+
   it('drops to 1x where ground does not keep up', async () => {
     await started({ height: GROUND + 300, across: 400 })
     command({ type: 'set-warp', rate: 10, simTime: 0 })
@@ -410,9 +459,104 @@ describe('warp near ground', () => {
   })
 })
 
+/** Where coarse tiles meet, so that the finest ground takes the most tiles; body-fixed. */
+const CORNERS: [string, Vec3][] = [
+  ['a face centre', [1, 0, 0]],
+  ['a pole', [0, 1, 0]],
+  ['a cube corner', [Math.sqrt(1 / 3), Math.sqrt(1 / 3), Math.sqrt(1 / 3)]],
+  ['a level-3 corner', faceToDirection('pz', 0.25, -0.25)],
+]
+/** Two directions along the ground. */
+function aside([x, y, z]: Vec3): [Vec3, Vec3] {
+  const length = Math.hypot(x, y - 0.3, z + 0.7)
+  const [a, b, c] = [x / length, (y - 0.3) / length, (z + 0.7) / length]
+  const cross = (u: Vec3, v: Vec3): Vec3 => {
+    const w: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    return w.map((value) => value / Math.hypot(...w)) as Vec3
+  }
+  const east = cross([a, b, c], [x, y, z])
+  return [east, cross([x, y, z], east)]
+}
+const beside = (at: Vec3, east: number, north: number) => {
+  const [a, b] = aside(at)
+  const moved = at.map((value, i) => value + (a[i] * east + b[i] * north) / RADIUS) as Vec3
+  return moved.map((value) => value / Math.hypot(...moved)) as Vec3
+}
+
+describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
+  beforeEach(() => { real.ground = true })
+
+  it('has all the ground a parked craft needs', async () => {
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    const lacking: string[] = []
+    for (const [east, north] of [[0, 0], [30, 0], [-20, 45], [60, -50]]) {
+      for (const clearance of [5, 12, 40]) {
+        const up = beside(corner, east, north)
+        let ready = false
+        for (let t = 0; t < 4000 && !ready; t += FRAME) {
+          const tile = terrain().under('moon', up)
+          const over = RADIUS + (tile ? heightAt(tile, up) : 0) + clearance
+          const position = fromBodyFixed(up.map((value) => value * over) as Vec3, spin, 0)
+          const parked: Craft = { bodyId: 'moon', time: 0, position, velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance, flying: false }
+          lookAhead(parked)
+          await pass(FRAME)
+          ready = tile?.id.lod === 16 && isGroundReady(parked, 0.1)
+        }
+        if (!ready) lacking.push(`${clearance} m high, ${east} ${north} m beside`)
+      }
+    }
+    closeContact()
+    expect(lacking).toEqual([])
+  }, 60_000)
+
+  it.each([5, 12, 40])('starts a craft %i m high at its centre', async (clearance) => {
+    for (const [east, north] of [[0, 0], [-20, 45]]) {
+      await started({ height: 0, powered: true, stretch: (clearance - 2.4) / 8.625, up: fromBodyFixed(beside(corner, east, north), spin, 0) })
+      expect(store().vehicleControls.craft.groundClearance).toBeCloseTo(clearance, 6)
+      expect(state()).toBe('landed')
+      stopSim()
+    }
+  }, 60_000)
+})
+
 describe('the ground asked for', () => {
+  it.each(CORNERS)('is there for a low flight over %s', async (_name, corner) => {
+    // Comes over it some 20 m up, 10 s from now, and is down a second later.
+    const turn = 1000 / RADIUS
+    const [east] = aside(corner)
+    const up = corner.map((value, i) => value * Math.cos(turn) - east[i] * Math.sin(turn)) as Vec3
+    const along = corner.map((value, i) => value * Math.sin(turn) + east[i] * Math.cos(turn)) as Vec3
+    await started({ height: GROUND + 100, across: 100, up: fromBodyFixed(up, spin, 0), along: fromBodyFixed(along, spin, 0) })
+    let waited = false
+    await until(() => {
+      waited ||= waiting()
+      return state() === 'crashed'
+    }, 20)
+    expect(waited).toBe(false)
+    expect(altitude()).toBeCloseTo(GROUND, 0)
+  })
+
+  it('is forgotten soon behind a low, fast flight', async () => {
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    let most = 0
+    const over = RADIUS + GROUND + 40
+    for (let t = 0; t < 30_000; t += FRAME) {
+      const angle = 1700 * t / 1000 / over
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+      const position = UP.map((value, i) => (value * cos + ALONG[i] * sin) * over) as Vec3
+      const velocity = UP.map((value, i) => (ALONG[i] * cos - value * sin) * 1700) as Vec3
+      looks.count = 0
+      lookAhead({ bodyId: 'moon', time: 0, position, velocity, acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true })
+      // Each costs about a third of a microsecond.
+      if (t > 500) most = Math.max(most, looks.count)
+      await pass(FRAME)
+    }
+    expect(most).toBeLessThan(3000)
+  })
+
   it('moves contact to the Moon at the crossing', async () => {
-    await started({ height: 100_000, across: 1650, parentId: 'earth' })
+    // Real crossings are tens of thousands of km up; here just over the loosest bounds, which the worker has for a far body.
+    await started({ height: 1_000_000, across: 1300, parentId: 'earth' })
     await pass(2000)
     expect(store().vehicles.craft.parentId).toBe('moon')
     expect(sent('terrain', 'interest').at(-1)!.interest).toMatchObject({ id: 'contact', bodyId: 'moon' })
@@ -481,9 +625,9 @@ describe('the ground asked for', () => {
   })
 
   it('starts a craft far taller than any of ours on ground that is all there', async () => {
-    await started({ height: 0, powered: true, stretch: 26 })
+    await started({ height: 0, powered: true, stretch: 10 })
     expect(state()).toBe('landed')
-    expect(store().vehicleControls.craft.groundClearance).toBeGreaterThan(70)
+    expect(store().vehicleControls.craft.groundClearance).toBeGreaterThan(80)
   })
 
   it('sends ground again to a worker that forgot it while the craft was away', async () => {

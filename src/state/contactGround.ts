@@ -31,13 +31,17 @@ const SPARE_SIDE = 2
 const PIECE = 100
 /** Metres an engine may push the craft off its prediction, at most; it stays inside the 60 m asked for. */
 const MOST_DRIFT = 20
-/** Metres, beside the craft's height, that ground is kept for. The vehicle worker keeps 100 km, so it never lacks what is held here. */
-const KEEP_GROUND = 50_000
+/**
+ * Metres, beside the craft's height, that ground is kept for. Enough for a frame at 10x and 1.7 km/s and the second
+ * to spare, down to 6 frames a second. No more, as looking through it costs a microsecond a tile. The vehicle
+ * worker must keep more, or it would lack what is held here.
+ */
+const KEEP_GROUND = 5000
 /** Metres flown between two looks for ground to forget. */
-const FORGET_EVERY = 5000
-/** Longest a start waits for the bounds of a body that the craft is not at. */
-const FAR_BODY_MS = 1000
-/** As a share of the radius: no ground is higher or deeper. Stands in for bounds that came too late. */
+const FORGET_EVERY = 1000
+/** Between two tries to start a terrain worker. */
+const RETRY_MS = 200
+/** As a share of the radius: no ground is higher or deeper. Stands in for the bounds of a body that is not waited for. */
 const LOOSEST_BOUND = 0.5
 
 export interface GroundBody {
@@ -62,7 +66,7 @@ export interface Craft {
 }
 
 interface ContactBody extends GroundBody {
-  /** As the vehicle worker was told. */
+  /** Bounds as the vehicle worker was told. */
   lowest: number
   highest: number
   /** Null until the terrain server has said. */
@@ -82,11 +86,11 @@ const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2])
 const unit = (v: Vec3) => vec3Scale(v, 1 / length(v))
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 
-/** Learns the bounds of each body's ground, waiting without end only for the one the craft is at. */
+/** Learns the bounds of each body's ground, waiting only for the one the craft is at. */
 export async function openContact(wanted: GroundBody[], craftBodyId: string, isCurrent: () => boolean): Promise<void> {
   await Promise.all(wanted.map(async (body) => {
     const answer = describe(body.id, isCurrent)
-    const bounds = await (body.id === craftBodyId ? answer : Promise.race([answer, wait(FAR_BODY_MS)]))
+    const bounds = body.id === craftBodyId ? await answer : null
     if (!isCurrent()) return
     const { lowest, highest } = bounds ?? { lowest: -LOOSEST_BOUND * body.radius, highest: LOOSEST_BOUND * body.radius }
     const contact: ContactBody = {
@@ -103,7 +107,8 @@ async function describe(bodyId: string, isCurrent: () => boolean): Promise<{ low
     try {
       return await terrain().describe(bodyId)
     } catch {
-      // Closed along with a screen that went away; the next `terrain()` is a new one.
+      // Closed along with a screen that went away, or it could not start; the next `terrain()` is a new one.
+      await wait(RETRY_MS)
     }
   }
   return null
@@ -184,15 +189,17 @@ function isWayHeld(craft: Craft, targetTime: number, spare: number): boolean {
   const flight = Math.max(0, targetTime - time)
   // The engine may be turned, throttled or cut before the vehicle worker flies this.
   const drift = (length(acceleration) + maxAcceleration) / 2 * flight ** 2
-  if (drift > MOST_DRIFT) return false
   const clearance = craft.clearance + SPARE_HEIGHT + drift
   const seconds = flight + spare
 
   const distance = length(position)
-  const ceiling = body.radius + body.highest + clearance
+  // The true height only once there is ground, as the vehicle worker takes a body without any to reach up to the told one.
+  const highest = body.sent.size > 0 ? body.trueHighest ?? body.highest : body.highest
+  const ceiling = body.radius + highest + clearance
   const fastest = Math.sqrt(length(velocity) ** 2 + 2 * body.gm * Math.max(0, 1 / ceiling - 1 / distance))
     + (length(acceleration) + maxAcceleration) * seconds
   if (distance - fastest * seconds > ceiling) return true
+  if (drift > MOST_DRIFT) return false
 
   // Pieces longer than 2 s cut the curve on the side of the body, which can only ask for too much.
   const path = flying
@@ -242,8 +249,9 @@ function want(body: ContactBody, eye: Vec3, path: TerrainInterest['path'], clear
   terrain().want({
     id: INTEREST, bodyId: body.id, eye, path,
     // `HeldGround.ready` wants ground below the craft, a quarter of its clearance to the side, and the tile past a corner.
-    // shortcut: 200 tiles do for a craft standing some 100 m high at its centre, ask for more once any is taller
-    maxErrorRadians: 0.1, finestWithin: Math.max(60, 40 + 1.1 * clearance), maxTiles: 200, cullBeyondHorizon: false,
+    // Where coarse tiles meet, the way down to the finest alone takes 264 tiles.
+    // shortcut: 400 did for parked craft up to 300 m high at their centre, at corners too; ask for more once any is taller
+    maxErrorRadians: 0.1, finestWithin: Math.max(60, 40 + 1.1 * clearance), maxTiles: 400, cullBeyondHorizon: false,
   })
 }
 
@@ -253,8 +261,12 @@ function takeNew(body: ContactBody, at: Vec3): TerrainTile[] {
   const isNear = (tile: TerrainTile) => distanceToTile(at, tile.id, body.radius, tile) <= reach
   if (!body.forgotAt || length(vec3Sub(at, body.forgotAt)) > FORGET_EVERY) {
     body.forgotAt = at
-    body.held.keepWithin(at, reach)
-    for (const [key, tile] of body.sent) if (!isNear(tile)) body.sent.delete(key)
+    // Anew rather than by `keepWithin`, which would take every distance a second time.
+    body.held = new HeldGround(body.id, body.radius, body.lowest, body.highest)
+    for (const [key, tile] of body.sent) {
+      if (isNear(tile)) body.held.add(tile)
+      else body.sent.delete(key)
+    }
   }
   const fresh = terrain().covering(INTEREST).filter((tile) => tile.id.bodyId === body.id && !body.sent.has(tile.key) && isNear(tile))
   for (const tile of fresh) {
