@@ -42,7 +42,7 @@ describe('orbitOverGround', () => {
   }
   const height = ({ position }: PerspectiveCamera) => position.distanceTo(new Vector3(...CENTRE)) - MOON
 
-  it('keeps a camera 10 km out over the ground through a fast drag down, on hills too, looking at the craft', () => {
+  it('keeps a camera 10 km out over the ground, and as far out, through four fast drags down, on hills too, looking at the craft', () => {
     const hills = (out: Vec3) => {
       const [x, , z] = out.map((value) => value / Math.hypot(...out) * MOON)
       return 800 * Math.cos(x / 900) * Math.cos(z / 900) - 900
@@ -50,7 +50,7 @@ describe('orbitOverGround', () => {
     for (const hill of [() => 0, hills]) {
       const { camera, controls } = view(0.4)
       let lowest = Infinity
-      for (let frame = 0; frame < 60; frame++) {
+      for (let frame = 0; frame < 240; frame++) {
         // A drag's own update, and drei's before ours.
         controls.setPolarAngle(Math.PI)
         controls.setAzimuthalAngle(frame)
@@ -63,7 +63,35 @@ describe('orbitOverGround', () => {
       }
       expect(lowest).toBeGreaterThan(1.99)
       expect(lowest).toBeLessThan(2.01)
+      expect(Math.abs(camera.position.length() - 10_000)).toBeLessThan(1)
     }
+  })
+
+  it('keeps the closest zoom when dragged into the ground', () => {
+    const { camera, controls } = view(0.4)
+    camera.position.setLength(18)
+    controls.minDistance = 18
+    for (let frame = 0; frame < 60; frame++) {
+      controls.setPolarAngle(Math.PI)
+      orbitOverGround(controls, CENTRE, () => MOON)
+      expect(camera.position.length()).toBeGreaterThan(17.99)
+    }
+    expect(height(camera)).toBeCloseTo(2, 1)
+  })
+
+  it('frees a camera straight below a high craft', () => {
+    const { camera, controls } = view(-Math.PI / 2)
+    const centre: Vec3 = [0, -MOON - 8000, 0]
+    const heightNow = () => camera.position.distanceTo(new Vector3(...centre)) - MOON
+    orbitOverGround(controls, centre, () => MOON)
+    expect(camera.position.length()).toBeCloseTo(10_000, 0)
+    expect(heightNow()).toBeCloseTo(2, 0)
+    for (let frame = 0; frame < 100; frame++) {
+      controls.setPolarAngle(1)
+      orbitOverGround(controls, centre, () => MOON)
+    }
+    expect(controls.getPolarAngle()).toBeCloseTo(1, 2)
+    expect(camera.position.length()).toBeCloseTo(10_000, 0)
   })
 
   it('leaves a camera over low ground where the controls put it', () => {

@@ -1,8 +1,10 @@
-import type { Vector3 } from 'three'
+import { Vector3 } from 'three'
 import type { OrbitControls } from 'three-stdlib'
 import type { Vec3 } from '../sim/terrain/cube'
 
 const LEAST_CAMERA_HEIGHT = 2
+/** Each looks up the ground; these leave a camera 10 km out within centimetres of its least height. */
+const SWING_ROUNDS = 10
 
 /**
  * Push a point radially out to a sphere's surface if it's inside it; leave it alone
@@ -31,7 +33,7 @@ export function clampOutsideSphere(
 }
 
 /**
- * Moves the camera as the controls ask, then lifts it if that took it under the ground, still looking at its target.
+ * Moves the camera as the controls ask, then, if that took it under the ground, swings it up around its target.
  * `groundRadius` gives the ground's distance from the body's centre in a direction from there, turned as the scene.
  */
 export function orbitOverGround(
@@ -41,8 +43,32 @@ export function orbitOverGround(
 ): void {
   // First, as a fast drag takes a far camera hundreds of metres in one update.
   controls.update()
-  const { position } = controls.object
+  const { object: { position }, target } = controls
   const [x, y, z] = centre
-  clampOutsideSphere(position, x, y, z, groundRadius([position.x - x, position.y - y, position.z - z]) + LEAST_CAMERA_HEIGHT)
-  controls.object.lookAt(controls.target)
+  const leastRadius = () => groundRadius([position.x - x, position.y - y, position.z - z]) + LEAST_CAMERA_HEIGHT
+  const room = () => Math.hypot(position.x - x, position.y - y, position.z - z) - leastRadius()
+
+  // Lifting it instead would bring it closer to the target, which the controls would take for a zoom.
+  let under = room()
+  if (under < 0) {
+    const offset = position.clone().sub(target)
+    const up = new Vector3(target.x - x, target.y - y, target.z - z)
+    const axis = offset.clone().cross(up).normalize()
+    // Straight below its target, any way up will do.
+    if (axis.lengthSq() === 0) axis.set(up.y, -up.x, 0).normalize()
+    const swing = (angle: number) => position.copy(offset).applyAxisAngle(axis, angle).add(target)
+    let low = 0
+    let high = offset.angleTo(up)
+    let over = 0
+    for (let round = 0; round < SWING_ROUNDS; round++) {
+      const middle = (low + high) / 2
+      swing(middle)
+      const now = room()
+      if (now < 0) [low, under] = [middle, now]
+      else [high, over] = [middle, now]
+    }
+    swing(low + (high - low) * under / (under - over))
+  }
+  clampOutsideSphere(position, x, y, z, leastRadius())
+  controls.object.lookAt(target)
 }
