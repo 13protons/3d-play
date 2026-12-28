@@ -11,7 +11,7 @@ export interface FlightReadoutInput {
   referenceVelocity?: Vec3
   /** Metres of the ground straight below above `parentRadius`; null when none is known. */
   groundHeight?: number | null
-  /** Height of the tracked point above the craft's base, for a craft at rest. */
+  /** Height of the tracked point above the craft's lowest point. */
   groundClearance?: number
 }
 

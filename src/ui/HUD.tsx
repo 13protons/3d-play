@@ -342,7 +342,7 @@ function FlightReadouts() {
             parentRadius: parent.radius,
             referenceVelocity: frame.navVelocity,
             groundHeight: parent.hasTerrain ? groundHeightBelow(parent, [vPos[0] - pPos[0], vPos[1] - pPos[1], vPos[2] - pPos[2]], simTime) : null,
-            groundClearance: vehicleControl?.surfaceState === 'landed' ? vehicleControl.groundClearance : 0,
+            groundClearance: vehicleControl?.groundClearance,
           }),
           frame,
           parentRotationAxis,

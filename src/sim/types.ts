@@ -1,3 +1,4 @@
+import type { TerrainTile } from './terrain/messages'
 import type { PartDefinition } from './vehicle/parts'
 
 // ---------------------------------------------------------------------------
@@ -144,7 +145,11 @@ export type VehicleWorkerInbound =
        */
       parts?: PartInstance[]
       partDefs?: [id: string, def: PartDefinition][]
+      /** Bodies whose ground is not a sphere: angles as the renderer draws them, bounds in metres above the radius. */
+      bodyGround?: [id: string, rotationPhase: number, axialTilt: number, lowest: number, highest: number][]
+      groundTiles?: TerrainTile[]
     }
+  | { type: 'ground'; tiles: TerrainTile[] }
   | {
       type: 'advance'
       targetTime: number

@@ -6,6 +6,9 @@
  */
 
 import type { AttitudeTarget, TrajectoryCurve, VehicleWorkerInbound } from '../types'
+import { fromBodyFixed } from '../terrain/bodyFrame'
+import { HeldGround } from '../terrain/contact'
+import type { TerrainTile } from '../terrain/messages'
 import { toAbsolute } from '../coordinates'
 import { dominantBody } from '../referenceBody'
 import { evaluateCurve, evaluateCurveVelocity } from '../curves'
@@ -33,7 +36,7 @@ import { exponentialAtmosphereDensity } from './aero'
 import { fuelBurned, fuelLimitedThrottle } from './thrust'
 import { surfaceFrame } from './referenceFrame'
 import { VehicleStructure } from './structure'
-import { type Mat3, mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Sub } from './mat3'
+import { type Mat3, mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Dot, vec3Sub } from './mat3'
 import type { VehicleAttitude } from '../types'
 import {
   classifySurfaceContact,
@@ -44,6 +47,18 @@ import {
   surfaceResponse,
   type SurfaceContact,
 } from './surfaceContact'
+import {
+  type Footing,
+  type GroundState,
+  type Relief,
+  forgetFarGround,
+  fromGroundState,
+  meetGround,
+  standingState,
+  startFooting,
+  toGroundState,
+  tooFast,
+} from './terrainContact'
 
 let vehicleId = ''
 let parentId = ''
@@ -102,9 +117,17 @@ let commandedTorque: Vec3 = [0, 0, 0]
 let attitudeTarget: AttitudeTarget = { kind: 'manual' }
 let surfaceContact: SurfaceContact = { type: 'flying' }
 let landedAt = 0
+/** Ground of the bodies that have relief; the others are smooth spheres. */
+let reliefs = new Map<string, Relief>()
+/** What the craft stands on, on a body with relief: parked, or under too little power to lift off. */
+let footing: Footing | null = null
+/** Sim time at which a craft that has landed stands square to its ground. */
+let squareAt = 0
 let aeroForceWorld: Vec3 = [0, 0, 0]
 
 const LANDING_SPEED_THRESHOLD = 10
+/** Seconds a craft takes to stand square to its ground after touchdown. */
+const SQUARE_UP_SECONDS = 1
 
 /**
  * Longest stretch flown in one go. The ground check follows a straight line across each
@@ -237,7 +260,17 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     attitudeTarget = { kind: 'manual' }
     surfaceContact = { type: 'flying' }
     landedAt = 0
+    footing = null
+    squareAt = 0
     aeroForceWorld = [0, 0, 0]
+    reliefs = new Map()
+    for (const [id, rotationPhase, axialTilt, lowest, highest] of msg.bodyGround ?? []) {
+      const surface = bodySurfaces.get(id)
+      if (!surface || highest <= lowest) continue
+      const spin = { rotationPhase, axialTilt, angularVelocity: surface.angularVelocity }
+      reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, spin })
+    }
+    holdGround(msg.groundTiles ?? [])
 
     const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
     const parentSurface = bodySurfaces.get(parentId)
@@ -263,13 +296,25 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       // Rest the craft on its base, not its tracked CoM: the contact sphere is the
       // body radius plus the vehicle's ground clearance (CoM-to-base height).
       const contactRadius = parentSurface.radius + (structure?.groundClearance() ?? 0)
-      surfaceContact = classifySurfaceContact({
-        relativePosition,
-        relativeVelocity,
-        parentRadius: contactRadius,
-        landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
-      })
-      if (surfaceContact.type !== 'flying') {
+      const relief = reliefs.get(parentId)
+      if (relief) {
+        const start = toGroundState(relief, relativePosition, relativeVelocity, simTime)
+        footing = startFooting(relief, start, structure?.groundClearance() ?? 0, LANDING_SPEED_THRESHOLD)
+        if (footing) {
+          const type = tooFast(start.velocity, footing.normal, LANDING_SPEED_THRESHOLD) ? 'crashed' : 'landed'
+          surfaceContact = { type, surfaceNormal: fromBodyFixed(footing.normal, relief.spin, simTime) }
+          standOnGround(relief, footing, stateVec, parentPosition, parentVelocity)
+          if (type === 'landed') squareUp(relief, footing, 1)
+        }
+      } else {
+        surfaceContact = classifySurfaceContact({
+          relativePosition,
+          relativeVelocity,
+          parentRadius: contactRadius,
+          landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
+        })
+      }
+      if (!relief && surfaceContact.type !== 'flying') {
         const landed = rotatingSurfaceState({
           landedAt,
           simTime,
@@ -289,6 +334,8 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     emitCurves(0, initState)
     emitControls()
   }
+
+  if (msg.type === 'ground') holdGround(msg.tiles)
 
   if (msg.type === 'set-throttle') {
     throttle = Math.max(0, Math.min(1, msg.value))
@@ -356,6 +403,9 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       // A planned burn only runs at 1x warp, where a frame is a single slice.
       burnDeltaV = advanceSlice(msg, stateVec, sliceEnd)
     }
+    const relief = reliefs.get(parentId)
+    const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
+    if (relief && parentCurve) forgetFarGround(relief, groundState(relief, stateVec, parentCurve, simTime).position)
     emitCurves(startTime, startState, burnDeltaV)
     emitControls()
   }
@@ -392,6 +442,7 @@ function advanceSlice(
   // derivative and the attitude integrator below.
   const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
   const parentSurface = bodySurfaces.get(parentId)
+  const relief = reliefs.get(parentId)
 
   // Ambient pressure ratio (0 = vacuum, 1 = sea level) for atmospheric engine
   // performance. For an isothermal exponential atmosphere pressure tracks
@@ -477,6 +528,21 @@ function advanceSlice(
       // Producing thrust → leave the parked state; fall through to full integration below.
       // Whether it actually rises is decided by the physics, not here.
       surfaceContact = { type: 'flying' }
+    } else if (relief && footing) {
+      simTime = targetTime
+      standOnGround(relief, footing, stateVec, evaluateCurve(parentCurve, simTime), evaluateCurveVelocity(parentCurve, simTime))
+      orientation = rotateOrientationAroundWorldAxis(
+        orientation,
+        parentSurface.rotationAxis,
+        parentSurface.angularVelocity * elapsedSeconds,
+      )
+      if (surfaceContact.type === 'landed' && prevTime < squareAt) {
+        // The ground turns the craft, not its controls, so this goes on under warp, which freezes those.
+        squareUp(relief, footing, elapsedSeconds / (squareAt - prevTime))
+      } else {
+        advanceAttitude(elapsedSeconds, thrustTorqueBody, inertiaTensorStep, inertiaInverseStep)
+      }
+      return undefined
     } else {
       // Parked at rest (engine quiet, or crashed): pin to the rotating surface and co-rotate.
       const parentPosition = evaluateCurve(parentCurve, targetTime)
@@ -553,7 +619,30 @@ function advanceSlice(
   }
   simTime = targetTime
 
-  if (surfaceContact.type === 'flying' && parentCurve && parentSurface) {
+  if (relief && parentCurve) {
+    const outcome = meetGround(relief, {
+      start: groundState(relief, prevState, parentCurve, prevTime),
+      end: groundState(relief, stateVec, parentCurve, simTime),
+      startTime: prevTime,
+      endTime: simTime,
+      clearance: structure?.groundClearance() ?? 0,
+      thrustProducing,
+      footing,
+      speedThreshold: LANDING_SPEED_THRESHOLD,
+    })
+    footing = outcome.footing
+    const parentPosition = evaluateCurve(parentCurve, simTime)
+    const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
+    if (outcome.type !== 'flying') {
+      surfaceContact = { type: outcome.type, surfaceNormal: fromBodyFixed(outcome.footing.normal, relief.spin, simTime) }
+      squareAt = outcome.time + SQUARE_UP_SECONDS
+      angularVelocity = [0, 0, 0]
+      if (outcome.type === 'crashed') manualTorque = [0, 0, 0]
+      standOnGround(relief, outcome.footing, stateVec, parentPosition, parentVelocity)
+    } else if (outcome.held) {
+      placeOnGround(relief, outcome.held, stateVec, parentPosition, parentVelocity)
+    }
+  } else if (surfaceContact.type === 'flying' && parentCurve && parentSurface) {
     const parentPosition = evaluateCurve(parentCurve, simTime)
     const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
     const previousParentPosition = evaluateCurve(parentCurve, prevTime)
@@ -630,6 +719,45 @@ function advanceSlice(
   }
 
   return burnDeltaV
+}
+
+/** Tiles may come early or for any body, and are kept if that body has relief. */
+function holdGround(tiles: TerrainTile[]): void {
+  for (const tile of tiles) reliefs.get(tile.id.bodyId)?.held.add(tile)
+}
+
+function groundState(relief: Relief, state: Float64Array, parentCurve: TrajectoryCurve, time: number): GroundState {
+  const position = evaluateCurve(parentCurve, time)
+  const velocity = evaluateCurveVelocity(parentCurve, time)
+  return toGroundState(
+    relief,
+    [state[0] - position[0], state[1] - position[1], state[2] - position[2]],
+    [state[3] - velocity[0], state[4] - velocity[1], state[5] - velocity[2]],
+    time,
+  )
+}
+
+function placeOnGround(relief: Relief, state: GroundState, stateVec: Float64Array, parentPosition: Vec3, parentVelocity: Vec3): void {
+  const { position, velocity } = fromGroundState(relief, state, simTime)
+  stateVec.set([...vec3Add(parentPosition, position), ...vec3Add(parentVelocity, velocity)])
+}
+
+/** Puts the craft on its footing, rebuilt from the clearance it has now. */
+function standOnGround(relief: Relief, footing: Footing, stateVec: Float64Array, parentPosition: Vec3, parentVelocity: Vec3): void {
+  placeOnGround(relief, standingState(footing, structure?.groundClearance() ?? 0), stateVec, parentPosition, parentVelocity)
+}
+
+/** Turns the craft this share of the way to standing square to the ground. */
+function squareUp({ spin }: Relief, { normal }: Footing, share: number): void {
+  const frame = mat3FromQuaternion(orientation)
+  const up = mat3MulVec(frame, [0, 0, 1])
+  const target = fromBodyFixed(normal, spin, simTime)
+  const across = vec3Cross(up, target)
+  const sine = Math.hypot(...across)
+  const angle = Math.atan2(sine, vec3Dot(up, target))
+  // Upside down any way round will do.
+  const axis = sine > 1e-9 ? across : mat3MulVec(frame, [1, 0, 0])
+  orientation = rotateOrientationAroundWorldAxis(orientation, axis, angle * Math.min(1, share))
 }
 
 /**
