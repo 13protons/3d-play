@@ -65,6 +65,14 @@ export function sunPastCraft({ foot, nose, radius }: CraftUniforms, sunDirection
   // The part of the craft that passes nearest the line to the sun.
   const nearest = toFoot.add(axis.mul(along)).toVar()
   const sunward = nearest.dot(sunDirection)
-  const edge = sunward.max(0).mul(sunAngularRadius).add(0.05)
-  return acrossLight(nearest).length().smoothstep(radius.sub(edge), radius.add(edge)).max(step(sunward, 0))
+  const cover = sunCovered(acrossLight(nearest).length(), sunward.max(0), radius, flatAxis.length().div(2).add(radius), sunAngularRadius)
+  return cover.oneMinus().max(step(sunward, 0))
+}
+
+/** The share of the sun hidden `aside` metres from the shadow's middle line, that far from a craft with these half sizes across the light. */
+export function sunCovered(aside: Node<'float'>, distance: Node<'float'>, radius: Node<'float'>, halfLength: Node<'float'>, sunAngularRadius: Node<'float'>): Node<'float'> {
+  const edge = distance.mul(sunAngularRadius).add(0.05)
+  // Beyond some 340 m the sun looks wider than the craft, which then hides a share of it, less yet once it looks longer too.
+  const most = radius.div(edge).min(1).mul(halfLength.div(edge).min(1))
+  return aside.smoothstep(radius.sub(edge).abs(), radius.add(edge)).oneMinus().mul(most)
 }
