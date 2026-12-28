@@ -21,7 +21,7 @@
     "earth": {
       "position": { "sector": [149600, 0, 0], "local": [0, 0, 0] },
       "velocity": [0, 0, 29783],
-      "rotationPhase": 0
+      "rotationPhase": 3.1416
     },
     "moon": {
       "position": { "sector": [149932, 0, 192], "local": [900165, 0, 200000] },

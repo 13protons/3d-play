@@ -69,6 +69,15 @@ function earthLongitude(scenario: Scenario, time: number): number {
   return (Math.atan2(-z, x) * 180) / Math.PI
 }
 
+function orbitNormal(scenario: Scenario, id: string, parentId: string): Vec3 {
+  const app = (v: Vec3) => scenario.coordinateFrame === 'jpl-ecliptic' ? jplEclipticToAppYUpVector(v) : v
+  const [body, parent] = [scenario.bodies[id], scenario.bodies[parentId]]
+  const position = subtract(toAbsolute(body.position as SectorPosition), toAbsolute(parent.position as SectorPosition))
+  const normal = cross(app(position), app(subtract(body.velocity as Vec3, parent.velocity as Vec3)))
+  const length = Math.hypot(...normal)
+  return normal.map((n) => n / length) as Vec3
+}
+
 describe('Moon orientation', () => {
   it.each(scenarios)('%s: the near side faces Earth, and still does two weeks later', (_name, scenario) => {
     const { orbitNormal } = moonGeometry(scenario)
@@ -76,5 +85,14 @@ describe('Moon orientation', () => {
     // Spin and orbit differ in speed around an eccentric orbit, so Earth wanders a few degrees.
     expect(Math.abs(earthLongitude(scenario, TWO_WEEKS))).toBeLessThan(15)
     expect(dot(rotationAxisFromAxialTilt(moonManifest.physics.axialTilt), orbitNormal)).toBeGreaterThan(0.99)
+  })
+})
+
+describe('Earth orientation', () => {
+  it.each(scenarios)('%s: Earth spins the way it orbits and the way the Moon orbits it', (_name, scenario) => {
+    const axis = rotationAxisFromAxialTilt(earthManifest.physics.axialTilt)
+    expect(earthManifest.physics.angularVelocity).toBeGreaterThan(0)
+    expect(dot(axis, orbitNormal(scenario, 'earth', 'sun'))).toBeCloseTo(Math.cos((23.44 * Math.PI) / 180), 3)
+    expect(dot(axis, orbitNormal(scenario, 'moon', 'earth'))).toBeGreaterThan(0.9)
   })
 })
