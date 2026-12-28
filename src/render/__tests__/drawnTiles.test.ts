@@ -1,0 +1,153 @@
+import { Frustum, Matrix4, MeshBasicMaterial, PerspectiveCamera } from 'three'
+import type { InterleavedBufferAttribute, Mesh } from 'three'
+import { describe, expect, it } from 'vitest'
+import type { Vec3 } from '../../sim/terrain/cube'
+import type { TerrainTile } from '../../sim/terrain/messages'
+import { DrawnTiles, parentBlend } from '../terrain/drawnTiles'
+import { TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
+import type { PackedTile } from '../terrain/tileMesh'
+
+const RADIUS = 1_737_400
+const TOP: Vec3 = [0, 0, RADIUS]
+
+/** Tiles about the middle of the pz face, whose meshes arrive when the test says so. */
+function view() {
+  const waiting = new Map<string, () => void>()
+  const tiles = new DrawnTiles({ radius: RADIUS, layer: 1, finestWithin: 0, maxTiles: 100 }, (tile, done) => {
+    expect(waiting.has(tile.key)).toBe(false)
+    waiting.set(tile.key, () => done({
+      origin: TOP, reach: 1000, vertices: new Float32Array(TILE_VERTICES * VERTEX_NUMBERS).fill(Number(tile.key)),
+    } satisfies PackedTile))
+  })
+  tiles.group.material = new MeshBasicMaterial()
+  const camera = new PerspectiveCamera(50, 1, 1, 1e8)
+  camera.position.set(0, 0, RADIUS + 5000)
+  camera.updateMatrixWorld()
+  const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  return {
+    tiles,
+    waiting,
+    arrive() {
+      const ready = [...waiting.values()]
+      waiting.clear()
+      for (const done of ready) done()
+    },
+    /** The keys of what is drawn, read back from the buffers as the shader does. */
+    drawn(toScene = new Matrix4()) {
+      tiles.place(toScene, [0, 0, RADIUS + 5000], frustum, 0.001)
+      const places = tiles.relief.places.image.data as Float32Array
+      const keys: number[] = []
+      for (const mesh of tiles.group.children as Mesh[]) {
+        const position = mesh.geometry.getAttribute('position') as InterleavedBufferAttribute
+        const slot = mesh.geometry.getAttribute('slot')
+        for (let vertex = 0; vertex < position.count; vertex += TILE_VERTICES) {
+          const key = position.getX(vertex)
+          if (key && slot.getX(vertex) >= 0 && places[slot.getX(vertex) * 8 + 5] && mesh.visible) keys.push(key)
+        }
+      }
+      return keys.sort((a, b) => a - b)
+    },
+  }
+}
+
+const tile = (key: number) => ({
+  key: String(key), id: { bodyId: 'moon', face: 'pz', lod: 9, x: 256, y: 256 }, minHeight: 0, maxHeight: 0, heightError: 1, parentError: 2,
+}) as TerrainTile
+const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i)
+
+describe('DrawnTiles', () => {
+  it('draws nothing until a whole set is here, then keeps it until all of the next is', () => {
+    const { tiles, arrive, drawn } = view()
+    const show = (keys: number[]) => tiles.show(() => keys.map(tile))
+    expect(show([])).toBe(false)
+    expect(show(range(1, 40))).toBe(false)
+    for (let i = 0; i < 2; i++) {
+      expect(show(range(1, 40))).toBe(false)
+      expect(drawn()).toEqual([])
+      arrive()
+    }
+    show([])
+    arrive()
+    // The next set is only looked up when this one is complete.
+    expect(show(range(31, 20))).toBe(true)
+    expect(drawn()).toEqual(range(1, 40))
+    expect(show([])).toBe(true)
+    expect(drawn()).toEqual(range(1, 40))
+    arrive()
+    expect(show(range(31, 20))).toBe(true)
+    expect(drawn()).toEqual(range(31, 20))
+  })
+
+  it('reuses the room of tiles that are gone', () => {
+    const { tiles, arrive, drawn } = view()
+    for (let from = 1; from < 3000; from += 100) {
+      for (let i = 0; i < 9; i++) {
+        tiles.show(() => range(from, 100).map(tile))
+        arrive()
+      }
+    }
+    expect(drawn()).toHaveLength(100)
+    // Room for the drawn set and the next one, 53 to a mesh.
+    expect(tiles.group.children.length).toBeLessThanOrEqual(4)
+  })
+
+  it('leaves out tiles that are not in sight', () => {
+    const { tiles, arrive, drawn } = view()
+    for (let i = 0; i < 2; i++) {
+      tiles.show(() => [tile(1)])
+      arrive()
+    }
+    tiles.show(() => [])
+    expect(drawn()).toEqual([1])
+    expect(drawn(new Matrix4().makeTranslation(1e6, 0, 0))).toEqual([])
+  })
+
+  it('frees its meshes, and ignores what arrives after', () => {
+    const { tiles, arrive, drawn, waiting } = view()
+    tiles.show(() => range(1, 10).map(tile))
+    tiles.show(() => range(1, 10).map(tile))
+    arrive()
+    expect(tiles.show(() => range(20, 5).map(tile))).toBe(true)
+    let disposed = 0
+    for (const { geometry } of tiles.group.children as Mesh[]) geometry.addEventListener('dispose', () => disposed++)
+    tiles.clear()
+    expect(disposed).toBe(1)
+    expect(waiting.size).toBe(5)
+    arrive()
+    expect(tiles.group.children).toEqual([])
+    expect(drawn()).toEqual([])
+    expect(tiles.show(() => [])).toBe(false)
+  })
+})
+
+describe('parentBlend', () => {
+  const err = 0.002
+
+  it('shows its own ground where its children replace it, and the parent\'s where that does', () => {
+    for (const heightError of [10, 50, 70, 89]) {
+      const tile = { heightError, parentError: 100 }
+      const { takeover, factor } = parentBlend(tile, heightError / err, err)
+      expect(takeover).toBeCloseTo(100 / err, 6)
+      expect(factor).toBeCloseTo(0, 12)
+      expect(parentBlend(tile, takeover, err).factor).toBe(1)
+      const between = parentBlend(tile, (heightError / err + 0.95 * takeover) / 2, err).factor
+      expect(between).toBeCloseTo(0.5, 6)
+    }
+  })
+
+  it('still becomes its parent when both are as wrong, over the little distance there is', () => {
+    const at = (share: number) => parentBlend({ heightError: 100, parentError: 100 }, share * 100 / err, err).factor
+    expect(at(0.89)).toBe(0)
+    expect(at(0.925)).toBeCloseTo(0.5, 6)
+    expect(at(0.96)).toBe(1)
+  })
+
+  it('stays finite without error', () => {
+    for (const distance of [0, 0.5, 1e6]) {
+      const { takeover, factor } = parentBlend({ heightError: 0, parentError: 0 }, distance, err)
+      expect(takeover).toBe(1)
+      expect(factor).toBeGreaterThanOrEqual(0)
+      expect(factor).toBeLessThanOrEqual(1)
+    }
+  })
+})

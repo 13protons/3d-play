@@ -1,5 +1,5 @@
 import { CRATER_DEPTH } from './craters'
-import { gridToDirection, tileEdgeMeters, tileKey } from './cube'
+import { directionToFace, gridToDirection, tileEdgeMeters, tileKey } from './cube'
 import type { TileId, Vec3 } from './cube'
 import type { Ground } from './ground'
 import type { TerrainTile } from './messages'
@@ -36,6 +36,13 @@ export function gridHeight(heights: Float32Array, column: number, row: number): 
   }
   const d = heights[start + TILE_STRIDE + 1]
   return d + (1 - s) * (c - d) + (1 - t) * (b - d)
+}
+
+/** Height of the ground in a direction that the tile covers. */
+export function heightAt({ id, heights }: Pick<TerrainTile, 'id' | 'heights'>, direction: Vec3): number {
+  const { u, v } = directionToFace(direction)
+  const across = (value: number, index: number) => ((value + 1) / 2 * 2 ** id.lod - index) * TILE_SEGMENTS
+  return gridHeight(heights, across(u, id.x), across(v, id.y))
 }
 
 /** The tile's map chunks must be prepared. Only level 0 has no parent. */

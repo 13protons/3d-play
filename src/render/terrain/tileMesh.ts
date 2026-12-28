@@ -1,4 +1,3 @@
-import { BufferAttribute, MathUtils } from 'three'
 import type { Vec3 } from '../../sim/terrain/cube'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { pointSpacing, TILE_SEGMENTS, TILE_STRIDE, tilePoint } from '../../sim/terrain/tile'
@@ -13,13 +12,14 @@ const RIM = [
   ...Array.from({ length: TILE_SEGMENTS }, (_, i) => SURFACE - 1 - i * SIDE),
   ...Array.from({ length: TILE_SEGMENTS }, (_, i) => TILE_SEGMENTS - i),
 ]
-const VERTICES = SURFACE + RIM.length
+export const TILE_VERTICES = SURFACE + RIM.length
 
 /** Each vertex's place in the tile's bordered grid; the skirt's follow the surface's. */
 const STORED = Uint16Array.from([...Array(SURFACE).keys(), ...RIM], (vertex) =>
   (Math.floor(vertex / SIDE) + 1) * TILE_STRIDE + (vertex % SIDE) + 1)
 
-const index = new BufferAttribute(new Uint16Array([
+/** The triangles of every tile: 32 × 32 cells, then a wall hanging from the edge. */
+export const TILE_INDEX = [
   ...Array.from({ length: TILE_SEGMENTS ** 2 }, (_, cell) => {
     // Cut from b to c, as `gridHeight` reads it.
     const a = Math.floor(cell / TILE_SEGMENTS) * SIDE + (cell % TILE_SEGMENTS)
@@ -30,13 +30,7 @@ const index = new BufferAttribute(new Uint16Array([
     const next = (i + 1) % RIM.length
     return [RIM[next], top, SURFACE + i, RIM[next], SURFACE + i, SURFACE + next]
   }),
-].flat()), 1)
-
-/**
- * The triangles of every tile: 32 × 32 cells, then a wall hanging from the edge. Take it off a
- * geometry with `setIndex(null)` before disposing that, or it is uploaded again for all the others.
- */
-export const sharedTileIndex = () => index
+].flat()
 
 /** Normals of the ground at the vertices, from the points either side of each. */
 function groundNormals(directions: Float64Array, heights: Float32Array, radius: number): Float64Array {
@@ -119,13 +113,13 @@ export function tileMeshData(
   // Deep enough to cover the most a neighbour's ground can differ, blended or at another level.
   const depth = parentError + pointSpacing(radius, id.lod)
 
-  const position = new Float32Array(VERTICES * 3)
-  const up = new Float32Array(VERTICES * 3)
-  const parentDrop = new Float32Array(VERTICES)
-  const normal = new Float32Array(VERTICES * 3)
-  const parentNormal = new Float32Array(VERTICES * 3)
-  const uv = new Float32Array(VERTICES * 2)
-  for (let vertex = 0; vertex < VERTICES; vertex++) {
+  const position = new Float32Array(TILE_VERTICES * 3)
+  const up = new Float32Array(TILE_VERTICES * 3)
+  const parentDrop = new Float32Array(TILE_VERTICES)
+  const normal = new Float32Array(TILE_VERTICES * 3)
+  const parentNormal = new Float32Array(TILE_VERTICES * 3)
+  const uv = new Float32Array(TILE_VERTICES * 2)
+  for (let vertex = 0; vertex < TILE_VERTICES; vertex++) {
     const source = vertex < SURFACE ? vertex : RIM[vertex - SURFACE]
     const i = STORED[vertex]
     const reach = radius + heights[i] - (vertex < SURFACE ? 0 : depth)
@@ -147,23 +141,29 @@ export function tileMeshData(
   return { origin, attributes: { position, up, parentDrop, normal, parentNormal, uv } }
 }
 
-/**
- * How a tile whose nearest ground is `distance` away blends into its parent: the distance where the
- * parent takes its place, and how much of the blend it may show, from 0 to 1.
- *
- * Its own children start from its own ground, so it must show that, even at its far side, where they
- * replace it. Known limit: a tile split sooner than its error asks, for the path, or whose
- * `heightError` is near its `parentError`, can still step; and as the factor is the whole tile's,
- * neighbours can differ slightly in light along their edge.
- */
-export function parentBlend(
-  { heightError, parentError }: Pick<TerrainTile, 'heightError' | 'parentError'>,
-  distance: number,
-  maxErrorRadians: number,
-): { takeover: number; factor: number } {
-  // A tile without error has nothing to blend, but smoothstep still needs two different edges.
-  const takeover = Math.max(1, parentError / maxErrorRadians)
-  // Kept below 0.95, so that the tile always becomes its parent before that takes over.
-  const split = Math.min(0.9, heightError / parentError || 0)
-  return { takeover, factor: MathUtils.smoothstep(distance / takeover, split, 0.95) }
+/** Numbers per vertex of each attribute, in the order `packTile` lays them out. */
+export const TILE_LAYOUT = { position: 3, parentDrop: 1, up: 3, slot: 1, normal: 3, parentNormal: 3, uv: 2 }
+export const VERTEX_NUMBERS = 16
+
+export interface PackedTile {
+  origin: Vec3
+  /** Metres from the origin to the farthest vertex. */
+  reach: number
+  /** One vertex after another; `slot` is left at 0 for whoever draws the tile. */
+  vertices: Float32Array
+}
+
+export function packTile(tile: TerrainTile, radius: number): PackedTile {
+  const { origin, attributes } = tileMeshData(tile, radius)
+  const vertices = new Float32Array(TILE_VERTICES * VERTEX_NUMBERS)
+  let offset = 0
+  for (const [name, size] of Object.entries(TILE_LAYOUT)) {
+    const values = attributes[name]
+    if (values) for (let i = 0; i < values.length; i++) vertices[Math.floor(i / size) * VERTEX_NUMBERS + offset + (i % size)] = values[i]
+    offset += size
+  }
+  let reach = 0
+  const { position } = attributes
+  for (let i = 0; i < position.length; i += 3) reach = Math.max(reach, Math.hypot(position[i], position[i + 1], position[i + 2]))
+  return { origin, reach, vertices }
 }

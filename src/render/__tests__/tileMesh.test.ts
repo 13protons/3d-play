@@ -9,7 +9,7 @@ import type { BodyManifest } from '../../sim/terrain/ground'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { buildTile, gridHeight, pointSpacing, TILE_SEGMENTS, tilePoint } from '../../sim/terrain/tile'
 import { airlessBrightness } from '../lighting'
-import { parentBlend, sharedTileIndex, tileMeshData } from '../terrain/tileMesh'
+import { TILE_INDEX, tileMeshData } from '../terrain/tileMesh'
 
 const RADIUS = manifest.physics.radius
 const SIDE = TILE_SEGMENTS + 1
@@ -137,7 +137,7 @@ describe('terrain tile meshes', () => {
   it.each(CUBE_FACES)('draws the triangles that heights are read from, facing out, on %s', async (face: CubeFace) => {
     const tile = await build({ bodyId: 'moon', face, lod: 3, x: 5, y: 2 })
     const mesh = tileMeshData(tile, RADIUS)
-    const index = sharedTileIndex().array
+    const index = TILE_INDEX
     const cells = TILE_SEGMENTS ** 2 * 6
     expect(index).toHaveLength(cells + 4 * TILE_SEGMENTS * 6)
     const middle = tilePoint(tile.id, TILE_SEGMENTS / 2, TILE_SEGMENTS / 2)
@@ -164,7 +164,7 @@ describe('terrain tile meshes', () => {
     const tile = await build(somewhere(4, 9))
     const { attributes } = tileMeshData(tile, RADIUS)
     const mesh = { origin: [0, 0, 0] as Vec3, attributes }
-    const index = sharedTileIndex().array
+    const index = TILE_INDEX
     const depth = tile.parentError + pointSpacing(RADIUS, 9)
     const pairs = new Map<number, number>()
     for (let i = TILE_SEGMENTS ** 2 * 6; i < index.length; i += 6) pairs.set(index[i + 1], index[i + 2])
@@ -227,38 +227,6 @@ describe('terrain tile meshes', () => {
         expect(distance(at(mesh, 'normal', vertex), at(mesh, 'up', vertex))).toBeLessThan(1e-3)
         expect(distance(at(mesh, 'parentNormal', vertex), at(mesh, 'up', vertex))).toBeLessThan(1e-3)
       }
-    }
-  })
-})
-
-describe('parentBlend', () => {
-  const err = 0.002
-
-  it('shows its own ground where its children replace it, and the parent\'s where that does', () => {
-    for (const heightError of [10, 50, 70, 89]) {
-      const tile = { heightError, parentError: 100 }
-      const { takeover, factor } = parentBlend(tile, heightError / err, err)
-      expect(takeover).toBeCloseTo(100 / err, 6)
-      expect(factor).toBeCloseTo(0, 12)
-      expect(parentBlend(tile, takeover, err).factor).toBe(1)
-      const between = parentBlend(tile, (heightError / err + 0.95 * takeover) / 2, err).factor
-      expect(between).toBeCloseTo(0.5, 6)
-    }
-  })
-
-  it('still becomes its parent when both are as wrong, over the little distance there is', () => {
-    const at = (share: number) => parentBlend({ heightError: 100, parentError: 100 }, share * 100 / err, err).factor
-    expect(at(0.89)).toBe(0)
-    expect(at(0.925)).toBeCloseTo(0.5, 6)
-    expect(at(0.96)).toBe(1)
-  })
-
-  it('stays finite without error', () => {
-    for (const distance of [0, 0.5, 1e6]) {
-      const { takeover, factor } = parentBlend({ heightError: 0, parentError: 0 }, distance, err)
-      expect(takeover).toBe(1)
-      expect(factor).toBeGreaterThanOrEqual(0)
-      expect(factor).toBeLessThanOrEqual(1)
     }
   })
 })

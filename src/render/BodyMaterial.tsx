@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
-import { BackSide, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from 'three'
+import { BackSide, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three'
 import type { Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import type { Node } from 'three/webgpu'
@@ -12,24 +12,23 @@ import {
   color,
   cross,
   float,
+  int,
+  ivec2,
   mix,
-  modelWorldMatrix,
   normalWorldGeometry,
   positionGeometry,
   positionWorld,
   step,
   texture,
+  textureLoad,
   uniform,
   vec3,
   vec4,
 } from 'three/tsl'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
-import type { Vec3 } from '../sim/terrain/cube'
-import type { TerrainTile } from '../sim/terrain/messages'
-import { distanceToTile } from '../sim/terrain/select'
 import type { BodyMeta } from '../state/trajectories'
-import { parentBlend } from './terrain/tileMesh'
+import type { Relief } from './terrain/drawnTiles'
 
 /**
  * Atmosphere fresnel treatment for the surface material:
@@ -45,17 +44,8 @@ type RimMode = 'limb' | 'haze' | 'none'
 interface BodyMaterialProps {
   body: BodyMeta
   rim?: RimMode
-}
-
-/** What terrain tiles blend by, in the `userData` of a material with relief; set it every frame. */
-export interface TileBlending {
-  /** The error reached by the drawn tiles, as the terrain client gives it. Must be positive: tiles are divided by it. */
-  maxErrorRadians: number
-  /** The camera, body-fixed. */
-  eye: Vec3
-  /** World space. Ground within `finestWithin` metres of it never blends, and fades to the usual blend just past; 0 without a craft. */
-  craftPosition: { value: Vector3 }
-  finestWithin: { value: number }
+  /** For terrain tiles, see `buildPlanetMaterial`. */
+  relief?: Relief
 }
 
 // Twilight rim colour (warm) the day-side rim blends toward at the terminator.
@@ -177,34 +167,31 @@ function useSunDirectionUniform(bodyId: string, materialRef: RefObject<MeshBasic
 }
 
 /**
- * Moves a tile's vertices from their own ground to the parent tile's as they near the distance where
- * the parent takes its place, so that nothing jumps when it does. Returns the slope to light.
+ * Puts the vertices of each tile in its place, and moves them from their own ground to the parent tile's
+ * as they near the distance where the parent takes over, so that nothing jumps when it does. Returns the
+ * slope to light, and the way up, in the scene.
  */
-function blendIntoParent(material: MeshBasicNodeMaterial, radius: number) {
-  const craftPosition = uniform(new Vector3())
-  const finestWithin = uniform(0)
-  const blending: TileBlending = { craftPosition, finestWithin, maxErrorRadians: 0.001, eye: [0, 0, 0] }
-  Object.assign(material.userData, blending)
-  const perTile = uniform(new Vector2())
-  perTile.onObjectUpdate(({ object }) => {
-    const tile = object!.userData.tile as TerrainTile
-    const { maxErrorRadians, eye } = material.userData as TileBlending
-    const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, radius, tile), maxErrorRadians)
-    perTile.value.set(takeover, factor)
-  })
+function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithin }: Relief) {
+  const slot = attribute<'float'>('slot', 'float').toInt()
+  const place = textureLoad(places, ivec2(int(0), slot)).toVar()
+  const factor = textureLoad(places, ivec2(int(1), slot)).toVar()
+  const bodyToScene = uniform(turn)
+  const turned = (vector: Node<'vec3'>) => bodyToScene.mul(vec4(vector, 0)).xyz
 
-  const own = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz
-  const blend = own.distance(cameraPosition).smoothstep(perTile.x.mul(0.7), perTile.x.mul(0.95))
-    .mul(perTile.y)
-    // Gradual, or a ring would ripple through the ground around the craft. Tiles are held out to 1.125 ×.
-    // The two edges must differ when it is off, at 0.
-    .mul(own.distance(craftPosition).smoothstep(finestWithin, finestWithin.mul(1.12).max(1e-3)))
-    .toVar()
-  material.positionNode = positionGeometry.sub(attribute<'vec3'>('up', 'vec3').mul(attribute<'float'>('parentDrop', 'float')).mul(blend))
-  return bodyToWorld(mix(attribute<'vec3'>('normal', 'vec3'), attribute<'vec3'>('parentNormal', 'vec3'), blend))
+  const own = place.xyz.add(turned(positionGeometry))
+  let blend = own.distance(cameraPosition).smoothstep(place.w.mul(0.7), place.w.mul(0.95)).mul(factor.x)
+  // Gradual, or a ring would ripple through the ground around the craft. Tiles are held out to 1.125 ×.
+  if (finestWithin) blend = blend.mul(own.length().smoothstep(finestWithin, finestWithin * 1.12))
+  blend = blend.toVar()
+  const up = attribute<'vec3'>('up', 'vec3')
+  // A slot that is not to be drawn shrinks to a point.
+  material.positionNode = place.xyz.add(turned(positionGeometry.sub(up.mul(attribute<'float'>('parentDrop', 'float')).mul(blend)).mul(factor.y)))
+  const direction = (vector: Node<'vec3'>) => turned(vector).toVarying().normalize()
+  return {
+    slope: direction(mix(attribute<'vec3'>('normal', 'vec3'), attribute<'vec3'>('parentNormal', 'vec3'), blend)),
+    up: direction(up),
+  }
 }
-
-const bodyToWorld = (direction: Node<'vec3'>) => modelWorldMatrix.mul(vec4(direction, 0)).xyz.toVarying().normalize()
 
 /**
  * Planet surface material — an unlit node material that shades analytically like the
@@ -217,12 +204,12 @@ const bodyToWorld = (direction: Node<'vec3'>) => modelWorldMatrix.mul(vec4(direc
  *    shell (AtmosphereGlowMaterial).
  *  - Bodies with terrain get the light curve of airless dust instead, on the slope of the ground.
  *
- * `relief` is for terrain tiles (see terrain/tileMesh.ts): each mesh keeps its tile in
- * `userData.tile`, and the material's `userData` is a `TileBlending`.
+ * `relief` is for terrain tiles, see terrain/drawnTiles.ts.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief = false): MeshBasicNodeMaterial {
+export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
+  const { slope, up } = relief ? placeTiles(material, relief) : { slope: normalWorldGeometry, up: normalWorldGeometry }
   const albedo = map ? texture(map) : color(body.color)
 
   if (body.emissive) {
@@ -232,8 +219,6 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
 
   const sunDirection = uniform(new Vector3(1, 0, 0))
   material.userData.sunDirection = sunDirection
-  const slope = relief ? blendIntoParent(material, body.radius) : normalWorldGeometry
-  const up = relief ? bodyToWorld(attribute<'vec3'>('up', 'vec3')) : normalWorldGeometry
   const sunOrientation = up.dot(sunDirection)
   let dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
   if (body.hasTerrain) {
@@ -311,24 +296,24 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   return material
 }
 
-function PlanetMaterial({ body, map, rim }: { body: BodyMeta; map: Texture | null; rim: RimMode }) {
+function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Texture | null; rim: RimMode; relief?: Relief }) {
   const materialRef = useRef<MeshBasicNodeMaterial>(null)
-  const material = useMemo(() => buildPlanetMaterial(body, map, rim), [body, map, rim])
+  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief), [body, map, rim, relief])
   useEffect(() => () => material.dispose(), [material])
   useSunDirectionUniform(body.id, materialRef)
   return <primitive object={material} attach="material" ref={materialRef} />
 }
 
-export function BodyMaterial({ body, rim = 'limb' }: BodyMaterialProps) {
+export function BodyMaterial({ body, rim = 'limb', relief }: BodyMaterialProps) {
   if (body.texture) {
-    return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} />
+    return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} relief={relief} />
   }
-  return <PlanetMaterial body={body} map={null} rim={rim} />
+  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} />
 }
 
-function TexturedBodyMaterial({ body, texture: textureUrl, rim }: BodyMaterialProps & { texture: string; rim: RimMode }) {
+function TexturedBodyMaterial({ body, texture: textureUrl, rim, relief }: BodyMaterialProps & { texture: string; rim: RimMode }) {
   const map = useTexture(textureUrl, configureSurfaceTexture)
-  return <PlanetMaterial body={body} map={map} rim={rim} />
+  return <PlanetMaterial body={body} map={map} rim={rim} relief={relief} />
 }
 
 /**

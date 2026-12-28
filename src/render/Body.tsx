@@ -20,7 +20,9 @@ import {
   shouldUseBodySprite,
   spriteWorldSize,
 } from './lod'
-import { orbitalPlanetSurfaceRenderDecision } from './terrain/terrainLodPolicy'
+import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles'
+import type { TerrainTilesHandle } from './terrain/PlanetTerrainTiles'
+import { UNDER_TILES } from './terrain/terrainLodPolicy'
 import { createBodySurfaceGeometry } from './bodySurfaceGeometry'
 
 // Bodies swap to their marker sprite below this projected radius. Kept low
@@ -57,6 +59,7 @@ export function Body({ bodyId }: BodyProps) {
   const spriteRef = useRef<Sprite>(null)
   const lightRef = useRef<PointLight>(null)
   const atmosphereRef = useRef<Mesh>(null)
+  const tilesRef = useRef<TerrainTilesHandle>(null)
   const camera = useThree((s) => s.camera)
   const viewport = useThree((s) => s.size)
   const body = useTrajectoriesStore((s) => s.bodies[bodyId])
@@ -123,12 +126,6 @@ export function Body({ bodyId }: BodyProps) {
       radiusPx,
       body.emissive ? EMISSIVE_MESH_THRESHOLD_PX : MESH_THRESHOLD_PX,
     )
-    const surfaceDecision = orbitalPlanetSurfaceRenderDecision({
-      bodyRadius: body.radius,
-      cameraDistance: distanceToCamera,
-      fovRadians: fov,
-      viewportHeight: viewport.height,
-    })
 
     let suppressSprite = false
     if (useSprite && body.parentId) {
@@ -153,7 +150,6 @@ export function Body({ bodyId }: BodyProps) {
       }
     }
 
-    mesh.visible = !useSprite && surfaceDecision.showFallbackSphere
     sprite.visible = useSprite && !suppressSprite
     // The atmosphere halo rides with the body (unrotated) and shows whenever the
     // planet is a 3D body — both base-sphere and terrain-tile ranges, not just when
@@ -163,7 +159,7 @@ export function Body({ bodyId }: BodyProps) {
       atmosphereRef.current.visible = !useSprite
     }
     if (spinGroup) {
-      spinGroup.visible = mesh.visible
+      spinGroup.visible = !useSprite
       spinGroup.rotation.set(
         ...bodySurfaceOrientationEuler({
           rotationPhase: body.rotationPhase,
@@ -172,6 +168,7 @@ export function Body({ bodyId }: BodyProps) {
           axialTilt: body.axialTilt,
         }),
       )
+      mesh.scale.setScalar(tilesRef.current?.update(spinGroup) ? UNDER_TILES : 1)
     }
     const spriteSize = spriteWorldSize(
       body.emissive ? EMISSIVE_SPRITE_SIZE_PX : SPRITE_SIZE_PX,
@@ -198,6 +195,7 @@ export function Body({ bodyId }: BodyProps) {
           <RotationLine radius={body.radius} />
         )}
       </group>
+      <PlanetTerrainTiles ref={tilesRef} body={body} />
       {body.atmosphereRender && (
         <mesh ref={atmosphereRef}>
           <sphereGeometry args={[body.radius + body.atmosphereRender.shellHeight, 64, 32]} />

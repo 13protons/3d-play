@@ -14,10 +14,8 @@ import { OrbitPrediction } from './OrbitPrediction';
 import { VehicleMarker } from './VehicleMarker';
 import { VehicleOrbitPrediction } from './VehicleOrbitPrediction';
 import { CameraRig } from './CameraRig';
-import { RENDER_LAYERS } from './renderLayers';
 import { PerfLogger } from './PerfLogger';
 import { countRender } from './perfCounters';
-import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles';
 
 // Makes the 3px orbit line clickable within about 8px. An invisible wider line would do it
 // too, but a transparent fat line makes three copy the whole frame.
@@ -63,13 +61,6 @@ export function Scene() {
         <Body
           key={id}
           bodyId={id}
-        />
-      ))}
-      {bodyIds.map((id) => (
-        <PlanetTerrainTiles
-          key={`terrain-${id}`}
-          bodyId={id}
-          renderLayer={RENDER_LAYERS.baseBody}
         />
       ))}
       {bodyIds.map((id) => (

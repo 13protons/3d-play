@@ -1,4 +1,9 @@
 import type { Vector3 } from 'three'
+import type { Vec3 } from '../sim/terrain/cube'
+import type { TerrainTile } from '../sim/terrain/messages'
+import { heightAt } from '../sim/terrain/tile'
+
+const LEAST_CAMERA_HEIGHT = 5
 
 /**
  * Push a point radially out to a sphere's surface if it's inside it; leave it alone
@@ -24,4 +29,9 @@ export function clampOutsideSphere(
     const scale = minRadius / distance
     point.set(centerX + dx * scale, centerY + dy * scale, centerZ + dz * scale)
   }
+}
+
+/** How near a body's centre the camera may come; `tile` is the ground held in the body-fixed `direction`, if any. */
+export function leastCameraRadius(radius: number, direction: Vec3, tile: TerrainTile | undefined): number {
+  return radius + (tile ? heightAt(tile, direction) : 0) + LEAST_CAMERA_HEIGHT
 }
