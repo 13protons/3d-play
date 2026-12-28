@@ -16,7 +16,7 @@ import { forgetFarGround } from '../../sim/vehicle/terrainContact'
 import { pauseSim, resumeSim, startSimWithScenario, stepSim, stopSim } from '../bridge'
 import { closeContact, isGroundReady, lookAhead, openContact, type Craft } from '../contactGround'
 import { useInputStore } from '../input'
-import { closeTerrain, terrain } from '../terrain'
+import { closeTerrain, isGroundInTrouble, terrain } from '../terrain'
 import { useTrajectoriesStore } from '../trajectories'
 
 // Minutes of flight with three real workers: over a second each, and several on a busy machine.
@@ -70,6 +70,7 @@ class FakeWorker {
   readonly name: string
   readonly posted: Message[] = []
   onmessage: ((event: { data: unknown }) => void) | null = null
+  onerror: ((event: { message: string }) => void) | null = null
   alive = true
   /** Whether replies wait. */
   stuck = false
@@ -291,6 +292,7 @@ describe('starting at a body with ground', () => {
     await vi.waitFor(async () => { await pass(FRAME); if (!waiting()) throw new Error('Not waiting') }, { timeout: 5000, interval: 1 })
     await pass(1000)
     expect(failures).toBeGreaterThan(950)
+    expect(isGroundInTrouble()).toBe(true)
     stopSim()
     await pass(1000)
     const { length } = workers
@@ -307,6 +309,21 @@ describe('starting at a body with ground', () => {
     expect(workers.map(({ name }) => name)).toEqual(['orbital', 'vehicle'])
     expect(sent('vehicle', 'init')[0]).not.toHaveProperty('bodyGround')
   })
+})
+
+it('stops the clock and says so when the vehicle worker fails', async () => {
+  await started({ height: 100_000, across: 1650 })
+  worker('vehicle').onerror!({ message: 'broken' })
+  expect(complaints.mock.calls.splice(0).flat()).toContain('broken')
+  expect(store().flightFailed).toBe(true)
+  const [time, count] = [store().getSimTime(), advances().length]
+  await pass(1000)
+  resumeSim()
+  await pass(1000)
+  expect(store().getSimTime()).toBe(time)
+  expect(advances()).toHaveLength(count)
+  stopSim({ preserveScene: true })
+  expect(store().flightFailed).toBe(false)
 })
 
 describe('waiting for ground', () => {

@@ -416,6 +416,13 @@ export async function startSimWithScenario(scenario: {
       { type: 'module' },
     )
 
+    vehicleWorker.onerror = (e) => {
+      console.error('The vehicle worker failed:', e.message)
+      if (animFrameId !== null) cancelAnimationFrame(animFrameId)
+      setWaitingForTerrain(false)
+      useTrajectoriesStore.setState({ flightFailed: true })
+    }
+
     vehicleWorker.onmessage = (e: MessageEvent) => {
       const msg = e.data
       if (msg.type === 'vehicle-trajectories') {
@@ -789,6 +796,7 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   latestOrbitalCurves = []
   closeContact()
   setWaitingForTerrain(false)
+  useTrajectoriesStore.setState({ flightFailed: false })
   bodySurfaceMap.clear()
   if (activeVehicleId) useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
   useManeuverStore.getState().reset()

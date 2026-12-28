@@ -29,6 +29,11 @@ export function groundUnder(bodyId: string, direction: Vec3): TerrainTile | unde
   return client?.under(bodyId, direction)
 }
 
+/** Whether ground asked for is late because something went wrong, or no worker could be started for it. */
+export function isGroundInTrouble(): boolean {
+  return !client || client.error !== null
+}
+
 export function closeTerrain(): void {
   client?.close()
   client = null

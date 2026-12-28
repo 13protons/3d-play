@@ -24,6 +24,7 @@ import { heightAt } from '../sim/terrain/tile'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity } from '../sim/vehicle/thrust'
+import { ClockTrouble } from './ClockTrouble'
 import { ManeuverPanel } from './ManeuverPanel'
 import { NavballCluster } from './Navball'
 import { computeForceLoadRatio } from './navballInstrumentMath'
@@ -90,6 +91,7 @@ export function HUD() {
           {(waitingForTerrain || warpLimited) && (
             <div style={{ opacity: 0.6, fontSize: 11 }}>{waitingForTerrain ? 'LOADING TERRAIN' : 'max this close'}</div>
           )}
+          <ClockTrouble />
         </div>
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>FOLLOWING</div>

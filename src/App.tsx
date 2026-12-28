@@ -7,6 +7,7 @@ import { loadBodyResolveMeta, startSim, startSimWithScenario, stopSim } from './
 import { loadScene } from './state/scenarioStorage';
 import { resolveScene } from './data/sceneDraft';
 import { MainMenu } from './ui/MainMenu';
+import { ClockTrouble } from './ui/ClockTrouble';
 import { HudTestPage } from './ui/HudTestPage';
 import { Flight } from './modes/Flight';
 import { SceneList } from './modes/SceneList';
@@ -240,32 +241,40 @@ function LoadingMission({ scenarioId }: { scenarioId: string }) {
   return (
     <Shell>
       <div style={{ opacity: 0.6, fontSize: 11 }}>{waitingForTerrain ? 'LOADING TERRAIN' : 'LOADING MISSION'}</div>
-      <div>{scenarioId}</div>
+      <div style={{ marginBottom: 24 }}>{scenarioId}</div>
+      <ClockTrouble />
+      <BackToMain />
     </Shell>
   );
 }
 
 function NotFound({ title = 'Not found', detail }: { title?: string; detail?: string }) {
-  const navigate = useNavigate();
   return (
     <Shell>
       <div style={{ fontSize: 28, marginBottom: 8 }}>{title}</div>
       {detail && <div style={{ opacity: 0.65, marginBottom: 24 }}>{detail}</div>}
-      <button
-        onClick={() => navigate(mainPath)}
-        style={{
-          padding: '10px 20px',
-          background: 'rgba(100,180,255,0.15)',
-          color: 'white',
-          border: '1px solid rgba(100,180,255,0.4)',
-          borderRadius: 6,
-          cursor: 'pointer',
-          fontFamily: 'monospace',
-        }}
-      >
-        Back to main
-      </button>
+      <BackToMain />
     </Shell>
+  );
+}
+
+function BackToMain() {
+  const navigate = useNavigate();
+  return (
+    <button
+      onClick={() => navigate(mainPath)}
+      style={{
+        padding: '10px 20px',
+        background: 'rgba(100,180,255,0.15)',
+        color: 'white',
+        border: '1px solid rgba(100,180,255,0.4)',
+        borderRadius: 6,
+        cursor: 'pointer',
+        fontFamily: 'monospace',
+      }}
+    >
+      Back to main
+    </button>
   );
 }
 

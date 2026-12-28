@@ -121,6 +121,8 @@ interface TrajectoriesState {
   maxWarpRate: number
   /** The sim clock is held until the ground has arrived. */
   waitingForTerrain: boolean
+  /** The vehicle worker failed, so the sim clock has stopped for good. */
+  flightFailed: boolean
   lastUpdateWallTime: number
   /** Mirrors the bridge clock's pause flag so the read-side time stops too. */
   paused: boolean
@@ -148,6 +150,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   warpRate: 1,
   maxWarpRate: Infinity,
   waitingForTerrain: false,
+  flightFailed: false,
   lastUpdateWallTime: performance.now(),
   paused: false,
 
@@ -195,11 +198,11 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
     set(waiting ? { waitingForTerrain: true } : { waitingForTerrain: false, lastUpdateWallTime: performance.now() }),
 
   getSimTime: () => {
-    const { simTime, warpRate, lastUpdateWallTime, paused, waitingForTerrain } = get()
-    // While paused, or waiting for ground, the bridge isn't advancing the workers, so freeze the
+    const { simTime, warpRate, lastUpdateWallTime, paused, waitingForTerrain, flightFailed } = get()
+    // While paused, waiting for ground, or failed, the bridge isn't advancing the workers, so freeze the
     // read-side clock too — otherwise wall-clock interpolation marches on and
     // consumers extrapolate stale curves (orbit predictions diverge to escape).
-    if (paused || waitingForTerrain || warpRate > 100) return simTime
+    if (paused || waitingForTerrain || flightFailed || warpRate > 100) return simTime
     // At high warp, worker updates carry enough sim-time per tick
     // that interpolation just causes overshoot. Only interpolate at low warp.
     const wallDelta = (performance.now() - lastUpdateWallTime) / 1000
@@ -216,6 +219,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       warpRate: 1,
       maxWarpRate: Infinity,
       waitingForTerrain: false,
+      flightFailed: false,
       lastUpdateWallTime: performance.now(),
       paused: false,
     }),
