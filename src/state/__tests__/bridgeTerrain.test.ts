@@ -19,6 +19,9 @@ import { useInputStore } from '../input'
 import { closeTerrain, terrain } from '../terrain'
 import { useTrajectoriesStore } from '../trajectories'
 
+// Minutes of flight with three real workers: over a second each, and several on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
+
 type Vec3 = [number, number, number]
 type Message = { type: string; [key: string]: unknown }
 
@@ -475,7 +478,7 @@ describe('the ground asked for', () => {
       }
       expect(isGroundReady(parked, 0.1)).toBe(true)
     }
-  }, 20_000)
+  })
 
   it('starts a craft far taller than any of ours on ground that is all there', async () => {
     await started({ height: 0, powered: true, stretch: 26 })
@@ -504,7 +507,7 @@ describe('the ground asked for', () => {
     expect(relief.held.ready(here, here, 5)).toBe('missing')
     await visit(over(UP))
     expect(relief.held.ready(here, here, 5)).toBe('held')
-  }, 20_000)
+  })
 
   it('lands on the real Moon at the height that is drawn', async () => {
     real.ground = true
