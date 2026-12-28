@@ -26,6 +26,14 @@ describe('landing mission', () => {
     expect(status()).toBe('failed')
   })
 
+  it('fails when the craft is lost after a landing', () => {
+    report('moon', 'landed')
+    report('moon', 'flying')
+    expect(status()).toBe('success')
+    report('moon', 'crashed')
+    expect(status()).toBe('failed')
+  })
+
   it('stays inactive when the scenario has no mission', () => {
     useMissionStore.getState().start(null)
     report('moon', 'crashed')

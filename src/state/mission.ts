@@ -10,7 +10,7 @@ interface MissionState {
   mission: Mission | null
   status: 'active' | 'success' | 'failed'
   start: (mission: Mission | null) => void
-  /** Feed the craft's current surface state; the first result sticks. */
+  /** Feed the craft's current surface state; only a crash can follow a landing, as the flight goes on. */
   report: (bodyId: string, surfaceState: 'flying' | 'landed' | 'crashed') => void
 }
 
@@ -20,7 +20,7 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   start: (mission) => set({ mission, status: 'active' }),
   report: (bodyId, surfaceState) => {
     const { mission, status } = get()
-    if (!mission || status !== 'active') return
+    if (!mission || status === 'failed') return
     if (surfaceState === 'crashed') set({ status: 'failed' })
     if (surfaceState === 'landed' && bodyId === mission.landOn) set({ status: 'success' })
   },

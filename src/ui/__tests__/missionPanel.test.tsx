@@ -26,7 +26,7 @@ describe('MissionPanel', () => {
 
   it('shows a dialog after a crash', () => {
     const { markup, box, buttons } = panel('failed')
-    expect(markup).toContain('Mission failed')
+    expect(markup).toContain('The craft was destroyed')
     expect(box).toContain('top:30%')
     expect(box).toContain('pointer-events:auto')
     expect(buttons.map(([label]) => label)).toEqual(['Try again', 'Exit to Menu'])

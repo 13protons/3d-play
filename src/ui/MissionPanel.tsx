@@ -31,11 +31,10 @@ export function MissionPanel({ onRetry, onExit }: { onRetry: () => void; onExit:
       }}
     >
       <div style={{ color, fontSize: failed ? 20 : 13 }}>
-        {success ? `Mission complete: ${mission.title}` : failed ? 'Mission failed' : mission.title}
+        {success ? `Mission complete: ${mission.title}` : failed ? 'The craft was destroyed' : mission.title}
       </div>
-      {failed && <div style={{ margin: '8px 0 16px' }}>The craft was destroyed on impact.</div>}
       {status !== 'active' && (
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 6 }}>
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: failed ? 16 : 6 }}>
           <button type="button" onClick={onRetry} style={{ pointerEvents: 'auto' }}>{success ? 'Fly again' : 'Try again'}</button>
           <button type="button" onClick={onExit} style={{ pointerEvents: 'auto' }}>Exit to Menu</button>
         </div>
