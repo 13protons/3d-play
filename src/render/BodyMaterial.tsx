@@ -28,6 +28,8 @@ import {
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
 import type { BodyMeta } from '../state/trajectories'
+import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
+import type { CraftUniforms } from './craftShadow'
 import { LOW_SUN_LIFT } from './lighting'
 import type { Relief } from './terrain/drawnTiles'
 
@@ -268,7 +270,13 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   // concentric (sep ≤ diffAng) → full cover; 1 when clear (sep ≥ sumAng).
   // Invert for coverage.
   const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide)
-  const sunlight = coverage.oneMinus()
+  let sunlight: Node<'float'> = coverage.oneMinus()
+  if (relief?.finestWithin) {
+    const craft = craftUniforms()
+    material.userData.craft = craft
+    // Fades as the sun sets, when the ground may still be lit by the sky.
+    sunlight = sunlight.mul(mix(1, sunPastCraft(craft, sunDirection, sunAngularRadius), sunOrientation.smoothstep(0, 0.02)))
+  }
 
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
 
@@ -303,6 +311,11 @@ function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Textu
   const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief), [body, map, rim, relief])
   useEffect(() => () => material.dispose(), [material])
   useSunDirectionUniform(body.id, materialRef)
+  // For its shadow on the ground of its own view.
+  useFrame(() => {
+    const craft = materialRef.current?.userData.craft as CraftUniforms | undefined
+    if (craft) followCraft(craft)
+  })
   return <primitive object={material} attach="material" ref={materialRef} />
 }
 

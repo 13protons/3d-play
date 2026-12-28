@@ -29,6 +29,7 @@ import {
 import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
 import { CraftDebugAxes } from './CraftDebugAxes';
+import { SINGLE_BODY } from './craftShadow';
 import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
 import { clampOutsideSphere, leastCameraRadius } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
@@ -355,13 +356,12 @@ function VehicleMesh() {
     return <Vessel vehicleId={vehicleId} />;
   }
 
-  // 150 t of propellant behind 10 m² of front, as in the scenarios that have such a craft.
   // shortcut: a point mass touches the ground with its centre, so this stands on that point and turns about
   // its foot; give the craft a length in VehicleStructure.singleBody when it should turn about its middle.
   return (
     <group ref={groupRef}>
-      <mesh position={[0, 0, 8]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[1.4, 1.8, 16, 16]} />
+      <mesh position={[0, 0, SINGLE_BODY.length / 2]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[1.4, SINGLE_BODY.radius, SINGLE_BODY.length, 16]} />
         <meshStandardMaterial color='#cccccc' />
       </mesh>
       <mesh
