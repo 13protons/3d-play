@@ -16,7 +16,9 @@ const LONGEST_STRIDE = 4
 const HELD_PRECISION = 1e-3
 /** Metres above the ground at which a craft that was held on it has left it. */
 const LEFT_GROUND = 0.01
-/** Radians between the normals of two rounds that agree on a footing. */
+/** Rounds to find a footing in: a craft at rest needs one or two, a new contact on tight ground most of them. */
+const FOOTING_ROUNDS = 40
+/** Radians between the last two normals that still count as one footing. */
 const SETTLED = 0.01
 /** Radians that rounding may turn a normal. */
 const ROUNDING = 1e-5
@@ -96,12 +98,15 @@ export function startFooting(relief: Relief, { position, velocity }: GroundState
   }
   if (!atReference && length(position) - length(ground) > clearance) return null
   if (relief.held.ready(ground, liftOver(ground, 1), clearance) === 'missing') tellMissing(relief)
-  return stand(relief, liftOver(ground, clearance), clearance)?.footing ?? null
+  const footing = stand(relief, liftOver(ground, clearance), clearance)?.footing
+  // One that climbs out is put on top in its first step, as in flight.
+  return footing && vec3Dot(velocity, footing.normal) <= speedThreshold ? footing : null
 }
 
 export function tooFast(velocity: Vec3, normal: Vec3, speedThreshold: number): boolean {
   const along = vec3Dot(velocity, normal)
-  return Math.abs(along) > speedThreshold || length(vec3Sub(velocity, vec3Scale(normal, along))) > speedThreshold
+  // Moving away is no impact.
+  return -along > speedThreshold || length(vec3Sub(velocity, vec3Scale(normal, along))) > speedThreshold
 }
 
 /**
@@ -125,6 +130,8 @@ export function meetGround(
   if (touch) {
     const stance = stand(relief, touch.position, clearance) ?? { footing: upright(touch.point), steep: false }
     footing = stance.footing
+    // Ground that arrived over a craft on its way up: no impact.
+    if (touch.inside && vec3Dot(touch.velocity, footing.normal) > 0) return heldUp(footing, end.velocity, clearance)
     const crashed = tooFast(touch.velocity, footing.normal, speedThreshold) || stance.steep
     // Straight above where it hit, as this contact was found; square to a steep slope it would jump aside.
     if (crashed) return { type: 'crashed', footing: upright(touch.point), time: touch.time }
@@ -143,7 +150,7 @@ export function meetGround(
   if (above > HELD_PRECISION || vec3Dot(end.velocity, normal) >= 0) {
     return { type: 'flying', footing: thrustProducing && above < LEFT_GROUND ? footing : null }
   }
-  const stance = stand(relief, end.position, clearance)
+  const stance = stand(relief, end.position, clearance, thrustProducing ? normal : undefined)
   if (!stance) return { type: 'flying', footing: null }
   const { footing: next, steep } = stance
   if (tooFast(end.velocity, normal, speedThreshold) || steep) return { type: 'crashed', footing: next, time: endTime }
@@ -209,33 +216,39 @@ function firstTouch(
 
 /**
  * How a craft stands with its centre here: square to the ground its foot is on. On a bump or in a
- * hollow tighter than its clearance no spot fits, so it stands upright over the ground straight
- * below, and that ground alone tells whether it is steep. Slopes are measured over ±2 m.
+ * hollow tighter than its clearance no spot fits, and in one hardly wider only a steep spot well aside.
+ * Unless it slid there from its `known` normal, it then stands upright over the ground straight below.
+ * A steep spot beside level ground does not wreck it. Slopes are measured over ±2 m.
  */
-function stand(relief: Relief, centre: Vec3, clearance: number): { footing: Footing; steep: boolean } | null {
-  const footing = findFooting(relief, centre, clearance)
-  if (footing) return { footing, steep: isSteep(footing) }
-  const point = groundBelow(relief, centre)
-  return point && { footing: upright(point), steep: isSteep(footingAt(relief, point)!) }
+function stand(relief: Relief, centre: Vec3, clearance: number, known = upright(centre).normal): { footing: Footing; steep: boolean } | null {
+  const below = footingAt(relief, centre)
+  if (!below) return null
+  const footing = findFooting(relief, centre, clearance, known)
+  const steep = isSteep(below) && (!footing || isSteep(footing))
+  const fits = footing && (steep || vec3Dot(footing.normal, known) > LEVEL_ENOUGH)
+  return { footing: fits ? footing : upright(below.point), steep }
 }
 
-/** The footing whose normal leads to a centre: beside the ground straight below it, on a slope. Null if none settles. */
-function findFooting(relief: Relief, centre: Vec3, clearance: number): Footing | null {
-  const ground = groundBelow(relief, centre)
-  let footing = ground && footingAt(relief, ground)
-  let turn = SETTLED
-  for (let round = 0; round < 4 && footing; round++) {
-    const { normal }: Footing = footing
+/**
+ * The footing whose normal leads to a centre: beside the ground straight below it, on a slope. Null if
+ * none settles. From the normal `known` before, a craft that has not moved gets the footing it had.
+ */
+function findFooting(relief: Relief, centre: Vec3, clearance: number, known = upright(centre).normal): Footing | null {
+  let normal = known
+  let turn = Infinity
+  for (let round = 0; round < FOOTING_ROUNDS; round++) {
     const foot = vec3Sub(centre, vec3Scale(normal, clearance))
     const above = heightAlong(relief, foot, normal)
-    footing = above === null ? null : footingAt(relief, vec3Sub(foot, vec3Scale(normal, above)))
+    const footing = above === null ? null : footingAt(relief, vec3Sub(foot, vec3Scale(normal, above)))
     if (!footing) return null
     const next = length(vec3Sub(footing.normal, normal))
+    if (next < ROUNDING || (round === FOOTING_ROUNDS - 1 && next < SETTLED)) return footing
     // Rounds that turn it ever more would run off to the steep sides of a hollow.
-    if (round > 0 && next > Math.max(turn, ROUNDING)) return null
+    if (next > turn) return null
     turn = next
+    normal = footing.normal
   }
-  return turn < SETTLED ? footing : null
+  return null
 }
 
 function upright(point: Vec3): Footing {

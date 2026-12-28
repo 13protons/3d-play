@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFile } from 'node:fs/promises'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import moonManifest from '../../../public/data/bodies/moon/manifest.json'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
@@ -6,11 +8,14 @@ import { fromBodyFixed, toBodyFixed } from '../terrain/bodyFrame'
 import { HeldGround } from '../terrain/contact'
 import { faceToDirection, tileAt, tileKey, tileParent } from '../terrain/cube'
 import type { TileId } from '../terrain/cube'
+import { openGround } from '../terrain/ground'
 import type { Ground } from '../terrain/ground'
 import type { TerrainTile } from '../terrain/messages'
 import { FINEST_LEVEL } from '../terrain/select'
-import { buildTile } from '../terrain/tile'
+import { buildTile, pointSpacing, TILE_SEGMENTS, tilePoint } from '../terrain/tile'
 import type { PartDefinition } from '../vehicle/parts'
+import { meetGround } from '../vehicle/terrainContact'
+import type { Footing, GroundState } from '../vehicle/terrainContact'
 import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 
 type Vec3 = [number, number, number]
@@ -462,20 +467,41 @@ describe('on ground with relief', () => {
     expect(surfaceState()).toBe('flying')
   })
 
-  it('puts a craft that ground arrives over on top of it', () => {
+  it.each([[0, 2], [0, 100], [0.001, 20]])('puts a craft that ground arrives over on top of it, and at throttle %d lets it climb on at %d m/s', (power, rate) => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const tiles = tilesOf(flat(-2000))
-    for (const [rate, state] of [[2, 'landed'], [100, 'crashed']] as const) {
-      // Rising, but from well inside.
+    for (const tiles of [tilesOf(flat(-2000)), tilesOf(slope(20))]) {
       start(at(PLACE, -2050), falling(-rate), [])
+      throttle(power)
+      advance()
+      send({ type: 'ground', tiles })
+      const before = speed()
       advance()
       expect(surfaceState()).toBe('flying')
-      send({ type: 'ground', tiles })
-      advance()
-      expect(surfaceState()).toBe(state)
-      expectStanding(tiles)
+      expect(altitude(centre()) - drawn(tiles).height(centre())!).toBeGreaterThan(clearance() - 0.001)
+      expect(size(plus(speed(), before, -1))).toBeLessThan(0.1)
     }
     errors.mockRestore()
+  })
+
+  it('wrecks one that ground arrives over while it sinks or crosses fast', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const tiles = tilesOf(flat(-2000))
+    for (const velocity of [falling(20), plus(falling(1), DOWNHILL, 100)]) {
+      start(at(PLACE, -2050), velocity, [])
+      advance()
+      send({ type: 'ground', tiles })
+      advance()
+      expectWreck(tiles)
+    }
+    errors.mockRestore()
+  })
+
+  it('lets a craft that starts in the ground climb out of it', () => {
+    start(at(PLACE, -2050), falling(-20), tilesOf(flat(-2000)))
+    advance()
+    expect(surfaceState()).toBe('flying')
+    expect(size(speed())).toBeGreaterThan(19)
+    expect(altitude(centre()) + 2000).toBeGreaterThan(clearance() - 0.001)
   })
 
   it('puts it on top under full power too, and lets it lift off from there', () => {
@@ -555,15 +581,105 @@ describe('on ground with relief', () => {
     }
   })
 
+  /** Lands, then gives too little power to lift. How far it has come every sixth of a second, up to a crash. */
+  function creep(position: Vec3, tiles: TerrainTile[], rate: number, seconds: number): number[] {
+    const heading = unit(position).map((value) => -value) as Vec3
+    start(position, heading, tiles)
+    fly(6)
+    if (surfaceState() !== 'landed') return []
+    const from = centre()
+    throttle(0.001)
+    const path: number[] = []
+    for (let n = 0; n < seconds * 6 && surfaceState() !== 'crashed'; n++) {
+      fly(1 / 6, 1 / rate)
+      path.push(size(plus(centre(), from, -1)))
+    }
+    return path
+  }
+  /** Within 5 cm: a crash is only seen at the end of a step, and the craft moves at up to 1 m/s. */
+  const expectSamePath = (path: number[], other: number[], what: unknown) => {
+    expect([what, path.length]).toEqual([what, other.length])
+    path.forEach((distance, n) => expect(Math.abs(distance - other[n]), `${what} at ${(n + 1) / 6} s`).toBeLessThan(0.05))
+  }
+
+  it.each([[8, 0.25, 1], [16, 0.35, 4]])('goes as far in a time on %d m waves at any frame rate', (wave, steepest, seconds) => {
+    const k = 2 * Math.PI / wave
+    let landings = 0
+    for (let phase = 0.13; phase < wave; phase += wave / 8) {
+      const tiles = tilesOf((direction) => -2000 + steepest / k * Math.sin(k * (downhillOf(direction) - phase)), 3)
+      const [at30, at60, at144] = [30, 60, 144].map((rate) => creep(above(2), tiles, rate, seconds))
+      if (at30.length > 0) landings++
+      expectSamePath(at60, at30, phase)
+      expectSamePath(at144, at30, phase)
+    }
+    expect(landings).toBeGreaterThan(2)
+  })
+
+  it('does not move a craft that has not moved, however often its footing is found again', () => {
+    const k = 2 * Math.PI / 8
+    for (let phase = 0; phase < 8; phase++) {
+      const relief = { held: drawn(tilesOf((direction) => -2000 + 0.25 / k * Math.sin(k * (downhillOf(direction) - phase)), 3)), radius: RADIUS, spin }
+      const craft = { startTime: 0, endTime: 1 / 144, clearance: 3, thrustProducing: true, speedThreshold: 10 }
+      const settle = (state: GroundState, footing: Footing | null) => {
+        const outcome = meetGround(relief, { ...craft, start: state, end: state, footing })
+        if (outcome.type !== 'flying' || !outcome.held) throw new Error(outcome.type)
+        return { footing: outcome.footing, position: outcome.held.position }
+      }
+      const sinking = unit(PLACE).map((value) => value * -0.01) as Vec3
+      const height = relief.held.height(PLACE)!
+      const first = settle({ position: at(PLACE, height + 3 - 1e-6), velocity: sinking }, null)
+      let now = first
+      for (let n = 0; n < 1000; n++) now = settle({ position: now.position, velocity: sinking }, now.footing)
+      expect(size(plus(now.position, first.position, -1))).toBeLessThan(1e-3)
+    }
+  })
+
+  it('goes as far in a time on generated ground at any frame rate', async () => {
+    const ground = await openGround('moon', moonManifest as never, async (path) => new Uint8Array(await readFile(`public${path}`)).buffer)
+    let landings = 0
+    for (let n = 0; n < 12; n++) {
+      const spread = (seed: number) => Math.sin(seed * 12.9898) * 0.8
+      const place = faceToDirection((['px', 'nx', 'py', 'ny', 'pz', 'nz'] as const)[n % 6], spread(n + 1), spread(n + 1.5))
+      const built = new Map<string, TerrainTile>()
+      const build = async (id: TileId): Promise<TerrainTile> => {
+        const key = tileKey(id, '')
+        const known = built.get(key)
+        if (known) return known
+        const parent = tileParent(id)
+        const from = parent ? await build(parent) : undefined
+        await ground.prepare(id, 2 * pointSpacing(RADIUS, id.lod))
+        const tile = buildTile(ground, id, from ?? null)
+        built.set(key, tile)
+        return tile
+      }
+      const middle = tileAt('moon', place, FINEST_LEVEL)
+      const half = TILE_SEGMENTS / 2
+      for (const i of [-1, 0, 1]) {
+        for (const j of [-1, 0, 1]) {
+          await build(tileAt('moon', tilePoint(middle, half + (half + 1) * i, half + (half + 1) * j), FINEST_LEVEL))
+        }
+      }
+      const tiles = [...built.values()]
+      const over = at(place, drawn(tiles).height(place)! + 6)
+      const [at30, at60, at144] = [30, 60, 144].map((rate) => creep(over, tiles, rate, 2))
+      if (at30.length > 0) landings++
+      expectSamePath(at60, at30, n)
+      expectSamePath(at144, at30, n)
+    }
+    expect(landings).toBeGreaterThan(3)
+  }, 60_000)
+
   it('is not wrecked by a small steep facet, or by a hollow tighter than its clearance', () => {
     const shapes = [
       // Half a metre high and drawn at over 20° over one or two cells.
       (x: number) => 0.5 * Math.exp(-(x ** 2)),
       (x: number) => x ** 2 / 6,
+      // Just wider than its clearance: square to it, the foot would be on a steep spot well aside.
+      (x: number) => x ** 2 / 12,
     ]
     for (const [n, shape] of shapes.entries()) {
       for (let offset = -4; offset <= 4; offset += 0.5) {
-        if (n === 1 && Math.abs(offset) > 0.5) continue
+        if (n > 0 && Math.abs(offset) > n / 2) continue
         for (const power of [0, 0.02]) {
           start(above(1), falling(1), tilesOf((direction) => -2000 + shape(downhillOf(direction) - offset)))
           throttle(power)
