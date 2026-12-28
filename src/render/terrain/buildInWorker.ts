@@ -18,13 +18,19 @@ function start(): Worker {
   }
   started.onerror = ({ message }) => {
     console.error('Building terrain tiles failed:', message)
-    started.terminate()
+    stop(started)
     restarting = setTimeout(() => {
       worker = start()
       for (const [request, { tile, radius }] of waiting) worker.postMessage({ request, tile, radius })
     }, retryDelay(++losses))
   }
   return started
+}
+
+/** Events already on their way would still arrive after `terminate`. */
+function stop(stopped: Worker): void {
+  stopped.onmessage = stopped.onerror = null
+  stopped.terminate()
 }
 
 /** `packTile` in a worker of its own, started on first use. Gives null if the worker is closed first. */
@@ -36,7 +42,7 @@ export function buildInWorker(tile: TerrainTile, radius: number, done: (packed: 
 
 export function closeBuilder(): void {
   clearTimeout(restarting)
-  worker?.terminate()
+  if (worker) stop(worker)
   worker = null
   losses = 0
   const unbuilt = [...waiting.values()]

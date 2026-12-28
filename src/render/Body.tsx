@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import type { Group, Material, Mesh, PointLight, Sprite } from 'three'
-import { Vector3 } from 'three'
+import { LessDepth, LessEqualDepth, Vector3 } from 'three'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useCameraStore } from '../state/camera'
 import { useModeStore } from '../state/mode'
@@ -48,6 +48,9 @@ const CHILD_COLLAPSE_THRESHOLD_PX = 18
 // saturates the core to a hot white centre after tone mapping.
 const EMISSIVE_SPRITE_SIZE_PX = 56
 const EMISSIVE_SPRITE_HDR_GAIN = 2
+// Steps of the depth buffer from a sphere to the tiles over it. Positive is away from the camera, as this
+// view's depth is not reversed.
+const SET_BACK = 4
 
 interface BodyProps {
   bodyId: string
@@ -170,8 +173,13 @@ export function Body({ bodyId }: BodyProps) {
       )
       const tiled = !!tilesRef.current?.update(spinGroup)
       mesh.scale.setScalar(tiled ? UNDER_TILES : 1)
-      // From afar both round to about the same depth, and then the sphere would show through.
-      ;(mesh.material as Material).depthWrite = !tiled
+      // From afar both round to about the same depth, and then the sphere would show through. So it is set
+      // back a few of the smallest steps, yet still hides what is behind it where tiles are missing.
+      const material = mesh.material as Material
+      material.polygonOffset = tiled
+      material.polygonOffsetUnits = SET_BACK
+      // Three reuses a pipeline without looking at the offset, but does look at this.
+      material.depthFunc = tiled ? LessDepth : LessEqualDepth
     }
     const spriteSize = spriteWorldSize(
       body.emissive ? EMISSIVE_SPRITE_SIZE_PX : SPRITE_SIZE_PX,
@@ -191,7 +199,7 @@ export function Body({ bodyId }: BodyProps) {
   return (
     <group>
       <group ref={spinGroupRef}>
-        {/* Before its tiles, as it leaves no depth under them. */}
+        {/* Before its tiles, so that they win where both have the same depth. */}
         <mesh ref={meshRef} renderOrder={-1} geometry={surfaceGeometry}>
           <BodyMaterial body={body} />
         </mesh>

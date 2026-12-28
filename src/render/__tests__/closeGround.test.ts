@@ -6,8 +6,8 @@ import { closeGround } from '../terrain/closeGround'
 
 class FakeWorker {
   static all: FakeWorker[] = []
-  onmessage?: (event: { data: unknown }) => void
-  onerror?: (event: { message: string }) => void
+  onmessage?: ((event: { data: unknown }) => void) | null
+  onerror?: ((event: { message: string }) => void) | null
   posted: { type?: string; request?: number }[] = []
   running = true
   constructor() { FakeWorker.all.push(this) }
@@ -88,6 +88,29 @@ describe('buildInWorker', () => {
     buildInWorker(tile, 1, () => {})
     running()[0].onerror!({ message: 'broken' })
     closeGround()
+    vi.runAllTimers()
+    expect(running()).toEqual([])
+  })
+
+  it('hears nothing more from a worker it has given up', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const done = vi.fn()
+    buildInWorker(tile, 1, done)
+    const [first] = running()
+    const reply = { data: { request: first.posted[0].request, packed: 'packed' } }
+    first.onerror!({ message: 'broken' })
+    first.onerror?.({ message: 'broken again' })
+    first.onmessage?.(reply)
+    expect(done).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    const [second, ...others] = running()
+    expect(others).toEqual([])
+    second.onmessage!(reply)
+    expect(done).toHaveBeenCalledExactlyOnceWith('packed')
+
+    closeGround()
+    second.onerror?.({ message: 'broken' })
+    second.onmessage?.(reply)
     vi.runAllTimers()
     expect(running()).toEqual([])
   })
