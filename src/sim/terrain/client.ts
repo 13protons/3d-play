@@ -105,6 +105,16 @@ export class TerrainClient {
     return latest ?? (want?.drawn && this.fill(want.drawn)) ?? []
   }
 
+  /** All that is held of the latest cover, and of the coarser tiles above it. */
+  covering(id: string): TerrainTile[] {
+    return [...this.wants.get(id)?.latest?.parents.keys() ?? []].flatMap((key) => this.tiles.get(key) ?? [])
+  }
+
+  /** Whether every tile of the latest cover is here, so that waiting brings no more. */
+  isWhole(id: string): boolean {
+    return !!this.wants.get(id)?.latest?.tiles.every((key) => this.tiles.has(key))
+  }
+
   /** The error reached by what `drawable` last gave, in radians. */
   maxErrorRadians(id: string): number | undefined {
     return this.wants.get(id)?.drawn?.maxErrorRadians

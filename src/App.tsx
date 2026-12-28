@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useModeStore } from './state/mode';
+import { useTrajectoriesStore } from './state/trajectories';
 import { loadBodyResolveMeta, startSim, startSimWithScenario, stopSim } from './state/bridge';
 import { loadScene } from './state/scenarioStorage';
 import { resolveScene } from './data/sceneDraft';
@@ -235,9 +236,10 @@ function PlaySceneRoute() {
 }
 
 function LoadingMission({ scenarioId }: { scenarioId: string }) {
+  const waitingForTerrain = useTrajectoriesStore((s) => s.waitingForTerrain);
   return (
     <Shell>
-      <div style={{ opacity: 0.6, fontSize: 11 }}>LOADING MISSION</div>
+      <div style={{ opacity: 0.6, fontSize: 11 }}>{waitingForTerrain ? 'LOADING TERRAIN' : 'LOADING MISSION'}</div>
       <div>{scenarioId}</div>
     </Shell>
   );

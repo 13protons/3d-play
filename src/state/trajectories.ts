@@ -133,6 +133,7 @@ interface TrajectoriesState {
   setVehicleControl: (vehicleId: string, control: VehicleControlMeta) => void
   setWarpRate: (rate: number) => void
   setPaused: (paused: boolean) => void
+  setWaitingForTerrain: (waiting: boolean) => void
   reset: () => void
   /** Interpolated sim time — use this everywhere for consistent positioning. */
   getSimTime: () => number
@@ -190,12 +191,15 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   setPaused: (paused) =>
     set(paused ? { paused: true } : { paused: false, lastUpdateWallTime: performance.now() }),
 
+  setWaitingForTerrain: (waiting) =>
+    set(waiting ? { waitingForTerrain: true } : { waitingForTerrain: false, lastUpdateWallTime: performance.now() }),
+
   getSimTime: () => {
-    const { simTime, warpRate, lastUpdateWallTime, paused } = get()
-    // While paused the bridge isn't advancing the workers, so freeze the
+    const { simTime, warpRate, lastUpdateWallTime, paused, waitingForTerrain } = get()
+    // While paused, or waiting for ground, the bridge isn't advancing the workers, so freeze the
     // read-side clock too — otherwise wall-clock interpolation marches on and
     // consumers extrapolate stale curves (orbit predictions diverge to escape).
-    if (paused || warpRate > 100) return simTime
+    if (paused || waitingForTerrain || warpRate > 100) return simTime
     // At high warp, worker updates carry enough sim-time per tick
     // that interpolation just causes overshoot. Only interpolate at low warp.
     const wallDelta = (performance.now() - lastUpdateWallTime) / 1000
