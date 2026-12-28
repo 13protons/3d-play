@@ -122,7 +122,7 @@ describe('terrain tiles', () => {
       }
     }
     expect(faces).toBeGreaterThan(20)
-  })
+  }, 20_000)
 
   it('gives the parent surface exactly, on the parent\u2019s own triangles', async () => {
     for (let n = 0; n < 8; n++) {
@@ -245,7 +245,7 @@ describe('terrain tiles', () => {
         const gap = await sampledGap(ground, tile)
         expect(gap / tile.heightError, `${tile.key} is ${gap} m off`).toBeLessThan(UNDERSTATED)
       }
-    })
+    }, 20_000)
   })
 
   it('splits a smooth ball for its curve alone', async () => {

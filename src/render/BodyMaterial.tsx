@@ -28,6 +28,7 @@ import {
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
 import type { BodyMeta } from '../state/trajectories'
+import { LOW_SUN_LIFT } from './lighting'
 import type { Relief } from './terrain/drawnTiles'
 
 /**
@@ -225,7 +226,8 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     // As airlessBrightness, dark where the sun is below the horizon however the ground is tilted.
     const sun = slope.dot(sunDirection).saturate()
     const view = slope.dot(cameraPosition.sub(positionWorld).normalize()).saturate()
-    dayStrength = sun.div(sun.add(view).max(1e-4)).add(sun.mul(0.5)).mul(sunOrientation.smoothstep(-0.05, 0.02))
+    const lifted = sun.mul(sunOrientation.saturate().oneMinus().pow(4).mul(LOW_SUN_LIFT).add(1))
+    dayStrength = lifted.div(lifted.add(view).max(1e-4)).add(sun.mul(0.5)).mul(sunOrientation.smoothstep(-0.05, 0.02))
   }
 
   // Cast shadows: dim the lit surface where a sibling body eclipses the sun as

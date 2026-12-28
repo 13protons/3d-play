@@ -127,7 +127,7 @@ async function pass(ms: number, look = () => {}) {
 const unit = (v: Vec3) => v.map((value) => value / Math.hypot(...v)) as Vec3
 const HERE = unit([0.3, 0.5, 0.81])
 /** Height of the ground there. */
-const GROUND = -1682
+const GROUND = -1677
 const EAST = unit([0.81, 0, -0.3])
 const above = (toward: Vec3, height: number, radius = RADIUS) => unit(toward).map((value) => value * (radius + height)) as Vec3
 /** A point this many metres east of HERE. */
@@ -216,7 +216,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     const client = connected(new Network())
     const eye = above(HERE, GROUND + 100)
     client.want(contact(eye, [{ position: above(HERE, GROUND), secondsAhead: 5 }]))
-    client.want(view(eye, { path: [{ position: above(HERE, GROUND), secondsAhead: 5 }] }))
+    client.want(view(eye, { path: [{ position: above(HERE, GROUND), secondsAhead: 5 }], maxTiles: 240 }))
     await pass(4000)
     expect(client.under('moon', HERE)?.id.lod).toBe(16)
     const drawn = client.drawable('view')
@@ -275,7 +275,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     expect(client.error).not.toBeNull()
     expect(client.drawable('view')).toEqual(before)
     const next = along(20, GROUND + 100)
-    client.want(view(next, { path: [{ position: along(20, GROUND), secondsAhead: 2 }] }))
+    client.want(view(next, { path: [{ position: along(20, GROUND), secondsAhead: 2 }], maxTiles: 240 }))
     await pass(5000, () => expect(client.drawable('view').length).toBeGreaterThan(0))
     expect(network.connections).toBe(2)
     expect(client.error).toBeNull()

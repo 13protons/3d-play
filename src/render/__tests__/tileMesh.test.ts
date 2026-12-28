@@ -232,14 +232,32 @@ describe('terrain tile meshes', () => {
 })
 
 describe('airlessBrightness', () => {
+  const degrees = Math.PI / 180
+
   it('is dark at night, full under the sun, and shows a 10° slope at noon', () => {
-    expect(airlessBrightness(0, 1)).toBe(0)
-    expect(airlessBrightness(1, 1)).toBeCloseTo(1, 6)
-    expect(airlessBrightness(Math.cos(0.6), 1)).toBeGreaterThan(airlessBrightness(Math.cos(0.77), 1) * 1.05)
+    expect(airlessBrightness(0, 1, 0)).toBe(0)
+    expect(airlessBrightness(1, 1, 1)).toBeCloseTo(1, 6)
+    expect(airlessBrightness(Math.cos(0.6), 1, 1)).toBeGreaterThan(airlessBrightness(Math.cos(0.77), 1, 1) * 1.05)
   })
 
   it('stays finite and dark where both cosines are 0 or less', () => {
-    expect(airlessBrightness(0, 0)).toBe(0)
-    expect(airlessBrightness(-0.4, -0.2)).toBe(0)
+    expect(airlessBrightness(0, 0, 0)).toBe(0)
+    expect(airlessBrightness(-0.4, -0.2, 0.1)).toBe(0)
+  })
+
+  it('lights level ground far more under a low sun, and leaves a high one as it was', () => {
+    const before = (sun: number, view: number) => sun / (sun + view) + 0.5 * sun
+    for (const view of [0.3, 0.6, 1]) {
+      const low = Math.sin(8 * degrees)
+      expect(airlessBrightness(low, view, low)).toBeGreaterThan(1.6 * before(low, view))
+      // On steep slopes too, whose own angle to the sun is small.
+      for (const sun of [0.05, 0.5, 1]) expect(airlessBrightness(sun, view, Math.sin(60 * degrees)) / before(sun, view)).toBeCloseTo(1, 2)
+    }
+  })
+
+  it('still shows relief under a low sun, and never blooms', () => {
+    const [low, tilted, steep] = [10, 13, 90].map((angle) => Math.sin(angle * degrees))
+    expect(airlessBrightness(tilted, 0.5, low)).toBeGreaterThan(1.1 * airlessBrightness(low, 0.5, low))
+    expect(airlessBrightness(steep, 0, low)).toBeLessThanOrEqual(1.5)
   })
 })
