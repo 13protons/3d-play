@@ -33,13 +33,13 @@ const TRANSPORT_MS = 60
 const BUILD_MS = 5
 
 /** Level ground deep under the reference sphere, within loose bounds; or the real Moon. */
-const real = vi.hoisted(() => ({ ground: false }))
+const real = vi.hoisted(() => ({ ground: false, level: 0 }))
 vi.mock('../../sim/terrain/ground', async (original) => {
   const { openGround } = await original<typeof import('../../sim/terrain/ground')>()
   return {
     openGround: async (...args: Parameters<typeof openGround>): Promise<Ground> => real.ground ? openGround(...args) : {
-      bodyId: args[0], version: 'level', radius: RADIUS, lowest: -3000, highest: 4000,
-      height: () => GROUND, range: () => ({ min: GROUND, max: GROUND }),
+      bodyId: args[0], version: 'level', radius: RADIUS, lowest: Math.min(-3000, real.level), highest: Math.max(4000, real.level),
+      height: () => real.level, range: () => ({ min: real.level, max: real.level }),
       prepare: async () => {}, missing: () => [], fetch: async () => {}, detailBound: () => 0, largestOmitted: () => 0,
     },
   }
@@ -199,6 +199,7 @@ async function until(holds: () => boolean, seconds = 60) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
   real.ground = false
+  real.level = GROUND
   serving = true
   failures = 0
   workers = []
@@ -232,6 +233,29 @@ describe('starting at a body with ground', () => {
     expect((init.groundTiles as TerrainTile[]).map(({ id }) => tileKey(id, ''))).toContain(tileKey(tileAt('moon', at, 16), ''))
     expect(state()).toBe('landed')
     expect(altitude()).toBeCloseTo(GROUND, 1)
+  })
+
+  it.each([9000, 6000, -6000, -9000])('stands a craft from the reference sphere on ground at %i m', async (level) => {
+    real.level = level
+    await started({ height: 0, powered: true })
+    await pass(3000)
+    expect(state()).toBe('landed')
+    expect(waiting()).toBe(false)
+    expect(advances().at(-1)).toBeGreaterThan(2.8)
+    expect(altitude() - store().vehicleControls.craft.groundClearance!).toBeCloseTo(level, 1)
+  })
+
+  it.each([-6000, -9000])('starts a craft in flight high over ground at %i m, and lets it come down', async (level) => {
+    real.level = level
+    await started({ height: 500, climb: -400, across: 100 })
+    expect(state()).toBe('flying')
+    let waited = false
+    await until(() => {
+      waited ||= waiting()
+      return state() === 'crashed'
+    }, 30)
+    expect(waited).toBe(false)
+    expect(altitude()).toBeCloseTo(level, 0)
   })
 
   it('shows that it waits when the terrain worker does not answer, and starts nothing once stopped', async () => {

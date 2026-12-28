@@ -32,9 +32,10 @@ const PIECE = 100
 /** Metres an engine may push the craft off its prediction, at most; it stays inside the 60 m asked for. */
 const MOST_DRIFT = 20
 /**
- * Metres, beside the craft's height, that ground is kept for. Enough for a frame at 10x and 1.7 km/s and the second
- * to spare, down to 6 frames a second. No more, as looking through it costs a microsecond a tile. The vehicle
- * worker must keep more, or it would lack what is held here.
+ * Metres, beside the craft's height over or under it, that ground is kept for. Enough for a frame at 10x and 1.7 km/s
+ * and the second to spare, down to 6 frames a second. No more, as looking through it costs a microsecond a tile. The
+ * vehicle worker measures height from the reference radius, so to never lack what is held here it must keep more than
+ * this and the Moon's deepest or highest ground, some 13 km, together.
  */
 const KEEP_GROUND = 5000
 /** Metres flown between two looks for ground to forget. */
@@ -257,8 +258,10 @@ function want(body: ContactBody, eye: Vec3, path: TerrainInterest['path'], clear
 
 /** Holds the tiles of the interest that are not held yet, and gives them. */
 function takeNew(body: ContactBody, at: Vec3): TerrainTile[] {
-  const reach = KEEP_GROUND + Math.max(0, length(at) - body.radius)
-  const isNear = (tile: TerrainTile) => distanceToTile(at, tile.id, body.radius, tile) <= reach
+  const altitude = length(at) - body.radius
+  // Height from the tile itself: from the reference radius, high or deep ground right under the craft would be too far.
+  const isNear = (tile: TerrainTile) => distanceToTile(at, tile.id, body.radius, tile)
+    <= KEEP_GROUND + Math.max(0, altitude - tile.maxHeight, tile.minHeight - altitude)
   if (!body.forgotAt || length(vec3Sub(at, body.forgotAt)) > FORGET_EVERY) {
     body.forgotAt = at
     // Anew rather than by `keepWithin`, which would take every distance a second time.
