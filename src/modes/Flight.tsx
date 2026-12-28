@@ -18,6 +18,7 @@ import {
 } from '../sim/vehicle/controls'
 import { useAutopilotStore } from '../state/autopilot'
 import {
+  isPressOnButton,
   throttleDirectionForKeyDown,
   throttleDirectionForKeyUp,
   throttlePresetForKeyDown,
@@ -105,6 +106,7 @@ export function Flight() {
         }
         return
       }
+      if (isPressOnButton(e)) return
       if (!shouldProcessFlightControlKey({ paused: pausedRef.current, key: e.key })) return
       const { warpRate, simTime } = useTrajectoriesStore.getState()
       if (e.repeat) return

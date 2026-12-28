@@ -7,6 +7,11 @@ export interface FlightKeyEvent {
   ctrlKey?: boolean
 }
 
+/** Space presses a focused button, as everywhere, so it is not a flight key there. */
+export function isPressOnButton({ key, target }: { key: string; target: unknown }): boolean {
+  return key === ' ' && (target as Partial<Element> | null)?.tagName === 'BUTTON'
+}
+
 export type ThrottlePreset = 'full' | 'cut'
 
 export function throttleDirectionForKeyDown(

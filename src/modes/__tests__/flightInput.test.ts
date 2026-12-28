@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { throttleDirectionForKeyDown, throttleDirectionForKeyUp, throttlePresetForKeyDown } from '../flightInput'
+import { isPressOnButton, throttleDirectionForKeyDown, throttleDirectionForKeyUp, throttlePresetForKeyDown } from '../flightInput'
+
+describe('isPressOnButton', () => {
+  it('leaves Space to a focused button, and nothing else', () => {
+    expect(isPressOnButton({ key: ' ', target: { tagName: 'BUTTON' } })).toBe(true)
+    expect(isPressOnButton({ key: ' ', target: { tagName: 'BODY' } })).toBe(false)
+    expect(isPressOnButton({ key: ' ', target: null })).toBe(false)
+    expect(isPressOnButton({ key: 'z', target: { tagName: 'BUTTON' } })).toBe(false)
+  })
+})
 
 describe('throttleDirectionForKeyDown', () => {
   it('starts throttle-up for plain Z', () => {

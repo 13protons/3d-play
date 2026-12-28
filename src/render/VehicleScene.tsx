@@ -63,11 +63,11 @@ const VEHICLE_VIEW_MAX_DISTANCE_FALLBACK = 2e7;
 // sky stops being convincing. Anything wider is the orbital map's job.
 const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 
-// Closest the vehicle camera may zoom to the craft: just clear of the tallest stack's nose, so
-// it can tuck in low and beside the rocket to angle up toward the sky — the surface sphere clamp
-// still stops it at the ground, so it can't break the ground plane. (Orbit-around-the-craft can't
-// fully reach the zenith; this just gets as close as the geometry allows.)
-const VEHICLE_VIEW_MIN_DISTANCE = 16;
+// Closest the vehicle camera may zoom to the craft's centre of mass: just clear of the farthest end of
+// any craft, the bell of the lifter with an empty first stage, 17.2 m away. So it can tuck in low and
+// beside the rocket to angle up toward the sky; `orbitOverGround` stops it at the ground.
+// (Orbit-around-the-craft can't fully reach the zenith; this just gets as close as the geometry allows.)
+const VEHICLE_VIEW_MIN_DISTANCE = 18;
 
 // Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
 // toward the south) and height (along radial-out) from the tracked point — the craft's
