@@ -24,10 +24,13 @@ const SETTLED = 0.01
 const ROUNDING = 1e-5
 /** Metres its centre may be under the ground and still climb out. */
 const DEEPEST_LIFT_OFF = 1
-/** Metres, beside the craft's own height, that ground is kept for. */
-const KEEP_GROUND = 100_000
+/**
+ * Metres, beside the craft's height over the reference radius, that ground is kept for. It must stay above what
+ * `contactGround.ts` keeps and the deepest or highest ground together, as that never sends a tile twice.
+ */
+const KEEP_GROUND = 25_000
 /** Metres flown between two looks for ground to forget. */
-const FORGET_EVERY = 10_000
+const FORGET_EVERY = 2_000
 
 /** The ground of one body with relief. */
 export interface Relief {

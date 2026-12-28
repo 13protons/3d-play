@@ -754,7 +754,7 @@ describe('on ground with relief', () => {
     expect(surfaceState()).toBe('crashed')
     expectStanding(tiles)
     expect(keep).toHaveBeenCalledTimes(1)
-    expect(keep.mock.calls[0][1]).toBeCloseTo(100_000)
+    expect(keep.mock.calls[0][1]).toBeCloseTo(25_000)
     keep.mockRestore()
   })
 
