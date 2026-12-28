@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import moonManifest from '../../../public/data/bodies/moon/manifest.json'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
 import ascent from '../../../public/data/scenarios/two-stage-ascent.json'
+import { evaluateCurve } from '../curves'
 import { fromBodyFixed, toBodyFixed } from '../terrain/bodyFrame'
 import { HeldGround } from '../terrain/contact'
 import { faceToDirection, tileAt, tileKey, tileParent } from '../terrain/cube'
@@ -222,6 +223,42 @@ describe('on ground with relief', () => {
   const throttle = (value: number) => send({ type: 'set-throttle', value })
   const above = (metres: number, height = -2000) => at(PLACE, height + 6.4 + metres)
   const falling = (rate: number) => up.map((value) => -value * rate) as Vec3
+
+  /** The craft is drawn up to two steps after its latest curve ends; how far off its place that puts it. */
+  const drawnOff = (step: number) => Math.max(...[1, 2].map((late) => {
+    const t = time + late * step
+    return size(plus(toBodyFixed(plus(evaluateCurve(lastCurve(), t) as Vec3, moonAt(t), -1), spin, t), centre(), -1))
+  }))
+
+  describe.each([1, 10])('drawn late at %ix', (warp) => {
+    const step = warp / 60
+
+    it.each([['a landing', 8, 'landed'], ['a crash', 2500, 'crashed']] as const)('%s leaves the craft in its place', (_, rate, state) => {
+      start(above(rate * 5.5 * step), falling(rate), tilesOf(flat(-2000)))
+      if (warp > 1) send({ type: 'set-warp', rate: warp })
+      while (surfaceState() === 'flying') advance(step)
+      expect(surfaceState()).toBe(state)
+      expect(drawnOff(step)).toBeLessThan(0.01)
+    })
+
+    it('staging on the ground leaves the craft in its place', () => {
+      start(above(2), falling(1), tilesOf(slope(10)))
+      fly(6)
+      if (warp > 1) send({ type: 'set-warp', rate: warp })
+      send({ type: 'stage' })
+      advance(step)
+      expect(surfaceState()).toBe('landed')
+      expect(drawnOff(step)).toBeLessThan(0.01)
+    })
+  })
+
+  it('a touchdown under power, drawn late, leaves the craft in its place', () => {
+    start(above(1), falling(8), tilesOf(flat(-2000)))
+    throttle(0.02)
+    while (Math.abs(dot(speed(), up)) > 0.01) advance(1 / 60)
+    expect(surfaceState()).toBe('flying')
+    expect(drawnOff(1 / 60)).toBeLessThan(0.01)
+  })
 
   it('lands on ground 2 km below the reference sphere at the drawn height', () => {
     const tiles = tilesOf(flat(-2000))

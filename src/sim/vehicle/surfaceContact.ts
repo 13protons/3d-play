@@ -265,7 +265,7 @@ function classifySurfacePoint(
     : { type: 'crashed', surfaceNormal, segmentT }
 }
 
-function rotateAroundAxis(vector: Vec3, axis: Vec3, angle: number): Vec3 {
+export function rotateAroundAxis(vector: Vec3, axis: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle)
   const s = Math.sin(angle)
   const term1 = scale(vector, c)

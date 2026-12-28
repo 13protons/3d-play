@@ -36,13 +36,14 @@ import { exponentialAtmosphereDensity } from './aero'
 import { fuelBurned, fuelLimitedThrottle } from './thrust'
 import { surfaceFrame } from './referenceFrame'
 import { VehicleStructure } from './structure'
-import { type Mat3, mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Dot, vec3Sub } from './mat3'
+import { type Mat3, mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Dot, vec3Scale, vec3Sub } from './mat3'
 import type { VehicleAttitude } from '../types'
 import {
   classifySurfaceContact,
   classifySurfaceContactAlongSegment,
   crashIfSkidding,
   restingContactState,
+  rotateAroundAxis,
   rotatingSurfaceState,
   surfaceResponse,
   type SurfaceContact,
@@ -123,6 +124,8 @@ let reliefs = new Map<string, Relief>()
 let footing: Footing | null = null
 /** Sim time at which a craft that has landed stands square to its ground. */
 let squareAt = 0
+/** Whether the ground stopped a craft under power in the last step. */
+let heldUp = false
 let aeroForceWorld: Vec3 = [0, 0, 0]
 
 const LANDING_SPEED_THRESHOLD = 10
@@ -403,6 +406,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     }
     const relief = reliefs.get(parentId)
     const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
+    if (parentCurve && (surfaceContact.type !== 'flying' || heldUp)) startState.set(groundBefore(stateVec, parentCurve, startTime))
     if (relief && parentCurve) forgetFarGround(relief, groundState(relief, stateVec, parentCurve, simTime).position)
     emitCurves(startTime, startState, burnDeltaV)
     emitControls()
@@ -420,6 +424,7 @@ function advanceSlice(
   const elapsedSeconds = targetTime - simTime
   manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
   aeroForceWorld = [0, 0, 0]
+  heldUp = false
 
   if (surfaceContact.type === 'flying') {
     const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
@@ -638,6 +643,7 @@ function advanceSlice(
       if (outcome.type === 'crashed') manualTorque = [0, 0, 0]
       standOnGround(relief, outcome.footing, stateVec, parentPosition, parentVelocity)
     } else if (outcome.held) {
+      heldUp = true
       placeOnGround(relief, outcome.held, stateVec, parentPosition, parentVelocity)
     }
   } else if (surfaceContact.type === 'flying' && parentCurve && parentSurface) {
@@ -708,6 +714,7 @@ function advanceSlice(
         manualTorque = [0, 0, 0]
       }
     } else if (response === 'rest') {
+      heldUp = true
       // Under power but unable to climb out (sub-TWR): rest on the surface instead of sinking,
       // staying dynamic so it lifts off the moment thrust beats gravity (no flicker). INTERIM,
       // pre-collision — the collision solver replaces this; nothing downstream depends on it.
@@ -717,6 +724,24 @@ function advanceSlice(
   }
 
   return burnDeltaV
+}
+
+/**
+ * Where a craft on the ground now would have been at `time` had it moved over the turning ground as it does now.
+ * A curve is drawn a step or two past its end, where one that started in flight, or on a stage since dropped,
+ * would swing far off.
+ */
+function groundBefore(state: Float64Array, parentCurve: TrajectoryCurve, time: number): number[] {
+  const { rotationAxis, angularVelocity: spin } = bodySurfaces.get(parentId)!
+  const seconds = simTime - time
+  const position = vec3Sub([state[0], state[1], state[2]], evaluateCurve(parentCurve, simTime))
+  const velocity = vec3Sub([state[3], state[4], state[5]], evaluateCurveVelocity(parentCurve, simTime))
+  const overGround = vec3Sub(velocity, vec3Cross(vec3Scale(rotationAxis, spin), position))
+  const back = (v: Vec3) => rotateAroundAxis(v, rotationAxis, -spin * seconds)
+  return [
+    ...vec3Add(evaluateCurve(parentCurve, time), back(vec3Sub(position, vec3Scale(overGround, seconds)))),
+    ...vec3Add(evaluateCurveVelocity(parentCurve, time), back(velocity)),
+  ]
 }
 
 function setBodyGround(bodies: BodyGround[]): void {
