@@ -18,6 +18,7 @@ import {
 } from '../sim/vehicle/controls'
 import { useAutopilotStore } from '../state/autopilot'
 import {
+  dropButtonFocus,
   isPressOnButton,
   throttleDirectionForKeyDown,
   throttleDirectionForKeyUp,
@@ -169,10 +170,15 @@ export function Flight() {
       reactionWheelKeysRef.current.clear()
       pushRcsCommand()
     }
+    function handleMouseUp() {
+      dropButtonFocus(document.activeElement as HTMLElement | null)
+    }
+    window.addEventListener('mouseup', handleMouseUp)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
     window.addEventListener('blur', releaseHeldControls)
     return () => {
+      window.removeEventListener('mouseup', handleMouseUp)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
       window.removeEventListener('blur', releaseHeldControls)

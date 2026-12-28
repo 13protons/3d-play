@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { isPressOnButton, throttleDirectionForKeyDown, throttleDirectionForKeyUp, throttlePresetForKeyDown } from '../flightInput'
+import { describe, expect, it, vi } from 'vitest'
+import { dropButtonFocus, isPressOnButton, throttleDirectionForKeyDown, throttleDirectionForKeyUp, throttlePresetForKeyDown } from '../flightInput'
 
 describe('isPressOnButton', () => {
   it('leaves Space to a focused button, and nothing else', () => {
@@ -7,6 +7,19 @@ describe('isPressOnButton', () => {
     expect(isPressOnButton({ key: ' ', target: { tagName: 'BODY' } })).toBe(false)
     expect(isPressOnButton({ key: ' ', target: null })).toBe(false)
     expect(isPressOnButton({ key: 'z', target: { tagName: 'BUTTON' } })).toBe(false)
+  })
+})
+
+describe('dropButtonFocus', () => {
+  it('takes the focus from a button, and from nothing else', () => {
+    const focused = (tagName: string) => ({ tagName, blur: vi.fn() })
+    const button = focused('BUTTON')
+    const input = focused('INPUT')
+    dropButtonFocus(button)
+    dropButtonFocus(input)
+    dropButtonFocus(null)
+    expect(button.blur).toHaveBeenCalledOnce()
+    expect(input.blur).not.toHaveBeenCalled()
   })
 })
 
