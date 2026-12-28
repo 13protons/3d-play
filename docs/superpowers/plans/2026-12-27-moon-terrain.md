@@ -525,11 +525,11 @@ it('leaves VERT out in a stable orbit, on an escape path and when landed', ...)
 
 ### Task 14: Fly it and measure
 
-- [ ] **Step 1:** Fly `moon-landing` by script in the browser: orbit, descent, landing, takeoff, then a 2.5 km/s impact, then a low pass at 1.7 km/s. Record frame time, terrain time, tile count, time from empty to full detail, and any clock waits.
-- [ ] **Step 2:** Compare with the baseline and every target under Global Constraints. Write the results in this file. Report misses; do not tune quality down to meet them.
-- [ ] **Step 3:** Run `npm run check` and `npx vite build`.
-- [ ] **Step 4:** Update `docs/todo.md`: tick relief, leave legs and tipping, and add "Earth launches run against every orbit's direction; settle in stage 2".
-- [ ] **Step 5: Commit** `docs: record Moon terrain results`
+- [x] **Step 1:** Fly `moon-landing` by script in the browser: orbit, descent, landing, takeoff, then a 2.5 km/s impact, then a low pass at 1.7 km/s. Record frame time, terrain time, tile count, time from empty to full detail, and any clock waits.
+- [x] **Step 2:** Compare with the baseline and every target under Global Constraints. Write the results in this file. Report misses; do not tune quality down to meet them.
+- [x] **Step 3:** Run `npm run check` and `npx vite build`.
+- [x] **Step 4:** Update `docs/todo.md`: tick relief, leave legs and tipping, and add "Earth launches run against every orbit's direction; settle in stage 2".
+- [x] **Step 5: Commit** `docs: record Moon terrain results`
 
 ## Baseline
 
@@ -548,3 +548,47 @@ How:
 - Moon map: `moon-landing`, map view following the Moon, camera 2.1 radii from its centre toward the Sun.
 - 5 km over the Moon: `moon-landing` with the scenario response rewritten in the browser so the craft starts in a circular orbit 5 km above the Moon's sunward point (moving +z relative to the Moon), craft view, default camera.
 - Screenshots: `baseline-{earth-orbit,moon-map,moon-5km,earth-launch}.png` in `.superpowers/sdd/2026-12-27-moon-terrain/`. Earth launch is `two-stage-ascent` on the pad, craft view.
+
+## Results
+
+Measured 2026-12-28 on commit 68b4f67. Dev server, headless Chrome, 1470x773 CSS px at device pixel ratio 2, WebGPU, load average 2 to 3.5. The craft was flown by script from rewritten starts of `moon-orbit`. The code had clocks added in a copy.
+
+| Target | Measured | |
+|---|---|---|
+| Contact where the ground is drawn | touchdown 0.02 m over the drawn triangles, on a 4° slope 1,728 m below the reference radius | met |
+| GROUND agrees with the drawn ground | 0 m at rest; within 1.6 m on the way down from 400 m, 1.0 m below 50 m (it shows whole metres, about 30 times a second) | met |
+| Empty to full detail at the craft within 1 s | 0.66 to 0.68 s, 3 tries, landed, map files from the local server; the whole view 2.3 s | met |
+| 2.5 km/s impact: finest contact ground 5 s ahead | 29.8 s at 1x; 27 s of flight, 2.7 s of real time, at 10x | met |
+| Terrain on the main thread, under 1 ms typical | 0.49 to 0.90 ms a frame landed, at 5 km, on impact and passing at 1 km; 1.4 to 1.5 ms passing at 60 to 300 m | **missed on low, fast passes** |
+| Terrain on the main thread, 3 ms worst | single bursts of 7.0 ms (impact), 3.2 ms (low pass) and 3.0 ms (just after loading); all bursts within 16.7 ms add up to 5.3 ms at worst | **missed** |
+| No clock waits | none in the impacts and the passes; one of 50 ms at a start | |
+| Warp at most 10x near the ground | 10x was asked for and kept down to the ground; no higher rate was tried | not measured |
+
+Flights, 60 frames a second in all of them:
+
+| Flight | Terrain ms per frame | Worst burst, ms | Longest frame, ms | Tiles drawn, median | Tiles received |
+|---|---|---|---|---|---|
+| Landed, looking around | 0.49 | 0.84 | 84 | 599 | 822 with the landing |
+| Impact at 2.5 km/s, 1x | 0.54 | 7.03 | 62 | 598 | 1,720 |
+| Impact at 2.5 km/s, 10x | 0.67 | 1.24 | 52 | 587 | 1,580 |
+| Pass at 1.7 km/s, 990 to 1,150 m up | 0.90 | 3.01 | 115 | 599 | 2,143 in 16 s |
+| Pass at 1.7 km/s, 155 to 300 m up | 1.47 | 3.23 | 101 | 521 | 4,430 in 16 s |
+| Pass at 1.7 km/s, 65 to 215 m up | 1.39 | 1.54 | 82 | 319 | 3,963 in 16 s |
+
+Against the baseline, same places, 8 s each:
+
+| Place | Longest frame, ms: before / now | Terrain ms per frame: before / now | Worst burst, ms: before / now |
+|---|---|---|---|
+| Craft view, Earth orbit | 21.5 / 18.2 | 0.27 / 0.04 | 6.87 / 0.27 |
+| Map view, Moon | 17.9 / 18.1 | 0.05 / 0.07 | 3.00 / 0.92 |
+| Craft view, 5 km over the Moon | 17.9 / 18.2 | 0.66 / 0.68 | 2.56 / 1.38 |
+
+- A burst is an unbroken run of terrain samples, as in the baseline, which counted `src/render/terrain/` alone. Now `src/sim/terrain/`, `state/terrain.ts` and `state/contactGround.ts` count too. Upload to the graphics card is in neither.
+- Each flight has 1 or 2 frames over 50 ms. Screenshots, starting the profiler and reading the records stall the page too, so they may be the cause; they were not traced. The cause of the 7.0 ms burst was not recorded. On the low passes the most time goes to `parentKey` and `cover` in `client.ts`.
+- By the clock, looking ahead and checking for ground took 0.1 to 0.2 ms a frame at the median and 1.1 ms at worst, first frames included. The vehicle worker's forgetting took 0.5 ms at worst with 570 tiles held; 16 s passes do not fill it.
+- On the lowest pass the drawn ground was within 0.6 m of the contact ground in 99% of frames, 1.4 m at worst.
+- Headless Chrome ran at 60 frames a second, the game's own limit, so room above that is unknown. Nothing here says how a slower machine, a headed window, or loading over a real network does.
+
+**Fair landings.** 20,000 random places on the real Moon, finest ground, touching down at 2 m/s straight down: 11.6% fail by the 15° rule. Steeper than 15° over ±2 m: 12.8%; over ±5 m: 11.8%; over ±10 m: 10.9%. Of all places, 1.9% look fair over ±10 m and still fail (0.7% over ±5 m). Where the ground is under 5° over ±10 m, 0.2% fail; under 10°, 0.6%.
+
+**Bug found.** In the frame after a crash the craft is drawn far from the ground: 63 m and 33 m off at 1x, 592 m at 10x, and GROUND showed -32 m. `evaluateCurve` (`src/sim/curves.ts`) runs on past the curve's end, and this curve goes from full speed to rest. In the one flight where the next frame was checked, it was right again.
