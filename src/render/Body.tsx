@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import type { Group, Mesh, PointLight, Sprite } from 'three'
+import type { Group, Material, Mesh, PointLight, Sprite } from 'three'
 import { Vector3 } from 'three'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useCameraStore } from '../state/camera'
@@ -168,7 +168,10 @@ export function Body({ bodyId }: BodyProps) {
           axialTilt: body.axialTilt,
         }),
       )
-      mesh.scale.setScalar(tilesRef.current?.update(spinGroup) ? UNDER_TILES : 1)
+      const tiled = !!tilesRef.current?.update(spinGroup)
+      mesh.scale.setScalar(tiled ? UNDER_TILES : 1)
+      // From afar both round to about the same depth, and then the sphere would show through.
+      ;(mesh.material as Material).depthWrite = !tiled
     }
     const spriteSize = spriteWorldSize(
       body.emissive ? EMISSIVE_SPRITE_SIZE_PX : SPRITE_SIZE_PX,
@@ -188,7 +191,8 @@ export function Body({ bodyId }: BodyProps) {
   return (
     <group>
       <group ref={spinGroupRef}>
-        <mesh ref={meshRef} geometry={surfaceGeometry}>
+        {/* Before its tiles, as it leaves no depth under them. */}
+        <mesh ref={meshRef} renderOrder={-1} geometry={surfaceGeometry}>
           <BodyMaterial body={body} />
         </mesh>
         {shouldShowBodyRotationAxisInView('orbital', showRotationAxes) && (

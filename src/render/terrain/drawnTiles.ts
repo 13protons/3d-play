@@ -25,6 +25,9 @@ export interface Relief {
   finestWithin: number
 }
 
+/** Tiles to draw together, and the error they were chosen for, which is known if there are any. */
+interface Ground { tiles: TerrainTile[]; maxErrorRadians?: number }
+
 interface Built { tile: TerrainTile; slot: number; origin: Vec3; reach: number }
 
 const scratch = new Sphere()
@@ -42,18 +45,20 @@ export class DrawnTiles {
   private readonly layer: number
   /** Room for the drawn tiles and the next ones. */
   private readonly slots: number
-  private readonly build: (tile: TerrainTile, done: (packed: PackedTile) => void) => void
+  private readonly build: (tile: TerrainTile, done: (packed: PackedTile | null) => void) => void
   private readonly pages: { mesh: Mesh; buffer: InterleavedBuffer }[] = []
   /** Taken from the end, so that few pages are used. */
   private free: number[]
   private readonly built = new Map<string, Built>()
   private readonly making = new Set<string>()
-  private goal: TerrainTile[] = []
+  private goal: Ground = { tiles: [] }
   private drawn: Built[] = []
+  private drawnError = 1
 
   constructor(
     { radius, layer, finestWithin, maxTiles }: { radius: number; layer: number; finestWithin: number; maxTiles: number },
-    build: (tile: TerrainTile, done: (packed: PackedTile) => void) => void,
+    /** Gives null if it will not build the tile after all. */
+    build: (tile: TerrainTile, done: (packed: PackedTile | null) => void) => void,
   ) {
     this.radius = radius
     this.layer = layer
@@ -71,31 +76,34 @@ export class DrawnTiles {
    * Works towards what `latest` gives, and draws it once all of it is here; until then the last such set
    * stays, so there is never a hole or an overlap. Returns whether there is anything to draw.
    */
-  show(latest: () => TerrainTile[]): boolean {
-    if (this.goal.every(({ key }) => this.built.has(key))) {
-      if (this.goal.length) this.drawn = this.goal.map(({ key }) => this.built.get(key)!)
+  show(latest: () => Ground): boolean {
+    if (this.goal.tiles.every(({ key }) => this.built.has(key))) {
+      if (this.goal.tiles.length) {
+        this.drawn = this.goal.tiles.map(({ key }) => this.built.get(key)!)
+        this.drawnError = this.goal.maxErrorRadians!
+      }
       this.goal = latest()
-      const used = new Set([...this.goal, ...this.drawn.map(({ tile }) => tile)].map(({ key }) => key))
+      const used = new Set([...this.goal.tiles, ...this.drawn.map(({ tile }) => tile)].map(({ key }) => key))
       for (const [key, { slot }] of this.built) {
         if (used.has(key)) continue
         this.built.delete(key)
         this.free.push(slot)
       }
     }
-    for (const tile of this.goal) {
+    for (const tile of this.goal.tiles) {
       if (this.making.size === IN_THE_MAKING) break
       if (this.built.has(tile.key) || this.making.has(tile.key)) continue
       this.making.add(tile.key)
       this.build(tile, (packed) => {
         this.making.delete(tile.key)
-        if (this.goal.includes(tile)) this.keep(tile, packed)
+        if (packed && this.goal.tiles.includes(tile)) this.keep(tile, packed)
       })
     }
     return this.drawn.length > 0
   }
 
   /** Sets the drawn tiles where they are this frame. `eye` is body-fixed; the frustum and `toScene` are the scene's. */
-  place(toScene: Matrix4, eye: Vec3, frustum: Frustum, maxErrorRadians: number): void {
+  place(toScene: Matrix4, eye: Vec3, frustum: Frustum): void {
     const { places, turn } = this.relief
     turn.copy(toScene)
     const scale = toScene.getMaxScaleOnAxis()
@@ -111,7 +119,7 @@ export class DrawnTiles {
       // Blending moves the ground by less than the parent's error.
       scratch.radius = (reach + tile.parentError) * scale
       if (!frustum.intersectsSphere(scratch)) continue
-      const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, this.radius, tile), maxErrorRadians)
+      const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, this.radius, tile), this.drawnError)
       const { x, y, z } = scratch.center
       values.set([x, y, z, takeover, factor, 1], slot * 8)
       this.pages[Math.floor(slot / PAGE)].mesh.visible = true
@@ -120,8 +128,10 @@ export class DrawnTiles {
   }
 
   clear(): void {
-    this.goal = []
+    this.goal = { tiles: [] }
     this.drawn = []
+    // It runs every frame for each distant body.
+    if (!this.built.size) return
     this.free = this.allSlots()
     this.built.clear()
     for (const { mesh } of this.pages) {

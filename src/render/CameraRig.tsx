@@ -29,7 +29,8 @@ export function CameraRig() {
   // minDistance only constrains distance from the *followed* target, so orbiting a
   // vehicle near the surface can still sweep the camera through the planet — this
   // clamps against every body's actual sphere instead. Runs after OrbitControls'
-  // own frame update so it corrects the final position.
+  // own frame update (-1) so it corrects the final position, and before the bodies (0),
+  // which choose what to draw by it.
   useFrame(() => {
     if (useModeStore.getState().activeView !== 'orbital') return
     const store = useTrajectoriesStore.getState()
@@ -50,7 +51,7 @@ export function CameraRig() {
         body.radius * SURFACE_CLEARANCE,
       )
     }
-  }, 1)
+  }, -0.5)
 
   // Expose capture/restore so the scene editor can preserve the view across a
   // restart-on-apply (position + target are already follow-target-relative).

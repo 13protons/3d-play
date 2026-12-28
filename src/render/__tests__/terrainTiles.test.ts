@@ -14,13 +14,18 @@ describe('showsTerrainTiles', () => {
   it('shows Moon terrain in craft view from 350 km and from 5000 km', () => {
     const moon = 1_737_400
     for (const altitude of [350_000, 5_000_000]) {
-      expect(showsTerrainTiles(moon, moon + altitude, halfHeight)).toBe(true)
+      expect(showsTerrainTiles(moon, moon + altitude, halfHeight, true)).toBe(true)
     }
   })
 
   it('leaves a body to its far sphere when its radius fills under 4% of half the screen', () => {
-    expect(showsTerrainTiles(4.01, 100 / halfHeight, halfHeight)).toBe(true)
-    expect(showsTerrainTiles(3.99, 100 / halfHeight, halfHeight)).toBe(false)
+    expect(showsTerrainTiles(4.01, 100 / halfHeight, halfHeight, true)).toBe(true)
+    expect(showsTerrainTiles(3.99, 100 / halfHeight, halfHeight, true)).toBe(false)
+  })
+
+  it('leaves a body without terrain to its far sphere sooner', () => {
+    expect(showsTerrainTiles(12.01, 100 / halfHeight, halfHeight, false)).toBe(true)
+    expect(showsTerrainTiles(11.99, 100 / halfHeight, halfHeight, false)).toBe(false)
   })
 })
 

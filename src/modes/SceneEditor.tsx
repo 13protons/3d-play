@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Scene } from '../render/Scene'
 import { VehicleScene } from '../render/VehicleScene'
+import { closeGround } from '../render/terrain/closeGround'
 import { useModeStore } from '../state/mode'
 import {
   isSimPaused,
@@ -114,6 +115,8 @@ export function SceneEditor() {
       cancelled = true
     }
   }, [sceneId, apply])
+
+  useEffect(() => closeGround, [])
 
   // Tear the sim down when leaving the editor.
   useEffect(() => {

@@ -1,9 +1,11 @@
 /** The least share of half the screen's height that a body's radius fills when it is drawn as tiles. */
 const LEAST_SCREEN_SHARE = 0.04
+/** The same for a body without terrain, whose sphere has the broader rim of air. */
+const LEAST_SMOOTH_SCREEN_SHARE = 0.12
 
 /** `halfHeight` is the tangent of half the camera's vertical field of view. */
-export function showsTerrainTiles(radius: number, distance: number, halfHeight: number): boolean {
-  return radius >= LEAST_SCREEN_SHARE * distance * halfHeight
+export function showsTerrainTiles(radius: number, distance: number, halfHeight: number, hasTerrain: boolean): boolean {
+  return radius >= (hasTerrain ? LEAST_SCREEN_SHARE : LEAST_SMOOTH_SCREEN_SHARE) * distance * halfHeight
 }
 
 /**

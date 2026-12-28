@@ -18,6 +18,11 @@ export function terrain(): TerrainClient {
   return client ??= new TerrainClient(startWorker)
 }
 
+/** Withdraws an interest. Unlike `terrain().cancel`, it starts nothing if a view goes away after the ground is closed. */
+export function cancelGround(id: string): void {
+  client?.cancel(id)
+}
+
 export function closeTerrain(): void {
   client?.close()
   client = null

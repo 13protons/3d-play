@@ -2,7 +2,8 @@ import { Frustum, Matrix4, MeshBasicMaterial, PerspectiveCamera } from 'three'
 import type { InterleavedBufferAttribute, Mesh } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '../../sim/terrain/cube'
-import type { TerrainTile } from '../../sim/terrain/messages'
+import { TerrainClient } from '../../sim/terrain/client'
+import type { TerrainReply, TerrainTile } from '../../sim/terrain/messages'
 import { DrawnTiles, parentBlend } from '../terrain/drawnTiles'
 import { TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
 import type { PackedTile } from '../terrain/tileMesh'
@@ -34,7 +35,7 @@ function view() {
     },
     /** The keys of what is drawn, read back from the buffers as the shader does. */
     drawn(toScene = new Matrix4()) {
-      tiles.place(toScene, [0, 0, RADIUS + 5000], frustum, 0.001)
+      tiles.place(toScene, [0, 0, RADIUS + 5000], frustum)
       const places = tiles.relief.places.image.data as Float32Array
       const keys: number[] = []
       for (const mesh of tiles.group.children as Mesh[]) {
@@ -53,12 +54,13 @@ function view() {
 const tile = (key: number) => ({
   key: String(key), id: { bodyId: 'moon', face: 'pz', lod: 9, x: 256, y: 256 }, minHeight: 0, maxHeight: 0, heightError: 1, parentError: 2,
 }) as TerrainTile
+const set = (keys: number[], maxErrorRadians = 0.001) => ({ tiles: keys.map(tile), maxErrorRadians })
 const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i)
 
 describe('DrawnTiles', () => {
   it('draws nothing until a whole set is here, then keeps it until all of the next is', () => {
     const { tiles, arrive, drawn } = view()
-    const show = (keys: number[]) => tiles.show(() => keys.map(tile))
+    const show = (keys: number[]) => tiles.show(() => set(keys))
     expect(show([])).toBe(false)
     expect(show(range(1, 40))).toBe(false)
     for (let i = 0; i < 2; i++) {
@@ -82,7 +84,7 @@ describe('DrawnTiles', () => {
     const { tiles, arrive, drawn } = view()
     for (let from = 1; from < 3000; from += 100) {
       for (let i = 0; i < 9; i++) {
-        tiles.show(() => range(from, 100).map(tile))
+        tiles.show(() => set(range(from, 100)))
         arrive()
       }
     }
@@ -94,20 +96,20 @@ describe('DrawnTiles', () => {
   it('leaves out tiles that are not in sight', () => {
     const { tiles, arrive, drawn } = view()
     for (let i = 0; i < 2; i++) {
-      tiles.show(() => [tile(1)])
+      tiles.show(() => set([1]))
       arrive()
     }
-    tiles.show(() => [])
+    tiles.show(() => set([]))
     expect(drawn()).toEqual([1])
     expect(drawn(new Matrix4().makeTranslation(1e6, 0, 0))).toEqual([])
   })
 
   it('frees its meshes, and ignores what arrives after', () => {
     const { tiles, arrive, drawn, waiting } = view()
-    tiles.show(() => range(1, 10).map(tile))
-    tiles.show(() => range(1, 10).map(tile))
+    tiles.show(() => set(range(1, 10)))
+    tiles.show(() => set(range(1, 10)))
     arrive()
-    expect(tiles.show(() => range(20, 5).map(tile))).toBe(true)
+    expect(tiles.show(() => set(range(20, 5)))).toBe(true)
     let disposed = 0
     for (const { geometry } of tiles.group.children as Mesh[]) geometry.addEventListener('dispose', () => disposed++)
     tiles.clear()
@@ -116,7 +118,54 @@ describe('DrawnTiles', () => {
     arrive()
     expect(tiles.group.children).toEqual([])
     expect(drawn()).toEqual([])
-    expect(tiles.show(() => [])).toBe(false)
+    expect(tiles.show(() => set([]))).toBe(false)
+  })
+
+  it('blends a set by the error it was chosen for, until the next set is drawn', () => {
+    const { tiles, arrive, drawn } = view()
+    const takeover = (key: number) => {
+      expect(drawn()).toEqual([key])
+      const places = [...tiles.relief.places.image.data as Float32Array]
+      return places.find((_, i) => i % 8 === 3 && places[i + 2])
+    }
+    tiles.show(() => set([1], 0.002))
+    tiles.show(() => set([1], 0.002))
+    arrive()
+    tiles.show(() => set([2], 0.008))
+    expect(takeover(1)).toBeCloseTo(2 / 0.002, 3)
+    arrive()
+    tiles.show(() => set([2], 0.008))
+    expect(takeover(2)).toBeCloseTo(2 / 0.008, 3)
+  })
+
+  it('keeps its ground when its view is hidden and shown again', () => {
+    const { tiles, arrive, drawn } = view()
+    let deliver: (reply: TerrainReply) => void = () => {}
+    const client = new TerrainClient(() => ({ post() {}, onReply: (handler) => { deliver = handler }, onLost() {}, close() {} }))
+    const want = () => client.want({
+      id: 'view', bodyId: 'moon', eye: TOP, path: [], maxErrorRadians: 0.001, finestWithin: 0, maxTiles: 100, cullBeyondHorizon: true,
+    })
+    const show = () => tiles.show(() => ({ tiles: client.drawable('view'), maxErrorRadians: client.maxErrorRadians('view') }))
+    const held = { ...tile(1), key: 'moon@v:pz:9:256:256' }
+    want()
+    deliver({ type: 'tile', tile: held })
+    deliver({ type: 'cover', id: 'view', revision: 1, sequence: 1, tiles: [held.key], maxErrorRadians: 0.002 })
+    show()
+    show()
+    arrive()
+    expect(show()).toBe(true)
+    drawn()
+    const before = [...tiles.relief.places.image.data as Float32Array]
+    expect(before[3]).toBeCloseTo(2 / 0.002, 3)
+
+    client.cancel('view')
+    want()
+    for (let frame = 0; frame < 3; frame++) {
+      expect(show()).toBe(true)
+      drawn()
+      expect([...tiles.relief.places.image.data as Float32Array]).toEqual(before)
+    }
+    client.close()
   })
 })
 

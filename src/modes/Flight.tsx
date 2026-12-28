@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Scene } from '../render/Scene'
 import { VehicleScene } from '../render/VehicleScene'
+import { closeGround } from '../render/terrain/closeGround'
 import { HUD } from '../ui/HUD'
 import { MissionPanel } from '../ui/MissionPanel'
 import { useInputStore } from '../state/input'
@@ -40,6 +41,8 @@ export function Flight() {
   const reactionWheelTorqueRef = useRef<[number, number, number]>([0.25, 0.25, 0.25])
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
+
+  useEffect(() => closeGround, [])
 
   useEffect(() => {
     throttleRef.current = currentThrottle

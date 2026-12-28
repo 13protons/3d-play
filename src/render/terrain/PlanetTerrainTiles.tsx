@@ -4,7 +4,7 @@ import { useThree } from '@react-three/fiber'
 import { Frustum, Matrix4, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
 import { useModeStore } from '../../state/mode'
-import { terrain } from '../../state/terrain'
+import { cancelGround, terrain } from '../../state/terrain'
 import type { BodyMeta } from '../../state/trajectories'
 import { BodyMaterial } from '../BodyMaterial'
 import { RENDER_LAYERS } from '../renderLayers'
@@ -43,7 +43,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
   }, (tile, done) => buildInWorker(tile, body.radius, done)), [body.radius, craft])
   useEffect(() => () => tiles.dispose(), [tiles])
   // A hidden view draws no frames, so it cannot see to this in `update`.
-  useEffect(() => active ? () => terrain().cancel(id) : undefined, [active, id])
+  useEffect(() => active ? () => cancelGround(id) : undefined, [active, id])
 
   useImperativeHandle(ref, () => ({
     update(group) {
@@ -51,7 +51,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
       const eye = group.worldToLocal(point.copy(camera.position)).toArray()
       const halfHeight = Math.tan((camera.fov * Math.PI) / 360)
       const client = terrain()
-      if (!showsTerrainTiles(body.radius, Math.hypot(...eye), halfHeight)) {
+      if (!showsTerrainTiles(body.radius, Math.hypot(...eye), halfHeight, craft || !!body.hasTerrain)) {
         client.cancel(id)
         tiles.clear()
         return false
@@ -66,11 +66,11 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
         maxTiles: MAX_TILES,
         cullBeyondHorizon: true,
       })
-      if (!tiles.show(() => client.drawable(id))) return false
+      if (!tiles.show(() => ({ tiles: client.drawable(id), maxErrorRadians: client.maxErrorRadians(id) }))) return false
       camera.updateMatrixWorld()
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       frustum.setFromProjectionMatrix(projection, camera.coordinateSystem, camera.reversedDepth)
-      tiles.place(group.matrixWorld, eye, frustum, client.maxErrorRadians(id)!)
+      tiles.place(group.matrixWorld, eye, frustum)
       return true
     },
   }), [body, camera, craft, dpr, id, size.height, tiles])
