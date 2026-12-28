@@ -19,6 +19,7 @@ import {
   hasGround,
   highestGround,
   isGroundReady,
+  lateBodyGround,
   lookAhead,
   openContact,
   startingGround,
@@ -510,8 +511,9 @@ export async function startSimWithScenario(scenario: {
     // Flush input commands (warp changes)
     flushCommands()
     const craft = craftNow()
+    const late = lateBodyGround()
     const tiles = lookAhead(craft)
-    if (tiles.length > 0) vehicleWorker?.postMessage({ type: 'ground', tiles })
+    if (late.length > 0 || tiles.length > 0) vehicleWorker?.postMessage({ type: 'ground', tiles, bodyGround: late })
     if (paused) {
       // Editor step-forward: consume a queued one-shot advance even while paused.
       if (pendingStepSeconds > 0 && orbitalWorker && orbitalState === 'idle') {

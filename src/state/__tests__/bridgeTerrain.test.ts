@@ -60,6 +60,8 @@ vi.mock('../../sim/terrain/select', async (original) => {
 let failures: number
 /** Whether the terrain worker does anything; while false, requests and tiles pile up. */
 let serving: boolean
+/** Milliseconds between the bridge's frames. */
+let frame: number
 let workers: FakeWorker[]
 let complaints: { mock: { calls: unknown[][] } }
 
@@ -201,11 +203,12 @@ beforeEach(() => {
   real.ground = false
   real.level = GROUND
   serving = true
+  frame = FRAME
   failures = 0
   workers = []
   complaints = vi.spyOn(console, 'error')
   vi.stubGlobal('Worker', FakeWorker)
-  vi.stubGlobal('requestAnimationFrame', (callback: (time: number) => void) => setTimeout(() => callback(performance.now()), FRAME))
+  vi.stubGlobal('requestAnimationFrame', (callback: (time: number) => void) => setTimeout(() => callback(performance.now()), frame))
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
   vi.stubGlobal('fetch', async (url: string) => {
     const body = ({ earth, moon } as Record<string, object>)[/bodies\/(\w+)\/manifest/.exec(url)?.[1] ?? '']
@@ -541,6 +544,33 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
       stopSim()
     }
   }, 60_000)
+})
+
+describe('after an Earth start', () => {
+  it.each([25_000, 50_000])('keeps 1000x for a Moon orbit at %i m over high ground, at 30 frames a second', async (height) => {
+    real.level = 8000
+    frame = 1000 / 30
+    // Held while the Moon's bounds come, as on the days of flight that a craft would take to get there.
+    const across = Math.sqrt(moon.physics.gm / (RADIUS + height))
+    expect(await running(start({ height, across, parentId: 'earth' }).then((value) => { pauseSim(); return value }))).toBe(true)
+    await pass(1000)
+    resumeSim()
+    await vi.waitFor(async () => {
+      await pass(FRAME)
+      if (store().vehicles.craft.parentId !== 'moon') throw new Error('Not at the Moon')
+    }, { timeout: 5000, interval: 1 })
+    await pass(1000)
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    await pass(100)
+    const from = advances().at(-1)!
+    let refused = 0
+    await until(() => {
+      if (waiting() || store().warpRate !== 1000) refused++
+      return refused > 0 || advances().at(-1)! - from > 6600
+    }, 20)
+    expect(refused).toBe(0)
+    expect(altitude()).toBeGreaterThan(height - 2000)
+  })
 })
 
 describe('the ground asked for', () => {

@@ -5,6 +5,7 @@ import { HeldGround } from '../sim/terrain/contact'
 import type { TerrainInterest, TerrainTile } from '../sim/terrain/messages'
 import { predictPath } from '../sim/terrain/path'
 import { distanceToTile } from '../sim/terrain/select'
+import type { BodyGround } from '../sim/types'
 import { type Vec3, vec3Add, vec3Cross, vec3Scale, vec3Sub } from '../sim/vehicle/mat3'
 import { cancelGround, terrain } from './terrain'
 
@@ -67,11 +68,12 @@ export interface Craft {
 }
 
 interface ContactBody extends GroundBody {
-  /** Bounds as the vehicle worker was told. */
+  /** Bounds as the vehicle worker was told: loose ones until the true ones are known. */
   lowest: number
   highest: number
-  /** Null until the terrain server has said. */
-  trueHighest: number | null
+  known: boolean
+  /** The true bounds, from when the terrain server says them until the vehicle worker is told. */
+  late: { lowest: number; highest: number } | null
   held: HeldGround
   /** What the vehicle worker has, the same as `held`. */
   sent: Map<string, TerrainTile>
@@ -95,11 +97,11 @@ export async function openContact(wanted: GroundBody[], craftBodyId: string, isC
     if (!isCurrent()) return
     const { lowest, highest } = bounds ?? { lowest: -LOOSEST_BOUND * body.radius, highest: LOOSEST_BOUND * body.radius }
     const contact: ContactBody = {
-      ...body, lowest, highest, trueHighest: null, sent: new Map(), forgotAt: null,
+      ...body, lowest, highest, known: bounds !== null, late: null, sent: new Map(), forgotAt: null,
       held: new HeldGround(body.id, body.radius, lowest, highest),
     }
     bodies.set(body.id, contact)
-    void answer.then((late) => { contact.trueHighest = late?.highest ?? null })
+    if (!bounds) void answer.then((late) => { contact.late = late })
   }))
 }
 
@@ -116,13 +118,29 @@ async function describe(bodyId: string, isCurrent: () => boolean): Promise<{ low
 }
 
 /** What the vehicle worker's init needs to know of each body with ground. */
-export function bodyGround(): [id: string, rotationPhase: number, axialTilt: number, lowest: number, highest: number][] {
-  return [...bodies.values()].map(({ id, spin, lowest, highest }) => [id, spin.rotationPhase, spin.axialTilt, lowest, highest])
+export function bodyGround(): BodyGround[] {
+  return [...bodies.values()].map(toBodyGround)
+}
+
+/** The bodies whose true bounds came since the last call. The vehicle worker must be told before it is sent anywhere. */
+export function lateBodyGround(): BodyGround[] {
+  return [...bodies.values()].flatMap((body) => {
+    if (!body.late) return []
+    const { lowest, highest } = body.late
+    // Nothing held is lost: without the true bounds `takeNew` holds nothing.
+    Object.assign(body, { lowest, highest, known: true, late: null, held: new HeldGround(body.id, body.radius, lowest, highest) })
+    return [toBodyGround(body)]
+  })
+}
+
+function toBodyGround({ id, spin, lowest, highest }: ContactBody): BodyGround {
+  return [id, spin.rotationPhase, spin.axialTilt, lowest, highest]
 }
 
 /** Metres above the reference radius; 0 for a smooth body, and while it is not known. */
 export function highestGround(bodyId: string | null): number {
-  return bodies.get(bodyId ?? '')?.trueHighest ?? 0
+  const body = bodies.get(bodyId ?? '')
+  return body?.known ? body.highest : 0
 }
 
 /**
@@ -194,9 +212,7 @@ function isWayHeld(craft: Craft, targetTime: number, spare: number): boolean {
   const seconds = flight + spare
 
   const distance = length(position)
-  // The true height only once there is ground, as the vehicle worker takes a body without any to reach up to the told one.
-  const highest = body.sent.size > 0 ? body.trueHighest ?? body.highest : body.highest
-  const ceiling = body.radius + highest + clearance
+  const ceiling = body.radius + body.highest + clearance
   const fastest = Math.sqrt(length(velocity) ** 2 + 2 * body.gm * Math.max(0, 1 / ceiling - 1 / distance))
     + (length(acceleration) + maxAcceleration) * seconds
   if (distance - fastest * seconds > ceiling) return true
@@ -258,6 +274,7 @@ function want(body: ContactBody, eye: Vec3, path: TerrainInterest['path'], clear
 
 /** Holds the tiles of the interest that are not held yet, and gives them. */
 function takeNew(body: ContactBody, at: Vec3): TerrainTile[] {
+  if (!body.known) return []
   const altitude = length(at) - body.radius
   // Height from the tile itself: from the reference radius, high or deep ground right under the craft would be too far.
   const isNear = (tile: TerrainTile) => distanceToTile(at, tile.id, body.radius, tile)

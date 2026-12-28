@@ -5,7 +5,7 @@
  * Driven by the bridge via 'advance' messages. No self-scheduling.
  */
 
-import type { AttitudeTarget, TrajectoryCurve, VehicleWorkerInbound } from '../types'
+import type { AttitudeTarget, BodyGround, TrajectoryCurve, VehicleWorkerInbound } from '../types'
 import { fromBodyFixed } from '../terrain/bodyFrame'
 import { HeldGround } from '../terrain/contact'
 import type { TerrainTile } from '../terrain/messages'
@@ -264,12 +264,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     squareAt = 0
     aeroForceWorld = [0, 0, 0]
     reliefs = new Map()
-    for (const [id, rotationPhase, axialTilt, lowest, highest] of msg.bodyGround ?? []) {
-      const surface = bodySurfaces.get(id)
-      if (!surface || highest <= lowest) continue
-      const spin = { rotationPhase, axialTilt, angularVelocity: surface.angularVelocity }
-      reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, spin })
-    }
+    setBodyGround(msg.bodyGround ?? [])
     holdGround(msg.groundTiles ?? [])
 
     const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
@@ -335,7 +330,10 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     emitControls()
   }
 
-  if (msg.type === 'ground') holdGround(msg.tiles)
+  if (msg.type === 'ground') {
+    setBodyGround(msg.bodyGround ?? [])
+    holdGround(msg.tiles)
+  }
 
   if (msg.type === 'set-throttle') {
     throttle = Math.max(0, Math.min(1, msg.value))
@@ -719,6 +717,15 @@ function advanceSlice(
   }
 
   return burnDeltaV
+}
+
+function setBodyGround(bodies: BodyGround[]): void {
+  for (const [id, rotationPhase, axialTilt, lowest, highest] of bodies) {
+    const surface = bodySurfaces.get(id)
+    if (!surface || highest <= lowest) continue
+    const spin = { rotationPhase, axialTilt, angularVelocity: surface.angularVelocity }
+    reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, spin })
+  }
 }
 
 /** Tiles may come early or for any body, and are kept if that body has relief. */
