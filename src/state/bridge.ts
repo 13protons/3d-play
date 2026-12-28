@@ -4,6 +4,7 @@
  */
 
 import { useCameraStore } from './camera'
+import { isFrameDue } from './frameRate'
 import { useTrajectoriesStore } from './trajectories'
 import { useInputStore } from './input'
 import { useManeuverStore } from './maneuver'
@@ -493,7 +494,9 @@ export async function startSimWithScenario(scenario: {
   warpRate = 1
   lastWallTime = performance.now()
 
-  function loop() {
+  function loop(frameTime: number) {
+    animFrameId = requestAnimationFrame(loop)
+    if (!isFrameDue(frameTime)) return
     const now = performance.now()
     // Clamp the wall-clock delta: a backgrounded tab pauses rAF, so on refocus
     // `now - lastWallTime` can be minutes. Unclamped, that single frame would
@@ -522,7 +525,6 @@ export async function startSimWithScenario(scenario: {
       } else if (useTrajectoriesStore.getState().waitingForTerrain) {
         setWaitingForTerrain(!isWayReady(simTime, craft))
       }
-      animFrameId = requestAnimationFrame(loop)
       return
     }
 
@@ -543,8 +545,6 @@ export async function startSimWithScenario(scenario: {
       }
       advanceTo(targetTime(), craft)
     }
-
-    animFrameId = requestAnimationFrame(loop)
   }
   animFrameId = requestAnimationFrame(loop)
   return true

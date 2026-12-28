@@ -8,6 +8,7 @@ import { RenderPipeline } from './RenderPipeline';
 import { makeWebGPURenderer } from './webgpuRenderer';
 import { Body } from './Body';
 import { FlybyOverlay } from './FlybyOverlay'
+import { FrameDriver } from './FrameDriver';
 import { ManeuverNodeOverlay } from './ManeuverNodeOverlay';
 import { OrbitMarkers } from './OrbitMarkers';
 import { OrbitPrediction } from './OrbitPrediction';
@@ -37,8 +38,7 @@ export function Scene() {
         far: 1e15,
         fov: 50,
       }}
-      // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
-      frameloop={active ? 'always' : 'never'}
+      frameloop='never'
       dpr={[1, resolutionCap]}
       gl={makeWebGPURenderer({ antialias: false })}
       raycaster={LINE_RAYCASTER}
@@ -50,6 +50,7 @@ export function Scene() {
         height: '100%',
       }}
     >
+      <FrameDriver active={active} />
       <PerfLogger view='orbital' />
       <RenderPipeline withBloom withGodRays />
       <ambientLight intensity={0.04} />

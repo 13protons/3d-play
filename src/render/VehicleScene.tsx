@@ -39,6 +39,7 @@ import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles';
 import type { TerrainTilesHandle } from './terrain/PlanetTerrainTiles';
 import { UNDER_TILES } from './terrain/terrainLodPolicy';
 import { createBodySurfaceGeometry } from './bodySurfaceGeometry';
+import { FrameDriver } from './FrameDriver'
 import { PerfLogger } from './PerfLogger';
 import { countRender } from './perfCounters';
 import { VehicleSky } from './sky/VehicleSky';
@@ -600,12 +601,12 @@ export function VehicleScene() {
           far: 1e9,
           fov: 50,
         }}
-        // display: none doesn't stop R3F: a hidden canvas keeps rendering at full cost.
-        frameloop={active ? 'always' : 'never'}
+        frameloop='never'
         dpr={[1, resolutionCap]}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
         style={{ width: '100%', height: '100%' }}
       >
+        <FrameDriver active={active} />
         <PerfLogger view='vehicle' />
         <VehicleSceneContent />
       </Canvas>

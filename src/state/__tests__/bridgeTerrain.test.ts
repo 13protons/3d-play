@@ -188,7 +188,7 @@ beforeEach(() => {
   workers = []
   complaints = vi.spyOn(console, 'error')
   vi.stubGlobal('Worker', FakeWorker)
-  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, FRAME))
+  vi.stubGlobal('requestAnimationFrame', (callback: (time: number) => void) => setTimeout(() => callback(performance.now()), FRAME))
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
   vi.stubGlobal('fetch', async (url: string) => {
     const body = ({ earth, moon } as Record<string, object>)[/bodies\/(\w+)\/manifest/.exec(url)?.[1] ?? '']
