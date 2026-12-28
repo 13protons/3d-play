@@ -213,7 +213,9 @@ export class TerrainClient {
     if (!want || revision < want.since || sequence <= want.sequence) return
     const parents = new Map<string, string | null>()
     for (const key of tiles) {
-      for (let at: string | null = key; at && !parents.has(at); at = parents.get(at)!) parents.set(at, parentKey(at))
+      for (let at: string | null = key; at && !parents.has(at); at = parents.get(at)!) {
+        parents.set(at, want.latest?.parents.get(at) ?? parentKey(at))
+      }
     }
     want.sequence = sequence
     want.latest = { tiles, parents, maxErrorRadians }
