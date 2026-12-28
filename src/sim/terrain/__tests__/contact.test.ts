@@ -254,6 +254,21 @@ describe('contact with the ground', () => {
     }
   })
 
+  it('waits for the ground beside the path that a craft of this height stands on when it is on a slope', async () => {
+    const place = anywhere(4)
+    const id = tileAt('moon', place, FINEST_LEVEL)
+    const held = moon.empty()
+    held.add(await moon.build(id))
+    const edge = tilePoint(id, 32, 16)
+    const { minHeight } = await moon.build(id)
+    const near = (metres: number) => at(beside(edge, tilePoint(id, 16, 16), metres), minHeight)
+    // 2 m for the slope, and 0.26 of the clearance.
+    expect(held.ready(near(3), near(3), 1)).toBe('held')
+    expect(held.ready(near(3), near(3), 5)).toBe('missing')
+    expect(held.ready(near(4), near(4), 5)).toBe('held')
+    expect(held.ready(near(4), near(4), 10)).toBe('missing')
+  })
+
   it('judges paths over tiles of mixed levels as very fine steps do', async () => {
     const answers = { clear: 0, held: 0, missing: 0 }
     for (let n = 0; n < 80; n++) {

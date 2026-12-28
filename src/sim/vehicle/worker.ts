@@ -536,11 +536,11 @@ function advanceSlice(
         parentSurface.rotationAxis,
         parentSurface.angularVelocity * elapsedSeconds,
       )
+      // Only the ground turns a craft that stands on it, never its controls, so this goes on under warp too.
+      angularVelocity = [0, 0, 0]
+      commandedTorque = [0, 0, 0]
       if (surfaceContact.type === 'landed' && prevTime < squareAt) {
-        // The ground turns the craft, not its controls, so this goes on under warp, which freezes those.
         squareUp(relief, footing, elapsedSeconds / (squareAt - prevTime))
-      } else {
-        advanceAttitude(elapsedSeconds, thrustTorqueBody, inertiaTensorStep, inertiaInverseStep)
       }
       return undefined
     } else {

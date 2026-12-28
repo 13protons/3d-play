@@ -81,7 +81,9 @@ function launchFromEarth(): unknown[] {
 
 
 it('leaves Earth launches exactly as they were', () => {
-  expect(launchFromEarth()).toEqual(EARTH_BEFORE)
+  // Close, not equal, as other machines round sines their own way.
+  expect(launchFromEarth()).toEqual(EARTH_BEFORE.map((row) =>
+    row.map((value) => typeof value === 'number' ? expect.closeTo(value, 4) : value)))
 })
 
 describe('on ground with relief', () => {
@@ -203,10 +205,12 @@ describe('on ground with relief', () => {
     expect(Math.abs(altitude(point) - drawn(tiles).height(point)!)).toBeLessThan(0.001)
     expect(size(speed())).toBeLessThan(1e-4)
   }
-  /** A wreck is not square to the ground, but straight above it. */
+  /** A wreck stays where it hit: its clearance above the ground, or square to a slope and so a little higher. */
   const expectWreck = (tiles: TerrainTile[]) => {
     expect(surfaceState()).toBe('crashed')
-    expect(Math.abs(altitude(centre()) - drawn(tiles).height(centre())! - clearance())).toBeLessThan(0.001)
+    const gap = altitude(centre()) - drawn(tiles).height(centre())!
+    expect(gap).toBeGreaterThan(clearance() - 0.001)
+    expect(gap).toBeLessThan(clearance() / Math.cos(Math.PI / 6))
     expect(size(speed())).toBeLessThan(1e-4)
   }
   const throttle = (value: number) => send({ type: 'set-throttle', value })
@@ -474,6 +478,37 @@ describe('on ground with relief', () => {
     errors.mockRestore()
   })
 
+  it('puts it on top under full power too, and lets it lift off from there', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const tiles = tilesOf(flat(-2000))
+    start(at(PLACE, -2050), falling(-2), [])
+    throttle(1)
+    advance()
+    send({ type: 'ground', tiles })
+    advance()
+    expect(surfaceState()).toBe('flying')
+    expect(altitude(centre()) + 2000 - clearance()).toBeGreaterThan(-0.001)
+    expect(altitude(centre()) + 2000 - clearance()).toBeLessThan(0.1)
+    fly(2)
+    expect(surfaceState()).toBe('flying')
+    expect(altitude(centre())).toBeGreaterThan(-1980)
+    errors.mockRestore()
+  })
+
+  it('takes off from finer ground that came in high over the ground it landed on', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    start(above(2, -2030), falling(1), tilesOf(flat(-2030)))
+    fly(6)
+    expect(surfaceState()).toBe('landed')
+    send({ type: 'ground', tiles: tilesOf(flat(-2000)) })
+    throttle(1)
+    fly(2, STEP, () => {
+      expect(surfaceState()).toBe('flying')
+      expect(altitude(centre()) + 2000 - clearance()).toBeGreaterThan(-0.001)
+    })
+    errors.mockRestore()
+  })
+
   it('lets a craft go that is lower than its clearance but on its way up', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     start(at(PLACE, -1000), [0, 0, 0], [])
@@ -488,21 +523,88 @@ describe('on ground with relief', () => {
     errors.mockRestore()
   })
 
-  it('slides through a steep hollow under too little power, but fails if it stops there', () => {
-    const tiles = tilesOf((direction) => -2000 + 1.95 * Math.sin((downhillOf(direction) + 10) / 6))
-    const normalHere = () => drawn(tiles).normal(centre())!
-    start(above(1), falling(1), tiles)
-    throttle(0.02)
-    let steepest = 0
-    fly(12, STEP, () => {
-      expect(surfaceState()).toBe('flying')
-      steepest = Math.max(steepest, tilt(normalHere(), centre()))
+  it('fails where it slides onto steep ground under too little power, at any frame rate', () => {
+    const steepen = Math.tan(20 * Math.PI / 180) - Math.tan(5 * Math.PI / 180)
+    const tiles = tilesOf((direction) => {
+      const x = downhillOf(direction)
+      return -2000 - Math.tan(5 * Math.PI / 180) * x - steepen * Math.log1p(Math.exp(x - 8))
     })
-    expect(steepest).toBeGreaterThan(16)
-    while (tilt(normalHere(), centre()) < 17) advance()
-    throttle(0)
-    fly(0.25)
-    expect(surfaceState()).toBe('crashed')
+    const places = [30, 60, 144].map((rate) => {
+      start(above(1), falling(1), tiles)
+      throttle(0.02)
+      let before = centre()
+      while (surfaceState() !== 'crashed' && time < 30) {
+        before = centre()
+        advance(1 / rate)
+      }
+      expect(surfaceState()).toBe('crashed')
+      // It stays where it was, too.
+      expect(size(plus(centre(), before, -1))).toBeLessThan(0.15)
+      return downhillOf(unit(centre()))
+    })
+    expect(Math.max(...places) - Math.min(...places)).toBeLessThan(0.15)
+  })
+
+  it('rests and slides on gentle bumps under too little power at any frame rate', () => {
+    const tiles = tilesOf((direction) => -2000 + 0.1 * Math.sin(downhillOf(direction) * 1.3))
+    for (const rate of [30, 60, 144]) {
+      start(above(1), falling(1), tiles)
+      throttle(0.02)
+      fly(15, 1 / rate, () => expect(surfaceState()).toBe('flying'))
+      expect(Math.abs(altitude(centre()) + 2000 - clearance())).toBeLessThan(0.2)
+    }
+  })
+
+  it('is not wrecked by a small steep facet, or by a hollow tighter than its clearance', () => {
+    const shapes = [
+      // Half a metre high and drawn at over 20° over one or two cells.
+      (x: number) => 0.5 * Math.exp(-(x ** 2)),
+      (x: number) => x ** 2 / 6,
+    ]
+    for (const [n, shape] of shapes.entries()) {
+      for (let offset = -4; offset <= 4; offset += 0.5) {
+        if (n === 1 && Math.abs(offset) > 0.5) continue
+        for (const power of [0, 0.02]) {
+          start(above(1), falling(1), tilesOf((direction) => -2000 + shape(downhillOf(direction) - offset)))
+          throttle(power)
+          fly(5)
+          expect([offset, surfaceState()]).toEqual([offset, power ? 'flying' : 'landed'])
+        }
+      }
+    }
+  })
+
+  it.each([['landed', 1], ['crashed', 30]] as const)('is not turned by controls or holds once %s, but steers again in flight', (state, rate) => {
+    const tiles = tilesOf(slope(12))
+    start(above(2), falling(rate), tiles)
+    while (surfaceState() === 'flying') advance()
+    fly(1.1)
+    expect(surfaceState()).toBe(state)
+    const before = nose()
+    send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: fromBodyFixed(DOWNHILL, spin, time) } })
+    send({ type: 'set-attitude', pitch: 1, yaw: 0, roll: 0 })
+    fly(20)
+    expect(tilt(nose(), before)).toBeLessThan(0.01)
+    expect(lastControls().commandedTorque).toEqual([0, 0, 0])
+    expect(lastControls().angularVelocity).toEqual([0, 0, 0])
+    throttle(1)
+    fly(2)
+    if (state === 'landed') expect(tilt(nose(), before)).toBeGreaterThan(5)
+    else expect(tilt(nose(), before)).toBeLessThan(0.01)
+  })
+
+  it('follows a level path out of the ground at orbital speed in few looks', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sweep = vi.spyOn((await import('../terrain/contact')).HeldGround.prototype, 'sweep')
+    start(at(PLACE, -1000), [0, 0, 0], [])
+    start(at(PLACE, -2000 + clearance() - 0.5), DOWNHILL.map((value) => value * 1700) as Vec3, [])
+    advance(1e-3)
+    send({ type: 'ground', tiles: tilesOf(flat(-2000)) })
+    advance(10)
+    expect(sweep.mock.calls.length).toBeGreaterThan(10)
+    expect(sweep.mock.calls.length).toBeLessThan(6000)
+    sweep.mockRestore()
+    errors.mockRestore()
   })
 
   it('finds a dip into the ground between two high ends of a braking step', () => {

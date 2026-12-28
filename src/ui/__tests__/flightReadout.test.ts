@@ -144,6 +144,12 @@ describe('height over ground', () => {
     expect(rowsAt(4, 500, 4).rows[0]).toEqual({ label: 'GROUND', value: '-500 m' })
   })
 
+  it('takes the clearance off in flight as on the ground, so that nothing jumps at touchdown', () => {
+    const [falling, down] = [rowsAt(4.01, 0, 4), rowsAt(4, 0, 4)]
+    expect(falling.readout.heightOverGround).toBeCloseTo(0.01)
+    expect(down.readout.heightOverGround).toBeCloseTo(0)
+  })
+
   it('keeps ALT when no ground is loaded', () => {
     const { readout, rows } = rowsAt(100)
     expect(readout.heightOverGround).toBeNull()

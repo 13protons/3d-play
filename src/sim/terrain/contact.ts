@@ -6,6 +6,8 @@ import { heightAt, pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Metres either side over which the slope is measured. */
 const SLOPE_REACH = 2
+/** Share of its clearance that a craft's foot is off to the side of its centre, on the steepest ground it can land on: sin 15°. */
+const FOOT_ASIDE = 0.26
 /**
  * Metres to move on when rounding leaves a path on the edge of the tile it has just crossed, and
  * metres sideways over an edge that do not count as crossing it. Up to this much of a neighbour
@@ -88,17 +90,18 @@ export class HeldGround {
 
   /**
    * Whether the straight path can be swept. 'clear': it cannot touch. 'held': the finest ground is
-   * here wherever it could, and for the slope there. 'missing': wait for tiles,
+   * here wherever it could, and for the slope a craft would stand on there. 'missing': wait for tiles,
    * or the path is not made of finite numbers.
    */
   ready(from: Vec3, to: Vec3, clearance: number): 'clear' | 'held' | 'missing' {
     if (![...from, ...to].every(Number.isFinite)) return 'missing'
     let answer: 'clear' | 'held' = 'clear'
+    const margin = SLOPE_REACH + clearance * FOOT_ASIDE + NUDGE
     for (const { tile, start, end, edges } of this.lowStretches(from, to, clearance)) {
       if (tile?.id.lod !== FINEST_LEVEL) return 'missing'
       const ends = [start, end].map((t) => pointAt(from, to, t))
       // At a corner this may ask for one tile more than the slope needs, as it takes both ends together.
-      const [left, bottom, right, top] = edges.map((edge) => ends.some((point) => dot(edge, point) < SLOPE_REACH + NUDGE))
+      const [left, bottom, right, top] = edges.map((edge) => ends.some((point) => dot(edge, point) < margin))
       for (const across of [left && -1, 0, right && 1]) {
         for (const down of [top && -1, 0, bottom && 1]) {
           if (across === false || down === false || (!across && !down)) continue
