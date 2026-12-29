@@ -113,6 +113,11 @@ export function rotationAxisFromAxialTilt(axialTiltDegrees: number): Vec3 {
   return normalize([-Math.sin(tilt), Math.cos(tilt), 0], [0, 1, 0])
 }
 
+/** Which way along Y a body's north lies: up for every camera, so that east is to the right. */
+export function northAlongY(axialTiltDegrees: number): 1 | -1 {
+  return rotationAxisFromAxialTilt(axialTiltDegrees)[1] < 0 ? -1 : 1
+}
+
 function computeOrbitSummary({
   relativePosition,
   relativeVelocity,

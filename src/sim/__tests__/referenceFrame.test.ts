@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { computeFlightReferenceFrame, surfaceFrame } from '../vehicle/referenceFrame'
+import earth from '../../../public/data/bodies/earth/manifest.json'
+import moon from '../../../public/data/bodies/moon/manifest.json'
+import { computeFlightReferenceFrame, northAlongY, rotationAxisFromAxialTilt, surfaceFrame } from '../vehicle/referenceFrame'
 
 const earthRadius = 6_371_000
 const earthGm = 3.98600435436e14
@@ -232,4 +234,14 @@ describe('computeFlightReferenceFrame', () => {
     expect(result.orbitNormal).toEqual([0, 1, 0])
   })
 
+})
+
+describe('northAlongY', () => {
+  it('puts east to the right for a camera over the ground', () => {
+    for (const { physics: { axialTilt } } of [earth, moon, { physics: { axialTilt: 25.19 } }]) {
+      const { east } = surfaceFrame([-1, 0, 0], rotationAxisFromAxialTilt(axialTilt))!
+      // Looking along +X, with `up` along Y, the right of the picture is x × up.
+      expect(east[2] * northAlongY(axialTilt)).toBeGreaterThan(0.9)
+    }
+  })
 })

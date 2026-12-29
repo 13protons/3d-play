@@ -5,7 +5,7 @@ import { useCameraStore } from '../state/camera'
 import { useModeStore } from '../state/mode'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
-import { rotationAxisFromAxialTilt } from '../sim/vehicle/referenceFrame'
+import { northAlongY } from '../sim/vehicle/referenceFrame'
 import { clampOutsideSphere } from './cameraClamp'
 import { registerCameraControl } from './cameraControl'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
@@ -26,10 +26,10 @@ export function CameraRig() {
     return body ? Math.max(body.radius * SURFACE_CLEARANCE, 2000) : 1e5
   })
 
-  // Which way along Y is north, so that east is to the right as in the vehicle view. Null while nothing is loaded.
+  // Which way along Y is north, as in the vehicle view. Null while nothing is loaded.
   const north = useTrajectoriesStore((s) => {
     const body = s.bodies[s.vehicles[followTargetId]?.parentId ?? followTargetId]
-    return body ? (rotationAxisFromAxialTilt(body.axialTilt)[1] < 0 ? -1 : 1) : null
+    return body ? northAlongY(body.axialTilt) : null
   })
   useEffect(() => {
     if (north === null || camera.up.y === north) return

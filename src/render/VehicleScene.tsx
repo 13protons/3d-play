@@ -14,7 +14,7 @@ import { allFinite } from './finite';
 import type { BodyMeta } from '../state/trajectories';
 import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
-import { computeFlightReferenceFrame, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
+import { computeFlightReferenceFrame, northAlongY, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
 import {
   VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
@@ -529,7 +529,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
     const targetUp =
       frame.mode === 'surface' ?
         ([frame.radialOut[0], frame.radialOut[1], frame.radialOut[2]] as const)
-      : ([0, 1, 0] as const);
+      : ([0, northAlongY(parent.axialTilt), 0] as const);
     targetUpRef.current.set(targetUp[0], targetUp[1], targetUp[2]);
     if (surfaceState !== 'flying') {
       // Wall-clock-paced lerp can't keep up with sim-time-paced radialOut
