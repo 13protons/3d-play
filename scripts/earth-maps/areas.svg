@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Where Earth gets detailed ground. Draw on it, then run:  python3 scripts/earth-maps/areas.py preview.png
+
+  - Draw in the layer named for the detail you want: "120 m" or "30 m".
+  - A stroke is a corridor as wide as the stroke. A filled shape is an area.
+  - 1 unit is 1 km, so a stroke 60 wide is a corridor 60 km wide. Shapes far north or south look
+    stretched east to west on this map; stroke widths are true kilometres everywhere.
+  - Open sea is skipped by itself, so a coast can be drawn roughly.
+  - Give shapes names, as the report uses them. The "map" layer is only there to draw on.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 40030 20015">
+  <g id="map" inkscape:groupmode="layer" inkscape:label="map" sodipodi:insensitive="true">
+    <rect width="40030" height="20015" fill="#14325f"/>
+    <image x="-20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.png"/>
+    <image x="20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.png"/>
+  </g>
+  <g id="detail-120m" inkscape:groupmode="layer" inkscape:label="120 m" stroke-linecap="round" stroke-linejoin="round">
+    <path id="launch-coast" d="M 20048 9374 C 20130 9270 20140 9190 20115 9151 S 20060 9085 20015 9040 S 19930 8960 19893 8929" fill="none" stroke="#ff3fa4" stroke-width="60"/>
+    <path id="west-mountains" d="M 17380 8130 C 17420 8010 17560 7980 17650 8030 S 17680 8170 17600 8200 S 17360 8230 17380 8130 Z" fill="#ff3fa4" fill-opacity="0.45"/>
+  </g>
+  <g id="detail-30m" inkscape:groupmode="layer" inkscape:label="30 m">
+    <circle id="launch-pad" cx="20015" cy="9048.8" r="6.5" fill="#ffd400" fill-opacity="0.6"/>
+  </g>
+</svg>
