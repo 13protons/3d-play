@@ -1,22 +1,20 @@
 // Turn prepare.py's grids into the layered cube-face chunks that MapLayers reads. Test only.
-// node buildEarthMaps.mjs <prepare.py's output> <output folder>
+// node buildEarthMaps.mjs <prepare.py's output> <areas.py's tiles folder> <output folder>
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { CUBE_FACES, directionToFace, faceToDirection } from '../../src/sim/terrain/cube.ts'
 import { encodeChunk, MapLayers } from '../../src/sim/terrain/mapLayers.ts'
 
-const [input, output] = process.argv.slice(2)
+const [input, tiles, output] = process.argv.slice(2)
 const RADIUS = 6_371_000
 const CHUNK = 256
-/** Metres from the pad: full detail within the first, none past the second. */
-const MID = [78_000, 97_000]
-const FINE = [5_000, 6_500]
 /** Level ground for the pad itself, and where it ends. */
 const APRON = [120, 400]
 const SEA_FLOOR = -60
-const LAYERS = [[256], [512], ...[1024, 2048, 4096, 8192, 16384, 32768, 65536].map((n) => [n, MID]), [131072, FINE], [262144, FINE]]
+/** Which share from areas.py lets each layer in, by its samples per face: 480 m ground, then 120, 60 and 30 m. */
+const LAYERS = [[256], [512], ...[1024, 2048, 4096, 8192, 16384].map((n) => [n, 'rough']), [32768, 0], [65536, 0], [131072, 1], [262144, 2]]
 
 const meta = JSON.parse(readFileSync(join(input, 'meta.json'), 'utf8'))
 const read = (name) => {
@@ -41,27 +39,77 @@ function planetHeight([x, y, z]) {
   return bilinear(planet.grid, planet.width, planet.height, u * planet.width - 0.5, v * planet.height - 0.5, true)
 }
 
-/** The grid and ever coarser averages of it, the sea floor cut off first. */
-function pyramid(name) {
-  const { width, height, spacing, left, top } = meta[name]
-  const levels = [{ grid: read(name).map((h) => Math.max(SEA_FLOOR, h)), width, height, spacing }]
-  while (levels.at(-1).width % 2 === 0 && levels.at(-1).height % 2 === 0) {
-    const last = levels.at(-1)
-    const [w, h] = [last.width / 2, last.height / 2]
-    const grid = new Float32Array(w * h)
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const k = 2 * j * last.width + 2 * i
-      grid[j * w + i] = (last.grid[k] + last.grid[k + 1] + last.grid[k + last.width] + last.grid[k + last.width + 1]) / 4
-    }
-    levels.push({ grid, width: w, height: h, spacing: last.spacing * 2 })
+/** Square tiles of points, side by side, some missing. */
+class Tiles {
+  constructor(lod) {
+    this.lod = lod
+    this.metres = 256 * 30 * 2 ** lod
+    this.loaded = new Map()
+    this.keys = readdirSync(tiles).filter((f) => f.startsWith(`${lod}_`) && f.endsWith('.share')).map((f) => f.slice(2, -6).split('_').map(Number))
+    this.known = new Set(this.keys.map(([x, y]) => `${x}_${y}`))
   }
-  return (x, y, size) => {
-    const level = levels.findLast((one) => one.spacing <= size * 1.01) ?? levels[0]
-    return bilinear(level.grid, level.width, level.height, (x - left) / level.spacing - 0.5, (y - top) / level.spacing - 0.5, false)
+  floats(name) {
+    const file = readFileSync(join(tiles, name))
+    return new Float32Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength))
+  }
+  /** Heights with the sea floor cut off, and ever coarser averages of them; and the shares. */
+  tile(x, y) {
+    const key = `${x}_${y}`
+    if (!this.known.has(key)) return null
+    let found = this.loaded.get(key)
+    if (found) return found
+    const raw = this.floats(`${this.lod}_${key}.f32`)
+    const levels = [Float32Array.from({ length: 256 * 256 }, (_, i) => Math.max(SEA_FLOOR, raw[((i >> 8) + 24) * 304 + (i & 255) + 24]))]
+    for (let n = 128; n >= 1; n /= 2) {
+      const last = levels.at(-1)
+      levels.push(Float32Array.from({ length: n * n }, (_, i) => {
+        const k = 2 * Math.floor(i / n) * 2 * n + 2 * (i % n)
+        return (last[k] + last[k + 1] + last[k + 2 * n] + last[k + 2 * n + 1]) / 4
+      }))
+    }
+    const share = this.floats(`${this.lod}_${key}.share`)
+    found = { levels, share, side: this.lod === 4 ? 32 : 64 }
+    this.loaded.set(key, found)
+    return found
+  }
+  /** Bilinear over tiles of side x side values; `missing` stands in for tiles that are not there, or null leaves them out. */
+  sample(x, y, side, valuesOf, missing) {
+    const u = x / this.metres * side - 0.5, v = y / this.metres * side - 0.5
+    const c = Math.floor(u), r = Math.floor(v)
+    let sum = 0, weight = 0
+    for (let j = r; j <= r + 1; j++) for (let i = c; i <= c + 1; i++) {
+      const w = (i === c ? 1 - u + c : u - c) * (j === r ? 1 - v + r : v - r)
+      const tx = Math.floor(i / side), ty = Math.floor(j / side)
+      const tile = this.tile(tx, ty)
+      if (!tile && missing === null) continue
+      sum += w * (tile ? valuesOf(tile)[(j - ty * side) * side + i - tx * side] : missing)
+      weight += w
+    }
+    return sum / weight
+  }
+  height(x, y, size) {
+    const level = Math.max(0, Math.min(8, Math.floor(Math.log2(size * 1.01 / (30 * 2 ** this.lod)))))
+    return this.sample(x, y, 256 >> level, (tile) => tile.levels[level], null)
+  }
+  /** `which` of the details, counted from the coarsest. */
+  share(x, y, which = 0) {
+    if (!this.known.has(`${Math.floor(x / this.metres)}_${Math.floor(y / this.metres)}`)) return 0
+    const side = this.lod === 4 ? 32 : 64
+    const from = which * side * side
+    return this.sample(x, y, side, (tile) => tile.plane?.[which] ?? ((tile.plane ??= [])[which] = tile.share.subarray(from, from + side * side)), 0)
   }
 }
-const mid = pyramid('mid')
-const fine = pyramid('fine')
+const rough = new Tiles(4)
+const detail = new Tiles(0)
+
+/** Everything known about the ground at a place, averaged over `size` metres. */
+function groundAt(d, x, y, size) {
+  const [wide, close] = [rough.share(x, y), detail.share(x, y)]
+  let height = Math.max(SEA_FLOOR, planetHeight(d))
+  if (wide) height += wide * (rough.height(x, y, size) - height)
+  if (close) height += close * (detail.height(x, y, size) - height)
+  return height
+}
 
 const [padLat, padLon] = meta.pad
 const padDirection = [-Math.cos(padLat * RAD), Math.sin(padLat * RAD), 0] // longitude 180
@@ -75,7 +123,33 @@ function onTiles([x, y, z]) {
   const [t, n, e] = [dot(there, meta.towards), dot(there, meta.north), dot(there, meta.east)]
   return [Math.atan2(e, t) / (2 * Math.PI) * meta.circumference, -Math.asin(n) / (2 * Math.PI) * meta.circumference]
 }
-const padHeight = fine(...onTiles(padDirection), 240)
+/** The game direction of a place on the tiles. */
+function fromTiles(x, y) {
+  const [a, b] = [x / meta.circumference * 2 * Math.PI, -y / meta.circumference * 2 * Math.PI]
+  const [t, n, e] = [Math.cos(b) * Math.cos(a), Math.sin(b), Math.cos(b) * Math.sin(a)]
+  const there = [0, 1, 2].map((i) => t * meta.towards[i] + n * meta.north[i] + e * meta.east[i])
+  const lon = Math.atan2(there[2], there[0]) - turn
+  const flat = Math.hypot(there[0], there[2])
+  return [flat * Math.cos(lon), there[1], -flat * Math.sin(lon)]
+}
+const padHeight = detail.height(...onTiles(padDirection), 240)
+/** The chunks a layer needs, as face-column-row. */
+function chunksOver(samplesPerFace, gate) {
+  if (gate === undefined) {
+    const all = [...Array(samplesPerFace / CHUNK).keys()]
+    return CUBE_FACES.flatMap((face) => all.flatMap((cy) => all.map((cx) => [face, cx, cy])))
+  }
+  const from = gate === 'rough' ? rough : detail
+  const found = new Map()
+  for (const [tx, ty] of from.keys) for (let j = 0; j <= 16; j++) for (let i = 0; i <= 16; i++) {
+    const [x, y] = [(tx + Math.min(i / 16, 0.999)) * from.metres, (ty + Math.min(j / 16, 0.999)) * from.metres]
+    if (!from.share(x, y, gate === 'rough' ? 0 : gate)) continue
+    const { face, u, v } = directionToFace(fromTiles(x, y))
+    const chunk = [u, v].map((w) => Math.min(samplesPerFace / CHUNK - 1, Math.floor((w + 1) / 2 * samplesPerFace / CHUNK)))
+    found.set(`${face}-${chunk[0]}-${chunk[1]}`, [face, ...chunk])
+  }
+  return [...found.values()]
+}
 
 const chunks = new Map()
 const index = { version: '', radius: RADIUS, lowest: 0, highest: 0, layers: [] }
@@ -88,55 +162,41 @@ const openBuilt = async () => {
 }
 
 let lowest = 0, highest = 0
-for (const [samplesPerFace, ring] of LAYERS) {
+for (const [samplesPerFace, gate] of LAYERS) {
   const below = index.layers.length ? await openBuilt() : null
   const spacing = Math.PI / 2 * RADIUS / samplesPerFace
   const at = (i) => (i / samplesPerFace) * 2 - 1
   const side = CHUNK + 3
-  const across = samplesPerFace / CHUNK
   const names = []
   let min = 0, max = 0
-  for (const face of CUBE_FACES) {
-    let columns = [0, across - 1], rows = [0, across - 1]
-    if (ring) {
-      const pad = directionToFace(padDirection)
-      if (face !== pad.face) continue
-      const reach = Math.ceil(ring[1] * 1.5 / (spacing * CHUNK))
-      const around = (u) => { const c = Math.floor((u + 1) / 2 * across); return [Math.max(0, c - reach), Math.min(across - 1, c + reach)] }
-      columns = around(pad.u); rows = around(pad.v)
-    }
-    for (let cy = rows[0]; cy <= rows[1]; cy++) for (let cx = columns[0]; cx <= columns[1]; cx++) {
-      const samples = new Int16Array(side * side)
-      let used = !ring
-      for (let row = 0; row < side; row++) for (let column = 0; column < side; column++) {
-        const d = faceToDirection(face, at(cx * CHUNK + column - 1), at(cy * CHUNK + row - 1))
-        let value
-        if (!ring) value = Math.max(SEA_FLOOR, planetHeight(d)) - (below?.height(d, 0) ?? 0)
-        else {
-          const distance = away(d)
-          const share = 1 - smooth(ring[0], ring[1], distance)
-          if (share === 0) continue
-          const [x, y] = onTiles(d)
-          let target = (ring === FINE ? fine : mid)(x, y, spacing)
-          target += (padHeight - target) * (1 - smooth(APRON[0], APRON[1], distance))
-          value = share * (target - below.height(d, 0))
-          if (Number.isNaN(value)) throw new Error(`No tile ${distance} m from the pad`)
-          used = true
-        }
-        const whole = Math.round(value)
-        samples[row * side + column] = whole
-        min = Math.min(min, whole); max = Math.max(max, whole)
+  for (const [face, cx, cy] of chunksOver(samplesPerFace, gate)) {
+    const samples = new Int16Array(side * side)
+    for (let row = 0; row < side; row++) for (let column = 0; column < side; column++) {
+      const d = faceToDirection(face, at(cx * CHUNK + column - 1), at(cy * CHUNK + row - 1))
+      let value
+      if (gate === undefined) value = Math.max(SEA_FLOOR, planetHeight(d)) - (below?.height(d, 0) ?? 0)
+      else {
+        const [x, y] = onTiles(d)
+        const share = gate === 'rough' ? rough.share(x, y) : detail.share(x, y, gate)
+        if (share === 0) continue
+        let target = groundAt(d, x, y, spacing)
+        target += (padHeight - target) * (1 - smooth(APRON[0], APRON[1], away(d)))
+        value = share * (target - below.height(d, 0))
+        if (Number.isNaN(value)) throw new Error(`No ground at ${x}, ${y}`)
       }
-      if (!used) continue
-      const encoded = encodeChunk(samples)
-      hash.update(encoded)
-      names.push(`${face}-${cx}-${cy}`)
-      chunks.set(`${samplesPerFace}/${face}-${cx}-${cy}.bin`, new Uint8Array(deflateSync(encoded, { level: 9 })).buffer)
+      const whole = Math.round(value)
+      samples[row * side + column] = whole
+      min = Math.min(min, whole); max = Math.max(max, whole)
     }
+    if (gate !== undefined && samples.every((one) => one === 0)) continue
+    const encoded = encodeChunk(samples)
+    hash.update(encoded)
+    names.push(`${face}-${cx}-${cy}`)
+    chunks.set(`${samplesPerFace}/${face}-${cx}-${cy}.bin`, new Uint8Array(deflateSync(encoded, { level: 9 })).buffer)
   }
   // Smooth curves run a little past their samples.
   const bounds = { min: Math.floor(min * 1.3) - 1, max: Math.ceil(max * 1.3) + 1 }
-  index.layers.push(ring ? { samplesPerFace, chunks: names, bounds } : { samplesPerFace, chunks: 'all' })
+  index.layers.push(gate !== undefined ? { samplesPerFace, chunks: names, bounds } : { samplesPerFace, chunks: 'all' })
   lowest += bounds.min; highest += bounds.max
   const bytes = [...chunks].filter(([p]) => p.startsWith(`${samplesPerFace}/`)).reduce((sum, [, c]) => sum + c.byteLength, 0)
   console.log(`${samplesPerFace}: ${spacing.toFixed(0)} m, ${names.length} files, ${(bytes / 1e6).toFixed(2)} MB, changes ${min}..${max}`)

@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Where Earth gets detailed ground. Draw on it, then run:  python3 scripts/earth-maps/areas.py preview.png
+  Where Earth gets detailed ground. Draw on it, then run:  python3 scripts/earth-maps/areas.py preview preview.png
 
-  - Draw in the layer named for the detail you want: "120 m" or "30 m".
+  - Draw in the layer named for the finest detail you want there: "120 m", "60 m" or "30 m".
   - A stroke is a corridor as wide as the stroke. A filled shape is an area.
-  - 1 unit is 1 km, so a stroke 60 wide is a corridor 60 km wide. Shapes far north or south look
+  - 1 unit is 1 km, so a stroke 24 wide is a corridor 24 km wide. Shapes far north or south look
     stretched east to west on this map; stroke widths are true kilometres everywhere.
-  - Open sea is skipped by itself, so a coast can be drawn roughly.
+  - Time goes by area, whatever the layer. Finer layers only add to the download, and only where the
+    ground really changes: flat parts and open sea are left out by themselves, so draw loosely.
   - Give shapes names, as the report uses them. The "map" layer is only there to draw on.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 40030 20015">
@@ -16,10 +17,14 @@
     <image x="20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.png"/>
   </g>
   <g id="detail-120m" inkscape:groupmode="layer" inkscape:label="120 m" stroke-linecap="round" stroke-linejoin="round">
-    <path id="launch-coast" d="M 20048 9374 C 20130 9270 20140 9190 20115 9151 S 20060 9085 20015 9040 S 19930 8960 19893 8929" fill="none" stroke="#ff3fa4" stroke-width="60"/>
-    <path id="west-mountains" d="M 17380 8130 C 17420 8010 17560 7980 17650 8030 S 17680 8170 17600 8200 S 17360 8230 17380 8130 Z" fill="#ff3fa4" fill-opacity="0.45"/>
+    <path id="launch-coast" d="M 19964 8953 C 19985 8975 20005 9000 20012 9030 S 20035 9085 20060 9104 S 20128 9150 20136 9190 S 20118 9270 20115 9316" fill="none" stroke="#ff3fa4" stroke-width="24"/>
+    <circle id="around-pad" cx="20015" cy="9048.8" r="25" fill="#ff3fa4" fill-opacity="0.45"/>
+    <path id="west-ridge" d="M 17490 8200 C 17500 8160 17515 8125 17540 8090 S 17600 8030 17597 8000 S 17585 7950 17580 7920" fill="none" stroke="#ff3fa4" stroke-width="24"/>
   </g>
-  <g id="detail-30m" inkscape:groupmode="layer" inkscape:label="30 m">
+  <g id="detail-60m" inkscape:groupmode="layer" inkscape:label="60 m"/>
+  <g id="detail-30m" inkscape:groupmode="layer" inkscape:label="30 m" stroke-linecap="round" stroke-linejoin="round">
     <circle id="launch-pad" cx="20015" cy="9048.8" r="6.5" fill="#ffd400" fill-opacity="0.6"/>
+    <path id="pad-shoreline" d="M 19995 8995 C 20006 9012 20011 9030 20014 9045 S 20030 9080 20045 9093" fill="none" stroke="#ffd400" stroke-width="8"/>
+    <path id="ridge-crest" d="M 17540 8090 C 17560 8062 17600 8030 17597 8000" fill="none" stroke="#ffd400" stroke-width="8"/>
   </g>
 </svg>
