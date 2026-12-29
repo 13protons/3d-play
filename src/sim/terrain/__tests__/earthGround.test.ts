@@ -13,8 +13,10 @@ import type { Ground } from '../ground'
 import { buildTile, pointSpacing } from '../tile'
 
 const RADIUS = manifest.physics.radius
+const SPIN = { rotationPhase: ascent.bodies.earth.rotationPhase, angularVelocity: manifest.physics.angularVelocity, axialTilt: manifest.physics.axialTilt }
 // Where every launch scenario stands the craft.
-const PAD = toBodyFixed([-1, 0, 0], { rotationPhase: 3.1416, angularVelocity: 0, axialTilt: manifest.physics.axialTilt }, 0)
+const START = ascent.vehicles[0].position.local.map((value) => value / RADIUS) as Vec3
+const PAD = toBodyFixed(START, SPIN, 0)
 
 /** The direction some metres east and north of the pad. */
 function near(east: number, north: number): Vec3 {
@@ -40,7 +42,7 @@ describe('ground of the invented Earth', () => {
   })
 
   it('keeps the depth under the sea, so that a shore can run between points', async () => {
-    const id = tileAt('earth', near(3000, 0), 12)
+    const id = tileAt('earth', near(2300, 0), 12)
     await ground.prepare(id, 2 * pointSpacing(RADIUS, 12))
     const { heights, beds } = buildTile(ground, id, null)
     expect(Math.min(...beds!)).toBeLessThan(-1)
@@ -49,11 +51,13 @@ describe('ground of the invented Earth', () => {
   })
 
   it('starts the craft of each launch scenario moving with the pad', () => {
-    const spin = { rotationPhase: 3.1416, angularVelocity: manifest.physics.angularVelocity, axialTilt: manifest.physics.axialTilt }
-    const [before, after] = [-1, 1].map((time) => fromBodyFixed(PAD, spin, time))
+    const [before, after] = [-1, 1].map((time) => fromBodyFixed(PAD, SPIN, time))
     const pad = after.map((value, i) => (value - before[i]) / 2 * RADIUS)
     for (const { bodies, vehicles } of [ascent, inner, threeBodies]) {
-      expect(bodies.earth.rotationPhase).toBe(spin.rotationPhase)
+      expect(bodies.earth.rotationPhase).toBe(SPIN.rotationPhase)
+      expect(vehicles[0].position).toEqual(ascent.vehicles[0].position)
+      // In the plane the Moon moves in, or no launch direction leads straight to it.
+      expect(vehicles[0].position.local[1]).toBe(bodies.earth.position.local[1])
       const over = vehicles[0].velocity.map((value, i) => value - bodies.earth.velocity[i] - pad[i])
       expect(Math.hypot(...over)).toBeLessThan(0.1)
     }

@@ -28,7 +28,7 @@ describe('validateScenarioAssets', () => {
 
     expect(vehicle.parentId).toBe('earth')
     expect(vehicle.position.sector).toEqual(earthScenario.position.sector)
-    expect(Math.hypot(...vehicleLocal)).toBe(earth.physics.radius)
+    expect(Math.hypot(...vehicleLocal)).toBeCloseTo(earth.physics.radius, 1)
     expect(daylightFacing).toBeGreaterThan(0)
   })
 
