@@ -34,15 +34,17 @@ describe('ground of the invented Earth', () => {
   })
 
   it('stands the pad on level dry land with the sea to the east', async () => {
-    for (const [e, n] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60], [8000, 0]]) await ground.prepare(tileAt('earth', near(e, n), 16), 1)
+    for (const [e, n] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60], [300, 0], [700, 0]]) await ground.prepare(tileAt('earth', near(e, n), 16), 1)
     const pad = ground.height(near(0, 0), 1)
     expect(pad).toBeGreaterThan(2)
     for (const [e, n] of [[60, 0], [-60, 0], [0, 60], [0, -60]]) expect(Math.abs(ground.height(near(e, n), 1) - pad)).toBeLessThan(4)
-    expect(ground.height(near(8000, 0), 1)).toBe(0)
+    // The water starts about 500 m away.
+    expect(ground.height(near(300, 0), 1)).toBeGreaterThan(0)
+    expect(ground.height(near(700, 0), 1)).toBe(0)
   })
 
   it('keeps the depth under the sea, so that a shore can run between points', async () => {
-    const id = tileAt('earth', near(2300, 0), 12)
+    const id = tileAt('earth', near(500, 0), 12)
     await ground.prepare(id, 2 * pointSpacing(RADIUS, 12))
     const { heights, beds } = buildTile(ground, id, null)
     expect(Math.min(...beds!)).toBeLessThan(-1)
