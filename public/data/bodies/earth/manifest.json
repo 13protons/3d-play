@@ -29,6 +29,7 @@
     "maps": "/data/bodies/earth/terrain",
     "largestRoughness": 30,
     "sea": true,
+    "hills": true,
     "launchPad": { "latitude": 8.6215495, "longitude": 180, "height": 23 }
   }
 }

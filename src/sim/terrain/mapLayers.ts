@@ -17,6 +17,8 @@ export interface MapIndex {
     chunks: 'all' | string[] // chunk name: `${face}-${cx}-${cy}`
     /** Bounds of the layer's own differences, for tiles too large to read them all. */
     bounds?: { min: number; max: number }
+    /** For each chunk, 16 rows of 16 blocks: '1' where the layer changes the ground throughout. */
+    real?: Record<string, string>
   }[]
 }
 

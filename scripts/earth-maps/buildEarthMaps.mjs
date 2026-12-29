@@ -5,6 +5,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { CUBE_FACES, directionToFace, faceToDirection } from '../../src/sim/terrain/cube.ts'
+import { REAL_BLOCKS } from '../../src/sim/terrain/hills.ts'
 import { encodeChunk, MapLayers } from '../../src/sim/terrain/mapLayers.ts'
 
 const [input, tiles, output] = process.argv.slice(2)
@@ -168,9 +169,11 @@ for (const [samplesPerFace, gate] of LAYERS) {
   const at = (i) => (i / samplesPerFace) * 2 - 1
   const side = CHUNK + 3
   const names = []
+  const real = {}
   let min = 0, max = 0
   for (const [face, cx, cy] of chunksOver(samplesPerFace, gate)) {
     const samples = new Int16Array(side * side)
+    const blocks = new Uint8Array(REAL_BLOCKS ** 2).fill(1)
     for (let row = 0; row < side; row++) for (let column = 0; column < side; column++) {
       const d = faceToDirection(face, at(cx * CHUNK + column - 1), at(cy * CHUNK + row - 1))
       let value
@@ -178,6 +181,8 @@ for (const [samplesPerFace, gate] of LAYERS) {
       else {
         const [x, y] = onTiles(d)
         const share = gate === 'rough' ? rough.share(x, y) : detail.share(x, y, gate)
+        // A block is real ground only where all of it is.
+        if (share < 0.99 && row > 0 && column > 0 && row <= CHUNK && column <= CHUNK) blocks[((row - 1) * REAL_BLOCKS / CHUNK | 0) * REAL_BLOCKS + ((column - 1) * REAL_BLOCKS / CHUNK | 0)] = 0
         if (share === 0) continue
         let target = groundAt(d, x, y, spacing)
         target += (padHeight - target) * (1 - smooth(APRON[0], APRON[1], away(d)))
@@ -192,11 +197,12 @@ for (const [samplesPerFace, gate] of LAYERS) {
     const encoded = encodeChunk(samples)
     hash.update(encoded)
     names.push(`${face}-${cx}-${cy}`)
+    real[names.at(-1)] = blocks.join('')
     chunks.set(`${samplesPerFace}/${face}-${cx}-${cy}.bin`, new Uint8Array(deflateSync(encoded, { level: 9 })).buffer)
   }
   // Smooth curves run a little past their samples.
   const bounds = { min: Math.floor(min * 1.3) - 1, max: Math.ceil(max * 1.3) + 1 }
-  index.layers.push(gate !== undefined ? { samplesPerFace, chunks: names, bounds } : { samplesPerFace, chunks: 'all' })
+  index.layers.push(gate !== undefined ? { samplesPerFace, chunks: names, bounds, real } : { samplesPerFace, chunks: 'all' })
   lowest += bounds.min; highest += bounds.max
   const bytes = [...chunks].filter(([p]) => p.startsWith(`${samplesPerFace}/`)).reduce((sum, [, c]) => sum + c.byteLength, 0)
   console.log(`${samplesPerFace}: ${spacing.toFixed(0)} m, ${names.length} files, ${(bytes / 1e6).toFixed(2)} MB, changes ${min}..${max}`)

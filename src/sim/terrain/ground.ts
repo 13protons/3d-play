@@ -2,6 +2,8 @@ import { CRATER_DEPTH, CRATER_RIM, CRATER_ROUNDING, craterGrid, craterHeight, cr
 import type { Grid } from './craters'
 import { tileAt } from './cube'
 import type { TileId, Vec3 } from './cube'
+import { HILL, HILL_SIDES, HILL_SLOPE, openHills } from './hills'
+import type { Hills } from './hills'
 import { BLOCK, padFrame, withPad } from './launchPad'
 import type { LaunchPad } from './launchPad'
 import { MapLayers } from './mapLayers'
@@ -45,6 +47,8 @@ export interface BodyManifest {
     /** Ground below height 0 is under a flat sea. */
     sea?: boolean
     launchPad?: LaunchPad
+    /** Adds hills drawn from the seed where the maps hold no detail. */
+    hills?: boolean
   }
 }
 
@@ -76,12 +80,14 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   const { terrain, physics: { radius } } = manifest
   let maps: MapLayers | null = null
   const craters: { size: number; grid: Grid }[] = []
+  let hills: Hills | null = null
   const roughness: { size: number; height: (point: Vec3) => number }[] = []
   if (terrain) {
     maps = await openMaps(terrain.maps, load).catch((error: unknown) => {
       console.error(`No height maps for ${bodyId}, using craters alone`, error)
       return null
     })
+    if (terrain.hills && maps) hills = openHills(radius, terrain.seed, maps.index, (direction) => maps!.height(direction, Infinity))
     const { largest, smallest } = terrain.craters ?? { largest: 0, smallest: 1 }
     for (let size = largest; size >= smallest; size /= 2) craters.push({ size, grid: craterGrid(radius, size, terrain.seed) })
     for (const size of ROUGHNESS_SIDES.filter((side) => side <= (terrain.largestRoughness ?? Infinity))) roughness.push({ size, height: roughnessOf(craterGrid(radius, size / 1.5, terrain.seed)) })
@@ -90,14 +96,16 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   const drawn = (size: number, smallestFeature: number) => size >= 2 * smallestFeature
   const omitted = (from: { size: number }[], smallestFeature: number) =>
     from.reduce((sum, { size }) => sum + (drawn(size, smallestFeature) ? 0 : size), 0)
+  const hillsOmitted = (smallestFeature: number) =>
+    hills ? HILL * HILL_SIDES.reduce((sum, side) => sum + (drawn(side, smallestFeature) ? 0 : side), 0) : 0
   /** The most that the sizes left out at this detail dig and raise. */
   const digs = (smallestFeature: number) =>
     CRATER_DEPTH * omitted(craters, smallestFeature) + ROUGHNESS * omitted(roughness, smallestFeature)
   const raises = (smallestFeature: number) =>
     CRATER_RIM * omitted(craters, smallestFeature) + ROUGHNESS * omitted(roughness, smallestFeature)
   const atSea = (height: number) => terrain?.sea ? Math.max(0, height) : height
-  const lowest = atSea((maps?.index.lowest ?? 0) - digs(Infinity))
-  const highest = atSea((maps?.index.highest ?? 0) + raises(Infinity))
+  const lowest = atSea((maps?.index.lowest ?? 0) - digs(Infinity) - hillsOmitted(Infinity))
+  const highest = atSea((maps?.index.highest ?? 0) + raises(Infinity) + hillsOmitted(Infinity))
 
   /** The point of the reference sphere in a direction, in metres from its centre. */
   const onSphere = ([x, y, z]: Vec3): Vec3 => {
@@ -108,6 +116,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   const natural = (direction: Vec3, smallestFeature: number) => {
     const point = onSphere(direction)
     let height = maps?.height(direction, smallestFeature) ?? 0
+    if (hills) height += hills.height(direction, point, smallestFeature, height)
     for (const { size, grid } of craters) {
       if (drawn(size, smallestFeature)) height += craterHeight(point, radius, grid, BLUR * smallestFeature)
     }
@@ -130,7 +139,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   return {
     bodyId,
     version: terrain
-      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, pad?.latitude, pad?.longitude, pad?.height, GENERATOR_VERSION].join('-')
+      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, terrain.hills, pad?.latitude, pad?.longitude, pad?.height, GENERATOR_VERSION].join('-')
       : 'flat',
     radius,
     lowest,
@@ -145,7 +154,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const rims = CRATER_ROUNDING * BLUR * smallestFeature * craters.filter(({ size }) => drawn(size, smallestFeature)).length
       // Two map reads both lie within the maps' bounds, so they differ by no more than this.
       const layers = maps?.omits(smallestFeature) ? maps.index.highest - maps.index.lowest : 0
-      return layers + digs(smallestFeature) + rims
+      return layers + digs(smallestFeature) + rims + hillsOmitted(smallestFeature)
     },
     hidden: (id, smallestFeature) =>
       Math.max(maps?.hidden(id, smallestFeature) ?? 0, mayHoldPad(id) && smallestFeature > BLOCK.half ? 4 * BLOCK.top : 0),
@@ -159,11 +168,22 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const rough = roughness.filter(({ size }) => drawn(size, feature))
       let deepest = Infinity
       let tallest = -Infinity
+      // Ruggedness changes little between points, but not nothing.
+      const unseen = Math.min(1, spacing / 20_000) + 0.05
+      const left = hillsOmitted(feature)
       for (let row = 0; row <= TILE_SEGMENTS; row++) {
         for (let column = 0; column <= TILE_SEGMENTS; column++) {
-          const point = onSphere(tilePoint(id, column, row))
+          const direction = tilePoint(id, column, row)
+          const point = onSphere(direction)
           let low = 0
           let high = 0
+          if (hills) {
+            const middle = hills.height(direction, point, feature, maps!.height(direction, feature))
+            const strength = Math.min(1, hills.rugged(direction) + unseen)
+            const around = strength * (HILL_SLOPE * reach + left)
+            low = middle - around
+            high = middle + around
+          }
           for (const { grid } of large) {
             const [least, most] = craterRange(point, radius, grid, reach, BLUR * feature)
             low += least
