@@ -10,7 +10,9 @@ import { faceToDirection, tileAt } from '../cube'
 import type { Vec3 } from '../cube'
 import { openGround } from '../ground'
 import type { Ground } from '../ground'
-import { buildTile, pointSpacing } from '../tile'
+import { BLOCK, SLAB } from '../launchPad'
+import { FINEST_LEVEL } from '../select'
+import { buildTile, heightAt, pointSpacing } from '../tile'
 
 const RADIUS = manifest.physics.radius
 const SPIN = { rotationPhase: ascent.bodies.earth.rotationPhase, angularVelocity: manifest.physics.angularVelocity, axialTilt: manifest.physics.axialTilt }
@@ -36,8 +38,17 @@ describe('ground of the invented Earth', () => {
   it('stands the pad on level dry land with the sea to the east', async () => {
     for (const [e, n] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60], [300, 0], [700, 0]]) await ground.prepare(tileAt('earth', near(e, n), 16), 1)
     const pad = ground.height(near(0, 0), 1)
-    expect(pad).toBeGreaterThan(2)
-    for (const [e, n] of [[60, 0], [-60, 0], [0, 60], [0, -60]]) expect(Math.abs(ground.height(near(e, n), 1) - pad)).toBeLessThan(4)
+    const { height } = manifest.terrain.launchPad
+    expect(pad).toBe(height + BLOCK.top)
+    // On the drawn triangles: level where a craft stands on the block, no slope outside the concrete.
+    const drawn = (e: number, n: number) => heightAt(buildTile(ground, tileAt('earth', near(e, n), FINEST_LEVEL), null), near(e, n))
+    for (const [e, n] of [[0, 0], [2, 0], [-2, 2], [0, -2]]) expect(drawn(e, n)).toBeCloseTo(pad, 4)
+    for (let along = -BLOCK.half; along <= BLOCK.half; along += 2) {
+      for (const [e, n] of [[along, BLOCK.half], [along, -BLOCK.half], [BLOCK.half, along], [-BLOCK.half, along]]) expect(drawn(e, n)).toBeCloseTo(height + SLAB.top, 4)
+    }
+    for (let along = -SLAB.half; along <= SLAB.half; along += 5) {
+      for (const [e, n] of [[along, SLAB.half], [along, -SLAB.half], [SLAB.half, along], [-SLAB.half, along]]) expect(drawn(e, n)).toBeCloseTo(height, 4)
+    }
     // The water starts about 500 m away.
     expect(ground.height(near(300, 0), 1)).toBeGreaterThan(0)
     expect(ground.height(near(700, 0), 1)).toBe(0)
@@ -67,14 +78,15 @@ describe('ground of the invented Earth', () => {
 
   it('stays within the stated range of tiles of every size around the pad', async () => {
     for (let lod = 0; lod <= 16; lod++) {
-      const id = tileAt('earth', near(1500, 700), lod)
-      await ground.prepare(id, 2 * pointSpacing(RADIUS, lod))
-      const { min, max } = ground.range(id)
-      for (let i = 0; i < 400; i++) {
-        const at = (index: number, step: number) => ((index + step / 20) / 2 ** lod) * 2 - 1
-        const height = ground.height(faceToDirection(id.face, at(id.x, i % 20), at(id.y, Math.floor(i / 20))), 2 * pointSpacing(RADIUS, lod))
-        expect(height).toBeGreaterThanOrEqual(min)
-        expect(height).toBeLessThanOrEqual(max)
+      for (const id of [tileAt('earth', near(1500, 700), lod), tileAt('earth', near(4, 4), lod)]) {
+        await ground.prepare(id, 2 * pointSpacing(RADIUS, lod))
+        const { min, max } = ground.range(id)
+        for (let i = 0; i < 400; i++) {
+          const at = (index: number, step: number) => ((index + step / 20) / 2 ** lod) * 2 - 1
+          const height = ground.height(faceToDirection(id.face, at(id.x, i % 20), at(id.y, Math.floor(i / 20))), 2 * pointSpacing(RADIUS, lod))
+          expect(height).toBeGreaterThanOrEqual(min)
+          expect(height).toBeLessThanOrEqual(max)
+        }
       }
     }
   })

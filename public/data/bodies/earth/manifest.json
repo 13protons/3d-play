@@ -28,6 +28,7 @@
     "seed": 1969,
     "maps": "/data/bodies/earth/terrain",
     "largestRoughness": 30,
-    "sea": true
+    "sea": true,
+    "launchPad": { "latitude": 8.6215495, "longitude": 180, "height": 23 }
   }
 }

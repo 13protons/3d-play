@@ -26,6 +26,7 @@ import {
   type Craft,
 } from './contactGround'
 import type { PartInstance, PlannedBurn, SectorPosition, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources } from '../sim/types'
+import type { BodyManifest } from '../sim/terrain/ground'
 import type { BodyResolveMeta } from '../data/sceneDraft'
 import type { TrajectoryCurve } from '../sim/types'
 import type { PartDefinition } from '../sim/vehicle/parts'
@@ -243,6 +244,7 @@ export async function startSimWithScenario(scenario: {
         minimumLight: (render.minimumLight as number | undefined) ?? 0,
         atmosphereRender: def.atmosphereRender as AtmosphereRenderConfig | undefined,
         hasTerrain: def.terrain !== undefined,
+        launchPad: (def.terrain as BodyManifest['terrain'])?.launchPad,
       }
     },
   )

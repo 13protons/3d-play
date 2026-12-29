@@ -49,6 +49,8 @@ interface BodyMaterialProps {
   rim?: RimMode
   /** For terrain tiles, see `buildPlanetMaterial`. */
   relief?: Relief
+  /** For things standing on the ground: the way up there, in the scene, kept up to date by its owner. */
+  standing?: Vector3
 }
 
 // Twilight rim colour (warm) the day-side rim blends toward at the terminator.
@@ -231,9 +233,9 @@ function seaAndLand(map: Texture, slope: Node<'vec3'>, up: Node<'vec3'>, relief?
  * `relief` is for terrain tiles, see terrain/drawnTiles.ts.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief): MeshBasicNodeMaterial {
+export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief, standing?: Vector3): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
-  const { slope, up } = relief ? placeTiles(material, relief) : { slope: normalWorldGeometry, up: normalWorldGeometry }
+  const { slope, up } = relief ? placeTiles(material, relief) : { slope: normalWorldGeometry, up: standing ? uniform(standing) : normalWorldGeometry }
   const albedo = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, slope, up, relief) : map ? texture(map) : color(body.color)
 
   if (body.emissive) {
@@ -295,7 +297,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   // Invert for coverage.
   const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide)
   let sunlight: Node<'float'> = coverage.oneMinus()
-  if (relief?.finestWithin) {
+  if (relief?.finestWithin || standing) {
     const craft = craftUniforms()
     material.userData.craft = craft
     // Fades as the sun sets, when the ground may still be lit by the sky.
@@ -330,9 +332,9 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   return material
 }
 
-function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Texture | null; rim: RimMode; relief?: Relief }) {
+function PlanetMaterial({ body, map, rim, relief, standing }: { body: BodyMeta; map: Texture | null; rim: RimMode; relief?: Relief; standing?: Vector3 }) {
   const materialRef = useRef<MeshBasicNodeMaterial>(null)
-  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief), [body, map, rim, relief])
+  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief, standing), [body, map, rim, relief, standing])
   useEffect(() => () => material.dispose(), [material])
   useSunDirectionUniform(body.id, materialRef)
   // For its shadow on the ground of its own view.
@@ -343,11 +345,11 @@ function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Textu
   return <primitive object={material} attach="material" ref={materialRef} />
 }
 
-export function BodyMaterial({ body, rim = 'limb', relief }: BodyMaterialProps) {
+export function BodyMaterial({ body, rim = 'limb', relief, standing }: BodyMaterialProps) {
   if (body.texture) {
     return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} relief={relief} />
   }
-  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} />
+  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} standing={standing} />
 }
 
 function TexturedBodyMaterial({ body, texture: textureUrl, rim, relief }: BodyMaterialProps & { texture: string; rim: RimMode }) {

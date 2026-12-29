@@ -1,9 +1,13 @@
 import { CRATER_DEPTH, CRATER_RIM, CRATER_ROUNDING, craterGrid, craterHeight, craterRange } from './craters'
 import type { Grid } from './craters'
+import { tileAt } from './cube'
 import type { TileId, Vec3 } from './cube'
+import { BLOCK, padFrame, withPad } from './launchPad'
+import type { LaunchPad } from './launchPad'
 import { MapLayers } from './mapLayers'
 import type { LoadBytes } from './mapLayers'
 import { ROUGHNESS, ROUGHNESS_SLOPE, roughnessOf } from './roughness'
+import { FINEST_LEVEL } from './select'
 import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Raise whenever the same maps and seed would give different heights. */
@@ -14,6 +18,8 @@ export const SAMPLE_REACH = 0.75
 const BLUR = 0.5
 /** Waits before each new try at the maps: a brief network failure must not change the ground. */
 const RETRY_MS = [1000, 2000, 4000]
+/** Finest tiles, 100 to 150 m wide, that the levelled ground can reach from the middle one. */
+const PAD_REACH = 2.5
 /** Sides in metres of the cubes of each size of roughness. */
 const ROUGHNESS_SIDES = [960, 480, 240, 120, 60, 30, 15, 7.5]
 
@@ -38,6 +44,7 @@ export interface BodyManifest {
     largestRoughness?: number
     /** Ground below height 0 is under a flat sea. */
     sea?: boolean
+    launchPad?: LaunchPad
   }
 }
 
@@ -98,7 +105,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     return [x * scale, y * scale, z * scale]
   }
 
-  const bed = (direction: Vec3, smallestFeature: number) => {
+  const natural = (direction: Vec3, smallestFeature: number) => {
     const point = onSphere(direction)
     let height = maps?.height(direction, smallestFeature) ?? 0
     for (const { size, grid } of craters) {
@@ -109,11 +116,21 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     }
     return height
   }
+  const pad = terrain?.launchPad
+  const bed = pad ? withPad(pad, radius, natural) : natural
+  const padTile = pad && tileAt(bodyId, padFrame(pad).up, FINEST_LEVEL)
+  /** The bounds of a tile that may hold some of the pad take all of it in. */
+  const mayHoldPad = ({ face, lod, x, y }: TileId) => {
+    if (!padTile || padTile.face !== face) return false
+    const [column, row] = [padTile.x, padTile.y].map((at) => (at + 0.5) / 2 ** (FINEST_LEVEL - lod))
+    const reach = PAD_REACH / 2 ** (FINEST_LEVEL - lod)
+    return column > x - reach && column < x + 1 + reach && row > y - reach && row < y + 1 + reach
+  }
 
   return {
     bodyId,
     version: terrain
-      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, GENERATOR_VERSION].join('-')
+      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, pad?.latitude, pad?.longitude, pad?.height, GENERATOR_VERSION].join('-')
       : 'flat',
     radius,
     lowest,
@@ -130,7 +147,8 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const layers = maps?.omits(smallestFeature) ? maps.index.highest - maps.index.lowest : 0
       return layers + digs(smallestFeature) + rims
     },
-    hidden: (id, smallestFeature) => maps?.hidden(id, smallestFeature) ?? 0,
+    hidden: (id, smallestFeature) =>
+      Math.max(maps?.hidden(id, smallestFeature) ?? 0, mayHoldPad(id) && smallestFeature > BLOCK.half ? 4 * BLOCK.top : 0),
     // Sizes run from the largest down.
     largestOmitted: (smallestFeature) => craters.find(({ size }) => !drawn(size, smallestFeature))?.size ?? 0,
     range(id) {
@@ -161,7 +179,9 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
         }
       }
       const map = maps?.range(id, feature) ?? { min: 0, max: 0 }
-      return { min: atSea(map.min + deepest - digs(feature)), max: atSea(map.max + tallest + raises(feature)) }
+      const [min, max] = [map.min + deepest - digs(feature), map.max + tallest + raises(feature)]
+      if (!pad || !mayHoldPad(id)) return { min: atSea(min), max: atSea(max) }
+      return { min: atSea(Math.min(min, pad.height)), max: atSea(Math.max(max, pad.height + BLOCK.top)) }
     },
   }
 }
