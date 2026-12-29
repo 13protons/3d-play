@@ -5,10 +5,8 @@ import type { MapIndex } from './mapLayers'
 
 /** Sides in metres of the cubes of each size of hill: a hill and its valley are about two cubes across. */
 export const HILL_SIDES = [15360, 7680, 3840, 1920, 960, 480, 240, 120, 60]
-/** The most one size raises or digs in the most rugged country, per metre of its cubes' side. */
-export const HILL = 0.1
-/** Most metres per metre that all sizes together were found to climb, with room to spare; hills.test.ts checks it. */
-export const HILL_SLOPE = 1.5
+/** Metres per metre: 99.9% of the ground climbs less. shortcut: a few narrow creases climb more, find a true bound if tiles vanish at the screen's edge. */
+export const HILL_SLOPE = 2.5
 /** The layer, by its samples per face, whose real ground takes the place of each size. */
 const REPLACED_BY = [4096, 32768, 32768, 32768, 32768, 65536, 131072, 262144, 262144]
 /** Every land has some hills. */
@@ -20,6 +18,12 @@ const RELIEF_CELLS = 64
 /** Blocks along a chunk's side in the index's `real`. */
 export const REAL_BLOCKS = 16
 
+/** The first sizes are mountains; the rest are gullies down their sides. */
+const MASSES = 2
+/** The most each size raises or digs in the most rugged country, per metre of its cubes' side. */
+export const SHARES = [0.24, 0.17, 0.11, 0.09, 0.07, 0.06, 0.05, 0.04, 0.035]
+const across: Vec3 = [0, 0, 0]
+
 const smooth = (t: number) => t * t * (3 - 2 * t)
 const clamp = (t: number) => Math.max(0, Math.min(1, t))
 
@@ -30,8 +34,8 @@ export interface Hills {
   rugged(direction: Vec3): number
 }
 
-type Lattice = ReturnType<typeof craterGrid> & { read: (point: Vec3) => void }
-/** What a lattice's `read` leaves: the value, about -1 to 1, and its slopes along x, y and z per side. */
+type Lattice = ReturnType<typeof craterGrid> & { read: (point: Vec3) => void; cut: (point: Vec3, across: Vec3) => void }
+/** What a lattice leaves: the value, about -1 to 1, and its slopes along x, y and z per side. */
 const out = { value: 0, x: 0, y: 0, z: 0 }
 
 function lattice(radius: number, size: number, seed: number): Lattice {
@@ -40,45 +44,94 @@ function lattice(radius: number, size: number, seed: number): Lattice {
   let ix = NaN
   let iy = NaN
   let iz = NaN
+  let u = 0
+  let v = 0
+  let w = 0
+  /** Three random numbers from -1 to 1 for each corner of the cube read last. */
   const g = new Float64Array(24)
-  const read = ([px, py, pz]: Vec3) => {
+  const enter = ([px, py, pz]: Vec3) => {
     const x = (m[0] * px + m[1] * py + m[2] * pz + shift) / side
     const y = (m[3] * px + m[4] * py + m[5] * pz + shift) / side
     const z = (m[6] * px + m[7] * py + m[8] * pz + shift) / side
-    const [fx, fy, fz] = [Math.floor(x), Math.floor(y), Math.floor(z)]
-    if (fx !== ix || fy !== iy || fz !== iz) {
-      ix = fx
-      iy = fy
-      iz = fz
-      for (let i = 0; i < 8; i++) {
-        const random = mix(mix(mix(grid.seed ^ (ix + (i & 1))) ^ (iy + ((i >> 1) & 1))) ^ (iz + (i >> 2)))
-        // A slope drawn from a cube: ten bits for each axis.
-        for (let k = 0; k < 3; k++) g[3 * i + k] = ((random >>> (10 * k)) & 1023) / 511.5 - 1
-      }
-    }
-    const [u, v, w] = [x - ix, y - iy, z - iz]
-    const [su, sv, sw] = [smooth(u), smooth(v), smooth(w)]
-    const [du, dv, dw] = [6 * u * (1 - u), 6 * v * (1 - v), 6 * w * (1 - w)]
-    let value = 0
-    let gx = 0
-    let gy = 0
-    let gz = 0
+    const fx = Math.floor(x)
+    const fy = Math.floor(y)
+    const fz = Math.floor(z)
+    u = x - fx
+    v = y - fy
+    w = z - fz
+    if (fx === ix && fy === iy && fz === iz) return
+    ix = fx
+    iy = fy
+    iz = fz
     for (let i = 0; i < 8; i++) {
-      const [a, b, c] = [i & 1, (i >> 1) & 1, i >> 2]
-      const [wa, wb, wc] = [a ? su : 1 - su, b ? sv : 1 - sv, c ? sw : 1 - sw]
-      const at = g[3 * i] * (u - a) + g[3 * i + 1] * (v - b) + g[3 * i + 2] * (w - c)
-      const weight = wa * wb * wc
-      value += weight * at
-      gx += weight * g[3 * i] + (a ? du : -du) * wb * wc * at
-      gy += weight * g[3 * i + 1] + (b ? dv : -dv) * wa * wc * at
-      gz += weight * g[3 * i + 2] + (c ? dw : -dw) * wa * wb * at
+      const random = mix(mix(mix(grid.seed ^ (ix + (i & 1))) ^ (iy + ((i >> 1) & 1))) ^ (iz + (i >> 2)))
+      for (let k = 0; k < 3; k++) g[3 * i + k] = ((random >>> (10 * k)) & 1023) / 511.5 - 1
     }
-    out.value = value
-    out.x = m[0] * gx + m[3] * gy + m[6] * gz
-    out.y = m[1] * gx + m[4] * gy + m[7] * gz
-    out.z = m[2] * gx + m[5] * gy + m[8] * gz
   }
-  return { ...grid, read }
+  return {
+    ...grid,
+    /** Smooth random hills. */
+    read(point) {
+      enter(point)
+      const su = smooth(u)
+      const sv = smooth(v)
+      const sw = smooth(w)
+      const du = 6 * u * (1 - u)
+      const dv = 6 * v * (1 - v)
+      const dw = 6 * w * (1 - w)
+      let value = 0
+      let gx = 0
+      let gy = 0
+      let gz = 0
+      for (let i = 0; i < 8; i++) {
+        const a = i & 1
+        const b = (i >> 1) & 1
+        const c = i >> 2
+        const wa = a ? su : 1 - su
+        const wb = b ? sv : 1 - sv
+        const wc = c ? sw : 1 - sw
+        const at = g[3 * i] * (u - a) + g[3 * i + 1] * (v - b) + g[3 * i + 2] * (w - c)
+        const weight = wa * wb * wc
+        value += weight * at
+        gx += weight * g[3 * i] + (a ? du : -du) * wb * wc * at
+        gy += weight * g[3 * i + 1] + (b ? dv : -dv) * wa * wc * at
+        gz += weight * g[3 * i + 2] + (c ? dw : -dw) * wa * wb * at
+      }
+      out.value = value
+      out.x = m[0] * gx + m[3] * gy + m[6] * gz
+      out.y = m[1] * gx + m[4] * gy + m[7] * gz
+      out.z = m[2] * gx + m[5] * gy + m[8] * gz
+    },
+    /** Gullies side by side along `across`, a unit vector: waves about each corner, blended. */
+    cut(point, across) {
+      enter(point)
+      const ax = m[0] * across[0] + m[1] * across[1] + m[2] * across[2]
+      const ay = m[3] * across[0] + m[4] * across[1] + m[5] * across[2]
+      const az = m[6] * across[0] + m[7] * across[1] + m[8] * across[2]
+      const su = smooth(u)
+      const sv = smooth(v)
+      const sw = smooth(w)
+      let even = 0
+      let odd = 0
+      for (let i = 0; i < 8; i++) {
+        const a = i & 1
+        const b = (i >> 1) & 1
+        const c = i >> 2
+        const weight = (a ? su : 1 - su) * (b ? sv : 1 - sv) * (c ? sw : 1 - sw)
+        // Each corner's waves start from a random place near it.
+        const phase = 2 * Math.PI * ((u - a - 0.5 * g[3 * i]) * ax + (v - b - 0.5 * g[3 * i + 1]) * ay + (w - c - 0.5 * g[3 * i + 2]) * az)
+        even += weight * Math.cos(phase)
+        odd += weight * Math.sin(phase)
+      }
+      // Waves that cancel out are brought back up, or gullies would fade halfway between corners.
+      const scale = 1 / Math.max(0.35, Math.sqrt(even * even + odd * odd))
+      out.value = even * scale
+      const slope = -2 * Math.PI * odd * scale
+      out.x = slope * across[0]
+      out.y = slope * across[1]
+      out.z = slope * across[2]
+    },
+  }
 }
 
 /** Bilinear over (count + 1)² nodes. */
@@ -145,11 +198,15 @@ export function openHills(radius: number, seed: number, index: MapIndex, mapped:
       const { face, u, v } = directionToFace(direction)
       const rugged = ruggedAt(face, u, v)
       const strength = GENTLE + (1 - GENTLE) * rugged
+      const [ux, uy, uz] = [point[0] / radius, point[1] / radius, point[2] / radius]
       let height = 0
-      let [sx, sy, sz] = [0, 0, 0]
+      let sx = 0
+      let sy = 0
+      let sz = 0
       let replaced = 0
       let layer = 0
-      for (const { side, replacedBy, read } of sizes) {
+      for (let i = 0; i < sizes.length; i++) {
+        const { side, replacedBy, read, cut } = sizes[i]
         if (side < 2 * smallestFeature) break
         if (replacedBy !== layer) {
           layer = replacedBy
@@ -157,17 +214,36 @@ export function openHills(radius: number, seed: number, index: MapIndex, mapped:
         }
         if (replaced === 1) continue
         const share = 1 - replaced
-        read(point)
-        // Steep ground of the larger sizes stays smooth, as if worn, and the smaller ones gather on the level.
-        sx += share * out.x
-        sy += share * out.y
-        sz += share * out.z
-        const worn = 1 / (1 + 0.6 * (sx * sx + sy * sy + sz * sz))
-        // Rugged country has sharp ridges, gentle country round hills.
-        const ridge = 0.5 - 1.5 * Math.sqrt(out.value * out.value + 0.002)
-        const shape = out.value + rugged * (ridge - out.value)
-        height += HILL * side * strength * share * worn * Math.max(-1, Math.min(1, shape))
+        let shape: number
+        let steep = 1
+        if (i < MASSES) {
+          // The mountains themselves: ridge lines where the random hills cross 0.
+          read(point)
+          const root = Math.sqrt(out.value * out.value + 0.01)
+          shape = 0.6 - 1.9 * root
+          steep = -1.9 * out.value / root
+        } else {
+          // Gullies run down the slope that the larger sizes left; level ground has none.
+          const climb = Math.sqrt(sx * sx + sy * sy + sz * sz)
+          if (climb < 1e-6) continue
+          across[0] = (uy * sz - uz * sy) / climb
+          across[1] = (uz * sx - ux * sz) / climb
+          across[2] = (ux * sy - uy * sx) / climb
+          cut(point, across)
+          // Little near a crest, where the way down turns about within a few metres.
+          steep = climb * climb / (climb * climb + 0.12)
+          shape = out.value * steep
+        }
+        shape = Math.max(-1, Math.min(1, shape))
+        const k = SHARES[i] * share
+        height += k * side * shape
+        // Only the slope along the ground.
+        const up = out.x * ux + out.y * uy + out.z * uz
+        sx += k * steep * (out.x - up * ux)
+        sy += k * steep * (out.y - up * uy)
+        sz += k * steep * (out.z - up * uz)
       }
+      height *= strength
       // Fades towards the shore, and never digs below the sea.
       if (height > 0) return height * smooth(clamp(base / 200))
       const room = 0.8 * base

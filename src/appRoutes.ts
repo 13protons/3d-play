@@ -32,6 +32,7 @@ export const scenarios = [
   { id: 'inner-solar-system', label: 'Launch: Inner Solar System' },
   { id: 'full-solar-system', label: 'Launch: Full Solar System' },
   { id: 'two-stage-ascent', label: 'Launch: Two-Stage Ascent' },
+  { id: 'mountain-valley', label: 'Launch: Mountain Valley' },
 ] as const;
 
 export const mainMenuLinks = [

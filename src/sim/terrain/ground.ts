@@ -2,7 +2,7 @@ import { CRATER_DEPTH, CRATER_RIM, CRATER_ROUNDING, craterGrid, craterHeight, cr
 import type { Grid } from './craters'
 import { tileAt } from './cube'
 import type { TileId, Vec3 } from './cube'
-import { HILL, HILL_SIDES, HILL_SLOPE, openHills } from './hills'
+import { HILL_SIDES, HILL_SLOPE, openHills, SHARES } from './hills'
 import type { Hills } from './hills'
 import { BLOCK, padFrame, withPad } from './launchPad'
 import type { LaunchPad } from './launchPad'
@@ -97,7 +97,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   const omitted = (from: { size: number }[], smallestFeature: number) =>
     from.reduce((sum, { size }) => sum + (drawn(size, smallestFeature) ? 0 : size), 0)
   const hillsOmitted = (smallestFeature: number) =>
-    hills ? HILL * HILL_SIDES.reduce((sum, side) => sum + (drawn(side, smallestFeature) ? 0 : side), 0) : 0
+    hills ? HILL_SIDES.reduce((sum, side, i) => sum + (drawn(side, smallestFeature) ? 0 : SHARES[i] * side), 0) : 0
   /** The most that the sizes left out at this detail dig and raise. */
   const digs = (smallestFeature: number) =>
     CRATER_DEPTH * omitted(craters, smallestFeature) + ROUGHNESS * omitted(roughness, smallestFeature)
@@ -173,17 +173,9 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const left = hillsOmitted(feature)
       for (let row = 0; row <= TILE_SEGMENTS; row++) {
         for (let column = 0; column <= TILE_SEGMENTS; column++) {
-          const direction = tilePoint(id, column, row)
-          const point = onSphere(direction)
+          const point = onSphere(tilePoint(id, column, row))
           let low = 0
           let high = 0
-          if (hills) {
-            const middle = hills.height(direction, point, feature, maps!.height(direction, feature))
-            const strength = Math.min(1, hills.rugged(direction) + unseen)
-            const around = strength * (HILL_SLOPE * reach + left)
-            low = middle - around
-            high = middle + around
-          }
           for (const { grid } of large) {
             const [least, most] = craterRange(point, radius, grid, reach, BLUR * feature)
             low += least
@@ -197,6 +189,21 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
           deepest = Math.min(deepest, low)
           tallest = Math.max(tallest, high)
         }
+      }
+      if (hills) {
+        let [low, high] = [Infinity, -Infinity]
+        // Every second point will do, and costs a quarter.
+        for (let row = 0; row <= TILE_SEGMENTS; row += 2) {
+          for (let column = 0; column <= TILE_SEGMENTS; column += 2) {
+            const direction = tilePoint(id, column, row)
+            const middle = hills.height(direction, onSphere(direction), feature, maps!.height(direction, feature))
+            const around = Math.min(1, hills.rugged(direction) + unseen) * (HILL_SLOPE * 2 * reach + left)
+            low = Math.min(low, middle - around)
+            high = Math.max(high, middle + around)
+          }
+        }
+        deepest += low
+        tallest += high
       }
       const map = maps?.range(id, feature) ?? { min: 0, max: 0 }
       const [min, max] = [map.min + deepest - digs(feature), map.max + tallest + raises(feature)]
