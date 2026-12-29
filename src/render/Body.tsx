@@ -22,7 +22,7 @@ import {
 } from './lod'
 import { PlanetTerrainTiles } from './terrain/PlanetTerrainTiles'
 import type { TerrainTilesHandle } from './terrain/PlanetTerrainTiles'
-import { UNDER_TILES } from './terrain/terrainLodPolicy'
+import { heightStretch, UNDER_TILES } from './terrain/terrainLodPolicy'
 import { createBodySurfaceGeometry } from './bodySurfaceGeometry'
 
 // Bodies swap to their marker sprite below this projected radius. Kept low
@@ -172,7 +172,7 @@ export function Body({ bodyId }: BodyProps) {
         }),
       )
       const tiled = !!tilesRef.current?.update(spinGroup)
-      mesh.scale.setScalar(tiled ? UNDER_TILES : 1)
+      mesh.scale.setScalar(tiled ? 1 - (1 - UNDER_TILES) * heightStretch(body.radius, distanceToCamera) : 1)
       // From afar both round to about the same depth, and then the sphere would show through. So it is set
       // back a few of the smallest steps, yet still hides what is behind it where tiles are missing.
       const material = mesh.material as Material

@@ -10,7 +10,8 @@ import { HILL_SLOPE, openHills } from '../hills'
 import type { Hills } from '../hills'
 import { MapLayers } from '../mapLayers'
 import { padFrame } from '../launchPad'
-import { pointSpacing } from '../tile'
+import type { TerrainTile } from '../messages'
+import { buildTile, heightAt, pointSpacing } from '../tile'
 
 const RADIUS = manifest.physics.radius
 const load = async (path: string) => new Uint8Array(await readFile(`public${path}`)).buffer
@@ -76,6 +77,23 @@ describe('hills drawn from the seed', () => {
           expect(height).toBeLessThanOrEqual(max)
         }
       }
+    }
+  })
+
+  it('owns up in coarse tiles to the mountains they leave out', async () => {
+    let tile: TerrainTile | null = null
+    for (let lod = 0; lod <= 12; lod++) {
+      const id = tileAt('earth', place(16281, 8310), lod)
+      await ground.prepare(id, lod < 6 ? 2 * pointSpacing(RADIUS, lod) : 60)
+      tile = buildTile(ground, id, tile)
+      let off = 0
+      for (let i = 0; i < 400; i++) {
+        const part = (index: number, step: number) => ((index + (step + 0.5) / 20) / 2 ** lod) * 2 - 1
+        const direction = faceToDirection(id.face, part(id.x, i % 20), part(id.y, Math.floor(i / 20)))
+        // Only the tile's own maps are here, and those of a large one are many.
+        if (lod >= 6) off = Math.max(off, Math.abs(ground.height(direction, 60) - heightAt(tile, direction)))
+      }
+      expect(off).toBeLessThan(3 * tile.heightError)
     }
   })
 })

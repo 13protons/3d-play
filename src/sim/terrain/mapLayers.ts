@@ -106,6 +106,9 @@ export class MapLayers {
   private readonly load: LoadBytes
   private readonly held = new Map<string, Int16Array>()
   private readonly pending = new Map<string, Promise<void>>()
+  /** The chunk each layer was last read from, as the points of a tile lie many to a chunk; no samples where it has none. */
+  private readonly last = new Map<Layer, { face: CubeFace; cx: number; cy: number; samples: Int16Array | null }>()
+  private lastDrawn: { smallestFeature: number; layers: Layer[] } = { smallestFeature: NaN, layers: [] }
 
   private constructor(root: string, load: LoadBytes, index: MapIndex) {
     this.root = root
@@ -209,6 +212,7 @@ export class MapLayers {
     const size = 2 / 2 ** id.lod
     // A height may stop at this layer or any finer one, so each of those running sums counts.
     const coarsest = this.layersFor(smallestFeature).length - 1
+    const sums = [0, 0, 0, 0]
     let sumLow = 0
     let sumHigh = 0
     let min = Infinity
@@ -246,11 +250,17 @@ export class MapLayers {
             high = Math.max(high, 0)
             continue
           }
-          for (const across of column.points) {
-            for (const down of row.points) {
-              const value = blend(patch, across, down)
-              low = Math.min(low, value)
-              high = Math.max(high, value)
+          // As `blend`, but the sums down the columns serve all four points across.
+          const { samples, start, side } = patch
+          for (const down of row.points) {
+            for (let i = 0; i < 4; i++) {
+              const at = start + i
+              sums[i] = down[0] * samples[at] + down[1] * samples[at + side] + down[2] * samples[at + 2 * side] + down[3] * samples[at + 3 * side]
+            }
+            for (const across of column.points) {
+              const value = across[0] * sums[0] + across[1] * sums[1] + across[2] * sums[2] + across[3] * sums[3]
+              if (value < low) low = value
+              if (value > high) high = value
             }
           }
         }
@@ -271,9 +281,12 @@ export class MapLayers {
   }
 
   private layersFor(smallestFeature: number): Layer[] {
-    const { layers, radius } = this.index
-    const face = tileEdgeMeters(radius, 0)
-    return layers.filter((_, k) => k === 0 || smallestFeature < (2 * face) / layers[k - 1].samplesPerFace)
+    if (smallestFeature !== this.lastDrawn.smallestFeature) {
+      const { layers, radius } = this.index
+      const face = tileEdgeMeters(radius, 0)
+      this.lastDrawn = { smallestFeature, layers: layers.filter((_, k) => k === 0 || smallestFeature < (2 * face) / layers[k - 1].samplesPerFace) }
+    }
+    return this.lastDrawn.layers
   }
 
   /** Null where the layer has no chunk, which means zero. */
@@ -287,10 +300,16 @@ export class MapLayers {
   private patch(layer: Layer, face: CubeFace, column: number, row: number): Patch | null {
     const cx = Math.floor(column / this.cells)
     const cy = Math.floor(row / this.cells)
-    const path = this.path(layer, face, cx, cy)
-    if (!path) return null
-    const samples = this.held.get(path)
-    if (!samples) throw new Error(`Map chunk not prepared: ${path}`)
+    let chunk = this.last.get(layer)
+    if (!chunk || chunk.cx !== cx || chunk.cy !== cy || chunk.face !== face) {
+      const path = this.path(layer, face, cx, cy)
+      const samples = path ? this.held.get(path) : null
+      if (samples === undefined) throw new Error(`Map chunk not prepared: ${path}`)
+      chunk = { face, cx, cy, samples }
+      this.last.set(layer, chunk)
+    }
+    const { samples } = chunk
+    if (!samples) return null
     // One border sample on each side, so the cell's first neighbour is at its own index.
     const side = this.cells + 3
     return { samples, side, start: (row - cy * this.cells) * side + column - cx * this.cells }

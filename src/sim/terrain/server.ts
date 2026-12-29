@@ -15,7 +15,7 @@ import { buildTile, pointSpacing } from './tile'
  */
 const TURN = 4
 /** Tiles kept to build children on, about 11 KB each. One dropped too early is only built again. */
-const MAX_BUILT = 1000
+const MAX_BUILT = 4500
 
 interface Body {
   /** Null while it opens. */

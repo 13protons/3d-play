@@ -32,6 +32,8 @@ export interface Hills {
   height(direction: Vec3, point: Vec3, smallestFeature: number, mapped: number): number
   /** 0 to 1; changes by at most `spacing / 40 km` or so between points. */
   rugged(direction: Vec3): number
+  /** About how far the sizes left out at this detail raise or dig the ground that the maps put at `mapped`. */
+  hidden(direction: Vec3, smallestFeature: number, mapped: number): number
 }
 
 type Lattice = ReturnType<typeof craterGrid> & { read: (point: Vec3) => void; cut: (point: Vec3, across: Vec3) => void }
@@ -192,6 +194,13 @@ export function openHills(radius: number, seed: number, index: MapIndex, mapped:
     rugged(direction) {
       const { face, u, v } = directionToFace(direction)
       return ruggedAt(face, u, v)
+    },
+    hidden(direction, smallestFeature, base) {
+      if (base <= 0) return 0
+      const { face, u, v } = directionToFace(direction)
+      const left = sizes.reduce((sum, { side, replacedBy }, i) =>
+        side < 2 * smallestFeature ? sum + SHARES[i] * side * (1 - (real.get(replacedBy)?.(face, u, v) ?? 0)) : sum, 0)
+      return left * (GENTLE + (1 - GENTLE) * ruggedAt(face, u, v)) * smooth(clamp(base / 200))
     },
     height(direction, point, smallestFeature, base) {
       if (base <= 0 || sizes[0].side < 2 * smallestFeature) return 0

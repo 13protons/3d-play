@@ -1,14 +1,13 @@
-"""Neural Earth output -> plain grids for buildEarthMaps.mjs, and the colour map. Test only.
+"""Neural Earth output -> plain grids for buildEarthMaps.mjs. Test only.
 
-prepare.py <world folder> <lat> <lon> <pad x km> <pad y km> <out folder> <texture.png>
+prepare.py <world folder> <lat> <lon> <pad x km> <pad y km> <out folder>
 lat, lon: the direction the tiles were made around. pad x, y: the pad from there, east and south.
 """
 import json, math, os, sys
 import numpy as np
-from PIL import Image
 from scipy.spatial import cKDTree
 
-world, lat, lon, px, py, out, picture = sys.argv[1:]
+world, lat, lon, px, py, out = sys.argv[1:]
 lat, lon, px, py = map(float, (lat, lon, px, py))
 os.makedirs(out, exist_ok=True)
 C = 2 * math.pi * 6371000
@@ -29,7 +28,7 @@ for k, count in g['fields'].items():
     f[k] = raw[i:i + count]
     i += count
 xyz, height = f['xyz'].reshape(-1, 3), f['elevation'] * 1000
-tree, land = cKDTree(xyz), height > 0
+tree = cKDTree(xyz)
 
 def directions(w, h):
     # The game's longitude, with the pad at 180 where the scenarios put it.
@@ -49,15 +48,5 @@ planet = spread(height, directions(W, H), tree).reshape(H, W).astype('<f4')
 planet.tofile(f'{out}/planet.f32')
 meta['planet'] = {'width': W, 'height': H}
 
-W, H = 2048, 1024
-points = directions(W, H)
-colour = np.stack([f[f'biome_{c}'] for c in range(3)], -1)
-if colour.max() <= 1.01: colour = colour * 255
-rgb = spread(colour[land], points, cKDTree(xyz[land]), 6)  # land colours run on under the sea
-frozen = spread((f['bio1'] < -12).astype(float) * ~land, points, tree)
-is_land = np.clip(spread(land.astype(float), points, tree) * 3 - 1, 0, 1)
-rgb = np.where(frozen[:, None] > .5, [225, 232, 238], rgb)
-alpha = 127.5 + 127.5 * np.maximum(is_land, frozen > .5)
-Image.fromarray(np.clip(np.column_stack([rgb, alpha]), 0, 255).astype('u1').reshape(H, W, 4), 'RGBA').save(picture, optimize=True)
 json.dump(meta, open(f'{out}/meta.json', 'w'))
 print('pad', pad_lat, pad_lon)

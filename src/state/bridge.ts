@@ -240,6 +240,7 @@ export async function startSimWithScenario(scenario: {
         rotationPhase: (scenario.bodies[def.id as string].rotationPhase as number | undefined) ?? 0,
         color: render.color as string,
         texture: render.texture as string | undefined,
+        reliefTexture: render.reliefTexture as string | undefined,
         emissive: (render.emissive as boolean) ?? false,
         minimumLight: (render.minimumLight as number | undefined) ?? 0,
         atmosphereRender: def.atmosphereRender as AtmosphereRenderConfig | undefined,

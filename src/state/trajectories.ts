@@ -82,6 +82,8 @@ export interface BodyMeta {
   rotationPhase: number
   color: string
   texture?: string
+  /** The ground's slopes to the east (red) and north (green), and how shallow the sea is (blue); see planetPicture.py. */
+  reliefTexture?: string
   emissive: boolean
   minimumLight: number
   /** Present only for bodies whose plugin bundle links an atmosphere asset. */

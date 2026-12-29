@@ -4,7 +4,8 @@ import { retryDelay } from './messages'
 import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from './messages'
 import { FINEST_LEVEL } from './select'
 
-const MAX_TILES = 1200
+/** Two full views, about 11 KB each, so that ground seen before is still here when the camera comes back. */
+const MAX_TILES = 4500
 /** Least time between two sends of one interest. */
 const SEND_MS = 200
 
@@ -35,6 +36,7 @@ interface Question { answer: Promise<BodyBounds>; resolve: (body: BodyBounds) =>
 /** Asks a terrain server for ground, and holds what it sends. */
 export class TerrainClient {
   private readonly connect: () => TerrainTransport
+  private readonly maxTiles: number
   private transport: TerrainTransport | null = null
   private closed = false
   private losses = 0
@@ -49,8 +51,9 @@ export class TerrainClient {
   private readonly troubles = new Map<string, { sequence: number; message: string | null }>()
   private readonly listeners = new Set<(tile: TerrainTile) => void>()
 
-  constructor(connect: () => TerrainTransport) {
+  constructor(connect: () => TerrainTransport, maxTiles = MAX_TILES) {
     this.connect = connect
+    this.maxTiles = maxTiles
     this.open()
   }
 
@@ -230,11 +233,11 @@ export class TerrainClient {
 
   /** Drops tiles past the limit, but never one that a cover in use may draw. */
   private trim(): void {
-    if (this.tiles.size <= MAX_TILES) return
+    if (this.tiles.size <= this.maxTiles) return
     const covers = [...this.wants.values()].flatMap(({ latest, drawn }) => [latest, drawn])
     const keys: string[] = []
     for (const key of this.tiles.keys()) {
-      if (this.tiles.size <= MAX_TILES) break
+      if (this.tiles.size <= this.maxTiles) break
       if (covers.some((cover) => cover?.parents.has(key))) continue
       this.tiles.delete(key)
       keys.push(key)

@@ -19,7 +19,7 @@ const pageIndex = new BufferAttribute(
 
 /** What the shader needs to draw the tiles; see `placeTiles` in BodyMaterial.tsx. */
 export interface Relief {
-  /** Two texels a slot: its tile's origin in the scene and takeover distance; its blend factor and whether to draw it. */
+  /** Two texels a slot: its tile's origin in the scene and takeover distance; its blend factor, whether to draw it, how much its slopes come from the body's `reliefTexture`, and how many times their height its points are drawn. */
   places: DataTexture
   /** Body-fixed to scene; only its rotation and scale are used, as its position is too large for 32 bits. */
   turn: Matrix4
@@ -119,7 +119,7 @@ export class DrawnTiles {
   }
 
   /** Sets the drawn tiles where they are this frame. `eye` is body-fixed; the frustum and `toScene` are the scene's. */
-  place(toScene: Matrix4, eye: Vec3, frustum: Frustum): void {
+  place(toScene: Matrix4, eye: Vec3, frustum: Frustum, stretch = 1, pictured = 0): void {
     const { places, turn } = this.relief
     turn.copy(toScene)
     const scale = toScene.getMaxScaleOnAxis()
@@ -133,11 +133,11 @@ export class DrawnTiles {
     for (const { tile, slot, origin, reach } of this.drawn) {
       scratch.center.set(...origin).applyMatrix4(toScene)
       // Blending moves the ground by less than the parent's error.
-      scratch.radius = (reach + tile.parentError) * scale
+      scratch.radius = (reach + tile.parentError + Math.max(-tile.minHeight, tile.maxHeight) * (stretch - 1)) * scale
       if (!frustum.intersectsSphere(scratch)) continue
       const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, this.radius, tile), this.drawnError)
       const { x, y, z } = scratch.center
-      values.set([x, y, z, takeover, factor, 1], slot * 8)
+      values.set([x, y, z, takeover, factor, 1, pictured, stretch], slot * 8)
       this.pages[Math.floor(slot / PAGE)].mesh.visible = true
     }
     places.needsUpdate = true

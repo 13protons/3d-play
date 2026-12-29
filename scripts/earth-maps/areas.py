@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import binary_dilation, distance_transform_edt, zoom
 
 HERE = Path(__file__).parent
-MAP = HERE / '../../public/data/bodies/earth/textures/surface.png'
+MAP = HERE / '../../public/data/bodies/earth/textures/surface.webp'
 KM = 40030.17 / 360  # of one degree
 DETAILS = (120, 60, 30)  # metres
 SQUARE, WIDE = 7.68, 122.88  # km across: the generator's tiles of 30 m and of 480 m points

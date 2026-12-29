@@ -12,7 +12,8 @@
   },
   "render": {
     "color": "#4169E1",
-    "texture": "/data/bodies/earth/textures/surface.png",
+    "texture": "/data/bodies/earth/textures/surface.webp",
+    "reliefTexture": "/data/bodies/earth/textures/relief.webp",
     "emissive": false,
     "minimumLight": 0.04,
     "atmosphere": "/data/bodies/earth/atmosphere.json"

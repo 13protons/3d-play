@@ -33,6 +33,8 @@ vi.mock('../ground', async (original) => {
 const RADIUS = moon.physics.radius
 const PIXEL = 7.47e-4
 const BUILD_MS = 4
+/** Tiles a client keeps here. */
+const HELD = 1200
 const HTML = new TextEncoder().encode('<!doctype html><title>Vite</title>').buffer
 
 /** The Moon's maps with few craters, which are most of the work, and a smooth ball. */
@@ -162,7 +164,7 @@ function byHand() {
   let lose = () => {}
   const client = new TerrainClient(() => ({
     post: (request) => posted.push(request), onReply: (handler) => { deliver = handler }, onLost: (handler) => { lose = handler }, close: () => {},
-  }))
+  }), HELD)
   return { client, posted, deliver: (reply: TerrainReply) => deliver(reply), lose: () => lose() }
 }
 const plain = (id: Partial<TileId>, version = 'v'): TerrainTile => {
@@ -198,7 +200,7 @@ const ask = (interest: Interest, revision: number): TerrainRequest => ({ type: '
 
 let clients: TerrainClient[]
 const connected = (network: Network) => {
-  const client = new TerrainClient(network.connect)
+  const client = new TerrainClient(network.connect, HELD)
   clients.push(client)
   return client
 }
@@ -263,7 +265,7 @@ describe('server and client over a slow line that mixes up the order', () => {
       expectWhole(client.drawable('view'), eye, 50_000)
     }
     expect(network.tiles().length).toBeGreaterThan(1300)
-    expect(most).toBe(1200)
+    expect(most).toBe(HELD)
   })
 
   it('keeps drawing and recovers when the worker dies', async () => {

@@ -156,8 +156,18 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       const layers = maps?.omits(smallestFeature) ? maps.index.highest - maps.index.lowest : 0
       return layers + digs(smallestFeature) + rims + hillsOmitted(smallestFeature)
     },
-    hidden: (id, smallestFeature) =>
-      Math.max(maps?.hidden(id, smallestFeature) ?? 0, mayHoldPad(id) && smallestFeature > BLOCK.half ? 4 * BLOCK.top : 0),
+    hidden(id, smallestFeature) {
+      let most = Math.max(maps?.hidden(id, smallestFeature) ?? 0, mayHoldPad(id) && smallestFeature > BLOCK.half ? 4 * BLOCK.top : 0)
+      if (!hills) return most
+      for (let row = 0; row <= TILE_SEGMENTS; row += 4) {
+        for (let column = 0; column <= TILE_SEGMENTS; column += 4) {
+          const direction = tilePoint(id, column, row)
+          // Twice, as a tile counts only a quarter of what is hidden, and hills come near their most far oftener than maps do.
+          most = Math.max(most, 2 * hills.hidden(direction, smallestFeature, maps!.height(direction, smallestFeature)))
+        }
+      }
+      return most
+    },
     // Sizes run from the largest down.
     largestOmitted: (smallestFeature) => craters.find(({ size }) => !drawn(size, smallestFeature))?.size ?? 0,
     range(id) {
