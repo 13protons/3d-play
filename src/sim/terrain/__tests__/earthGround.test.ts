@@ -10,7 +10,7 @@ import { faceToDirection, tileAt } from '../cube'
 import type { Vec3 } from '../cube'
 import { openGround } from '../ground'
 import type { Ground } from '../ground'
-import { pointSpacing } from '../tile'
+import { buildTile, pointSpacing } from '../tile'
 
 const RADIUS = manifest.physics.radius
 // Where every launch scenario stands the craft.
@@ -37,6 +37,15 @@ describe('ground of the invented Earth', () => {
     expect(pad).toBeGreaterThan(2)
     for (const [e, n] of [[60, 0], [-60, 0], [0, 60], [0, -60]]) expect(Math.abs(ground.height(near(e, n), 1) - pad)).toBeLessThan(4)
     expect(ground.height(near(8000, 0), 1)).toBe(0)
+  })
+
+  it('keeps the depth under the sea, so that a shore can run between points', async () => {
+    const id = tileAt('earth', near(3000, 0), 12)
+    await ground.prepare(id, 2 * pointSpacing(RADIUS, 12))
+    const { heights, beds } = buildTile(ground, id, null)
+    expect(Math.min(...beds!)).toBeLessThan(-1)
+    expect(Math.max(...beds!)).toBeGreaterThan(1)
+    beds!.forEach((bed, i) => expect(heights[i]).toBe(Math.max(0, bed)))
   })
 
   it('starts the craft of each launch scenario moving with the pad', () => {

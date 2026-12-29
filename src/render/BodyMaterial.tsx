@@ -198,7 +198,7 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
 
 /**
  * The map's colour is land everywhere, and its alpha says where the sea is (0.5) and is not (1).
- * Tiles know their height, which gives a far sharper shore than the map can.
+ * Tiles know their height, under water too, which gives a far sharper shore than the map can.
  * shortcut: colours by height and slope alone, replace with a material per point when Earth gets biomes.
  */
 function seaAndLand(map: Texture, slope: Node<'vec3'>, up: Node<'vec3'>, relief?: Relief) {
@@ -214,7 +214,7 @@ function seaAndLand(map: Texture, slope: Node<'vec3'>, up: Node<'vec3'>, relief?
   const ground = mix(land, vec3(0.16, 0.13, 0.1), steep)
   const sand = height.smoothstep(1, 3).oneMinus().mul(blur.smoothstep(0.5, 4).oneMinus())
   const shore = mix(ground, vec3(0.42, 0.35, 0.23), sand)
-  return mix(sea, shore, height.div(blur.max(0.3)).clamp(0, 1))
+  return mix(sea, shore, height.div(blur.max(0.05)).add(0.5).clamp(0, 1))
 }
 
 /**

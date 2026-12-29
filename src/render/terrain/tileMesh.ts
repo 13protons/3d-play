@@ -94,7 +94,7 @@ function textureCoordinates(directions: Float64Array): Float64Array {
 
 /** A tile's vertices. `origin` is body-fixed; `position` is measured from it, to keep its precision. */
 export function tileMeshData(
-  { id, heights, parentHeights, parentError }: TerrainTile,
+  { id, heights, beds, parentHeights, parentError }: TerrainTile,
   radius: number,
 ): { origin: Vec3; attributes: Record<string, Float32Array> } {
   const directions = new Float64Array(TILE_STRIDE ** 2 * 3)
@@ -128,7 +128,7 @@ export function tileMeshData(
     // along the same line its triangles are cut, which these steps lead to.
     const step = (Math.floor(source / SIDE) % 2) * SIDE - ((source % SIDE) % 2)
     parentDrop[vertex] = heights[i] - parentHeights[i]
-    height[vertex] = heights[i]
+    height[vertex] = (beds ?? heights)[i]
     for (let axis = 0; axis < 3; axis++) {
       const to = vertex * 3 + axis
       const from = source * 3 + axis

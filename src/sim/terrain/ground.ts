@@ -46,8 +46,6 @@ export interface Ground {
   bodyId: string
   version: string
   radius: number
-  /** Whether height 0 is a flat sea. */
-  sea?: boolean
   lowest: number
   highest: number
   prepare(id: TileId, smallestFeature: number): Promise<void>
@@ -55,6 +53,8 @@ export interface Ground {
   missing(id: TileId, smallestFeature: number): string[]
   fetch(path: string): Promise<void>
   height(direction: Vec3, smallestFeature: number): number
+  /** Height of the ground itself where a flat sea at 0 may cover it; absent without a sea. */
+  bed?(direction: Vec3, smallestFeature: number): number
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
   /** Most that map layers left out at this detail can change the ground inside the tile. */
@@ -98,29 +98,31 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     return [x * scale, y * scale, z * scale]
   }
 
+  const bed = (direction: Vec3, smallestFeature: number) => {
+    const point = onSphere(direction)
+    let height = maps?.height(direction, smallestFeature) ?? 0
+    for (const { size, grid } of craters) {
+      if (drawn(size, smallestFeature)) height += craterHeight(point, radius, grid, BLUR * smallestFeature)
+    }
+    for (const { size, height: rough } of roughness) {
+      if (drawn(size, smallestFeature)) height += rough(point)
+    }
+    return height
+  }
+
   return {
     bodyId,
     version: terrain
       ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, GENERATOR_VERSION].join('-')
       : 'flat',
     radius,
-    sea: terrain?.sea,
     lowest,
     highest,
     prepare: async (id, smallestFeature) => maps?.prepare(id, smallestFeature),
     missing: (id, smallestFeature) => maps?.missing(id, smallestFeature) ?? [],
     fetch: async (path) => maps?.fetch(path),
-    height(direction, smallestFeature) {
-      const point = onSphere(direction)
-      let height = maps?.height(direction, smallestFeature) ?? 0
-      for (const { size, grid } of craters) {
-        if (drawn(size, smallestFeature)) height += craterHeight(point, radius, grid, BLUR * smallestFeature)
-      }
-      for (const { size, height: rough } of roughness) {
-        if (drawn(size, smallestFeature)) height += rough(point)
-      }
-      return atSea(height)
-    },
+    height: (direction, smallestFeature) => atSea(bed(direction, smallestFeature)),
+    bed: terrain?.sea ? bed : undefined,
     detailBound(smallestFeature) {
       // Rims already drawn still sharpen.
       const rims = CRATER_ROUNDING * BLUR * smallestFeature * craters.filter(({ size }) => drawn(size, smallestFeature)).length

@@ -6,6 +6,8 @@ export interface TerrainTile {
   id: TileId
   /** Metres above the body's reference radius, 35 × 35, row by row, with a one-point border. */
   heights: Float32Array
+  /** The same without the sea, whose shore runs where this crosses 0; absent on a body without one. */
+  beds?: Float32Array
   /** The parent tile's drawn triangles at the same points. */
   parentHeights: Float32Array
   /** All 0 until materials exist. */

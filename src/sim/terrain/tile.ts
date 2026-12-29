@@ -53,12 +53,16 @@ export function heightAt({ id, heights }: Pick<TerrainTile, 'id' | 'heights'>, d
 export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null): TerrainTile {
   const spacing = pointSpacing(ground.radius, id.lod)
   const heights = new Float32Array(TILE_STRIDE ** 2)
+  const beds = ground.bed && new Float32Array(TILE_STRIDE ** 2)
   const parentHeights = new Float32Array(TILE_STRIDE ** 2)
   let change = 0
   for (let i = 0; i < heights.length; i++) {
     const column = (i % TILE_STRIDE) - 1
     const row = Math.floor(i / TILE_STRIDE) - 1
-    heights[i] = ground.height(tilePoint(id, column, row), 2 * spacing)
+    if (beds) {
+      beds[i] = ground.bed!(tilePoint(id, column, row), 2 * spacing)
+      heights[i] = Math.max(0, beds[i])
+    } else heights[i] = ground.height(tilePoint(id, column, row), 2 * spacing)
     parentHeights[i] = parent
       ? gridHeight(parent.heights, ((id.x % 2) * TILE_SEGMENTS + column) / 2, ((id.y % 2) * TILE_SEGMENTS + row) / 2)
       : heights[i]
@@ -67,7 +71,7 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
   // How far the sphere rises over the middle of a cell's diagonal.
   const curve = spacing ** 2 / (4 * ground.radius)
   // Half the deepest crater still to come, which the change from the parent says nothing about.
-  const shore = ground.sea && heights.includes(0) && heights.some((height) => height > 0) ? SHORE_ERROR * spacing : 0
+  const shore = beds && heights.includes(0) && heights.some((height) => height > 0) ? SHORE_ERROR * spacing : 0
   const hidden = Math.max(CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing), (ground.hidden?.(id, 2 * spacing) ?? 0) / 4, shore)
   // The parent's caps it, so a tile blends out just where selection merges it; `hidden` only shrinks, so still fits.
   const heightError = parent
@@ -78,6 +82,7 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
     key: tileKey(id, ground.version),
     id,
     heights,
+    beds,
     parentHeights,
     materials: new Uint8Array(TILE_STRIDE ** 2),
     // Rounded as the heights are. A flat triangle also dips below its corners, by less than the
