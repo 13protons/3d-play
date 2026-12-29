@@ -4,7 +4,8 @@ import { pointSpacing, TILE_SEGMENTS, TILE_STRIDE, tilePoint } from '../../sim/t
 import { equirectangularUv } from './generatedTileSource'
 
 const SIDE = TILE_SEGMENTS + 1
-const SURFACE = SIDE ** 2
+/** Vertices of the ground itself; the rest are the skirt's. */
+export const SURFACE = SIDE ** 2
 /** The edge vertices in order, counter-clockwise seen from above. */
 const RIM = [
   ...Array.from({ length: TILE_SEGMENTS }, (_, i) => i * SIDE),

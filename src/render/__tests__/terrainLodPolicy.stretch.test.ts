@@ -1,15 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { heightStretch, UNDER_TILES } from '../terrain/terrainLodPolicy'
+import { expect, it } from 'vitest'
+import { heightStretch, SURFACE_CLEARANCE, UNDER_TILES } from '../terrain/terrainLodPolicy'
 
-describe('heightStretch', () => {
-  it('leaves near ground true, and never raises mountains to the camera or lets the sphere show', () => {
-    for (const [radius, highest, lowest] of [[6_371_000, 9000, 0], [1_737_400, 10_800, -9200]]) {
-      expect(heightStretch(radius, radius + 100_000)).toBe(1)
-      for (let height = 20_000; height < 1e9; height *= 1.3) {
-        const stretch = heightStretch(radius, radius + height)
-        expect(highest * stretch).toBeLessThan(height)
-        expect(radius * (1 - (1 - UNDER_TILES) * stretch)).toBeLessThan(radius + lowest * stretch)
-      }
+it('stretches no mountain up to the orbital camera, and no crater down to the sphere under the tiles', () => {
+  for (const [radius, highest, lowest] of [[6_371_000, 9000, 0], [1_737_400, 10_800, -9200]]) {
+    for (let distance = radius * SURFACE_CLEARANCE; distance < 1e9; distance *= 1.01) {
+      const stretch = heightStretch(radius, distance)
+      expect(stretch).toBeGreaterThanOrEqual(2)
+      expect(radius + highest * stretch).toBeLessThan(distance)
+      expect(radius * (1 - (1 - UNDER_TILES) * stretch)).toBeLessThan(radius + lowest * stretch)
     }
-  })
+  }
 })

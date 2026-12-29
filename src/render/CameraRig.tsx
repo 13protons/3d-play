@@ -7,11 +7,9 @@ import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
 import { northAlongY } from '../sim/vehicle/referenceFrame'
 import { clampOutsideSphere } from './cameraClamp'
+import { SURFACE_CLEARANCE } from './terrain/terrainLodPolicy'
 import { registerCameraControl } from './cameraControl'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-
-// Keep the camera this far above a surface when it's pushed out of a body.
-const SURFACE_CLEARANCE = 1.02
 
 export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null)

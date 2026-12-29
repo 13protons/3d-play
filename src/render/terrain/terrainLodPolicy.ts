@@ -17,13 +17,16 @@ export function showsTerrainTiles(radius: number, distance: number, halfHeight: 
 export const UNDER_TILES = 0.99
 
 /**
- * How many times its height the orbital view draws the ground, or a planet seen whole would look smooth. It grows
- * as the camera leaves, so that mountains never reach the camera and are true close by. Small bodies are rougher for
- * their size, and need less.
+ * How many times its height the orbital view draws the ground, or a planet seen whole would look smooth.
+ * Always a little, and more as the camera leaves: as much from close by would turn hills into spikes. Small bodies are
+ * rougher for their size, and need less.
  */
 export function heightStretch(radius: number, distance: number): number {
-  return Math.max(1, Math.min(radius / 425_000, (distance - radius) / 150_000))
+  return Math.max(1, Math.min(radius / 320_000, Math.max(2, (distance - radius) / 150_000)))
 }
+
+/** The orbital camera stays this many radii from a body's centre, over its stretched mountains. */
+export const SURFACE_CLEARANCE = 1.02
 
 /** How much of the ground's slope comes from the body's `reliefTexture`, by the camera's height: the same everywhere, or tiles would show as squares. */
 export function picturedShare(radius: number, distance: number): number {

@@ -15,7 +15,7 @@ pad_lon = float(pad_lon)
 W, H, RADIUS = 4096, 2048, 6371000
 # Slopes are gentle seen from space, and the light is soft: drawn this many times steeper, or mountains would not show.
 # Whole ranges far more than single mountains, which would look like grain.
-STEEPER, RANGES_STEEPER = 7, 45
+STEEPER, RANGES_STEEPER = 9, 58
 
 fine = np.concatenate([np.fromfile(p, '<f4') for p in parts]).reshape(2 * H, 2 * W)
 half = lambda a: a.reshape(H, 2, W, 2).mean((1, 3))

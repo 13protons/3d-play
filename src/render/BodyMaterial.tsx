@@ -25,6 +25,7 @@ import {
   uniform,
   vec3,
   vec4,
+  vertexIndex,
 } from 'three/tsl'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
@@ -33,6 +34,7 @@ import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
 import { LOW_SUN_LIFT } from './lighting'
 import type { Relief } from './terrain/drawnTiles'
+import { SURFACE, TILE_VERTICES } from './terrain/tileMesh'
 
 /**
  * Atmosphere fresnel treatment for the surface material:
@@ -193,7 +195,9 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
   const up = attribute<'vec3'>('up', 'vec3')
   const drop = attribute<'float'>('parentDrop', 'float').mul(blend)
   const bed = attribute<'float'>('height', 'float')
-  const height = (sea ? bed.max(0) : bed).sub(drop)
+  // Neighbours of another level differ by up to about 2 km, and stretching widens the gaps that the skirt covers.
+  const skirt = step(SURFACE, vertexIndex.toInt().mod(TILE_VERTICES).toFloat()).mul(2000)
+  const height = (sea ? bed.max(0) : bed).sub(drop).sub(skirt)
   // A slot that is not to be drawn shrinks to a point.
   material.positionNode = place.xyz.add(turned(positionGeometry.add(up.mul(height.mul(factor.w.sub(1)).sub(drop))).mul(factor.y)))
   const direction = (vector: Node<'vec3'>) => turned(vector).toVarying().normalize()
@@ -255,7 +259,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     ? placeTiles(material, relief, !!body.atmosphereRender)
     : { slope: normalWorldGeometry, up: standing ? uniform(standing) : normalWorldGeometry, north: modelWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, far: float(1), stretch: float(1) }
   // Single hills are lit as if raised less than they are, or they would cover the ground in black wrinkles.
-  const stretched = up.add(own.div(own.dot(up).max(0.05)).sub(up).mul(stretch.min(3))).normalize()
+  const stretched = up.add(own.div(own.dot(up).max(0.05)).sub(up).mul(stretch.min(4))).normalize()
   const slope = reliefMap ? mix(stretched, picturedSlope(reliefMap, up, north), far).normalize() : stretched
   const albedo = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, reliefMap, own, up, relief) : map ? texture(map) : color(body.color)
 
