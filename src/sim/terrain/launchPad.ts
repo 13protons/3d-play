@@ -5,12 +5,10 @@ import type { PlacedModel } from './messages'
 export interface LaunchPad { latitude: number; longitude: number; height: number }
 
 /** Half the width of each square and how far its top is above the levelled ground, in metres. */
-export const SLAB = { half: 50, top: 0.3 }
-export const BLOCK = { half: 16, top: 2 }
+export const SLAB = { half: 50, top: 1 }
+export const BLOCK = { half: 16, top: 9 }
 /** The ground is levelled to the first, and is itself again from the second. */
 const LEVELLED = [65, 110]
-/** The ground rises this far inside the concrete, or its slope would show: its finest points are 4.8 m apart, 6.8 m across a cell. */
-const INSIDE = 7
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -29,17 +27,30 @@ export function placePad(pad: LaunchPad, radius: number): PlacedModel {
   return { model: 'launchPad', position: up.map((way) => way * (radius + pad.height)) as Vec3, north }
 }
 
-/** The ground with the pad in it, which craft stand on: the tops of the slab and block, and level ground around them. */
-export function withPad(pad: LaunchPad, radius: number, natural: (direction: Vec3, smallestFeature: number) => number): typeof natural {
+/** How far a direction is aside of the pad's middle, in metres along its nearest side; Infinity on the far side of the body. */
+function asideOf(pad: LaunchPad, radius: number): (direction: Vec3) => number {
   const { up, east, north } = padFrame(pad)
+  return (direction) => dot(direction, up) < 0 ? Infinity
+    : Math.max(Math.abs(dot(direction, east)), Math.abs(dot(direction, north))) * radius / Math.hypot(...direction)
+}
+
+/** The ground levelled for the pad. It stays well under the concrete, so it never shows through. */
+export function withPad(pad: LaunchPad, radius: number, natural: (direction: Vec3, smallestFeature: number) => number): typeof natural {
+  const asideAt = asideOf(pad, radius)
   return (direction, smallestFeature) => {
-    const scale = radius / Math.hypot(...direction)
-    const aside = Math.max(Math.abs(dot(direction, east)), Math.abs(dot(direction, north))) * scale
-    if (aside >= LEVELLED[1] || dot(direction, up) < 0) return natural(direction, smallestFeature)
-    if (aside <= BLOCK.half - INSIDE) return pad.height + BLOCK.top
-    if (aside <= SLAB.half - INSIDE) return pad.height + SLAB.top
+    const aside = asideAt(direction)
+    if (aside >= LEVELLED[1]) return natural(direction, smallestFeature)
     if (aside <= LEVELLED[0]) return pad.height
     const t = (aside - LEVELLED[0]) / (LEVELLED[1] - LEVELLED[0])
     return pad.height + (natural(direction, smallestFeature) - pad.height) * t * t * (3 - 2 * t)
+  }
+}
+
+/** The top of the concrete, which craft stand on; -Infinity beside it. The flame trench and its hole count as covered. */
+export function padTop(pad: LaunchPad, radius: number): (direction: Vec3) => number {
+  const asideAt = asideOf(pad, radius)
+  return (direction) => {
+    const aside = asideAt(direction)
+    return aside <= BLOCK.half ? pad.height + BLOCK.top : aside <= SLAB.half ? pad.height + SLAB.top : -Infinity
   }
 }

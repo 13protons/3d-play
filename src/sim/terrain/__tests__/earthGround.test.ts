@@ -37,17 +37,17 @@ describe('ground of the invented Earth', () => {
 
   it('stands the pad on level dry land with the sea to the east', async () => {
     for (const [e, n] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60], [300, 0], [700, 0]]) await ground.prepare(tileAt('earth', near(e, n), 16), 1)
-    const pad = ground.height(near(0, 0), 1)
     const { height } = manifest.terrain.launchPad
-    expect(pad).toBe(height + BLOCK.top)
-    // On the drawn triangles: level where a craft stands on the block, no slope outside the concrete.
-    const drawn = (e: number, n: number) => heightAt(buildTile(ground, tileAt('earth', near(e, n), FINEST_LEVEL), null), near(e, n))
-    for (const [e, n] of [[0, 0], [2, 0], [-2, 2], [0, -2]]) expect(drawn(e, n)).toBeCloseTo(pad, 4)
-    for (let along = -BLOCK.half; along <= BLOCK.half; along += 2) {
-      for (const [e, n] of [[along, BLOCK.half], [along, -BLOCK.half], [BLOCK.half, along], [-BLOCK.half, along]]) expect(drawn(e, n)).toBeCloseTo(height + SLAB.top, 4)
+    // On the drawn triangles: craft stand on the concrete, and the ground lies level under and around it.
+    const at = (e: number, n: number) => {
+      const tile = buildTile(ground, tileAt('earth', near(e, n), FINEST_LEVEL), null)
+      return { stands: heightAt(tile, near(e, n)), shows: heightAt({ id: tile.id, heights: tile.beds! }, near(e, n)), most: tile.maxHeight }
     }
-    for (let along = -SLAB.half; along <= SLAB.half; along += 5) {
-      for (const [e, n] of [[along, SLAB.half], [along, -SLAB.half], [SLAB.half, along], [-SLAB.half, along]]) expect(drawn(e, n)).toBeCloseTo(height, 4)
+    for (const [e, n] of [[0, 0], [2, 0], [-2, 2], [0, -2]]) expect(at(e, n).stands).toBeCloseTo(height + BLOCK.top, 4)
+    for (const [e, n] of [[30, 0], [-30, 30], [0, -40]]) expect(at(e, n).stands).toBeCloseTo(height + SLAB.top, 4)
+    for (const [e, n] of [[0, 0], [16, 5], [30, 0], [50, -50], [-55, 0]]) {
+      expect(at(e, n).shows).toBeCloseTo(height, 4)
+      expect(at(e, n).most).toBeGreaterThanOrEqual(at(e, n).stands)
     }
     // The water starts about 500 m away.
     expect(ground.height(near(300, 0), 1)).toBeGreaterThan(0)

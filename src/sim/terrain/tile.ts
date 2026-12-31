@@ -3,6 +3,7 @@ import { directionToFace, gridToDirection, tileEdgeMeters, tileKey } from './cub
 import type { TileId, Vec3 } from './cube'
 import type { Ground } from './ground'
 import type { TerrainTile } from './messages'
+import { FINEST_LEVEL } from './select'
 
 export const TILE_SEGMENTS = 32
 /** Points in a row: one more than the segments, and a border point at each end. */
@@ -55,6 +56,8 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
   const heights = new Float32Array(TILE_STRIDE ** 2)
   const beds = ground.bed && new Float32Array(TILE_STRIDE ** 2)
   const parentHeights = new Float32Array(TILE_STRIDE ** 2)
+  // Only the finest, which craft touch: a coarser one would pass it on to its children as ground.
+  const built = id.lod === FINEST_LEVEL ? ground.built : undefined
   let change = 0
   for (let i = 0; i < heights.length; i++) {
     const column = (i % TILE_STRIDE) - 1
@@ -67,6 +70,7 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
       ? gridHeight(parent.heights, ((id.x % 2) * TILE_SEGMENTS + column) / 2, ((id.y % 2) * TILE_SEGMENTS + row) / 2)
       : heights[i]
     change = Math.max(change, Math.abs(heights[i] - parentHeights[i]))
+    if (built) heights[i] = Math.max(heights[i], built(tilePoint(id, column, row)))
   }
   // How far the sphere rises over the middle of a cell's diagonal.
   const curve = spacing ** 2 / (4 * ground.radius)

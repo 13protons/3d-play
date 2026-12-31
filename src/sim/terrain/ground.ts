@@ -4,7 +4,7 @@ import { tileAt } from './cube'
 import type { TileId, Vec3 } from './cube'
 import { HILL_SIDES, HILL_SLOPE, openHills, SHARES } from './hills'
 import type { Hills } from './hills'
-import { BLOCK, padFrame, placePad, withPad } from './launchPad'
+import { BLOCK, padFrame, padTop, placePad, withPad } from './launchPad'
 import type { LaunchPad } from './launchPad'
 import { MapLayers } from './mapLayers'
 import type { LoadBytes } from './mapLayers'
@@ -14,7 +14,7 @@ import { FINEST_LEVEL } from './select'
 import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Raise whenever the same maps and seed would give different heights. */
-const GENERATOR_VERSION = 2
+const GENERATOR_VERSION = 3
 /** No ground is farther than 1/√2 of the spacing from a tile's nearest point; the rest is room. */
 export const SAMPLE_REACH = 0.75
 /** Metres a rim is rounded either side, for each of the smallest feature: the spacing of a tile's points. */
@@ -68,6 +68,9 @@ export interface Ground {
   height(direction: Vec3, smallestFeature: number): number
   /** Height of the ground itself where a flat sea at 0 may cover it; absent without a sea. */
   bed?(direction: Vec3, smallestFeature: number): number
+  /** The top of whatever is built there, which craft stand on but the ground does not show; -Infinity where nothing is. */
+  // shortcut: read only on a body with a sea, change buildTile when one without gets a pad
+  built?(direction: Vec3): number
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
   /** Most that map layers left out at this detail can change the ground inside the tile. */
@@ -152,6 +155,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     fetch: async (path) => maps?.fetch(path),
     height: (direction, smallestFeature) => atSea(bed(direction, smallestFeature)),
     bed: terrain?.sea ? bed : undefined,
+    built: pad && padTop(pad, radius),
     detailBound(smallestFeature) {
       // Rims already drawn still sharpen.
       const rims = CRATER_ROUNDING * BLUR * smallestFeature * craters.filter(({ size }) => drawn(size, smallestFeature)).length
@@ -160,7 +164,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
       return layers + digs(smallestFeature) + rims + hillsOmitted(smallestFeature)
     },
     hidden(id, smallestFeature) {
-      let most = Math.max(maps?.hidden(id, smallestFeature) ?? 0, mayHoldPad(id) && smallestFeature > BLOCK.half ? 4 * BLOCK.top : 0)
+      let most = maps?.hidden(id, smallestFeature) ?? 0
       if (!hills) return most
       for (let row = 0; row <= TILE_SEGMENTS; row += 4) {
         for (let column = 0; column <= TILE_SEGMENTS; column += 4) {

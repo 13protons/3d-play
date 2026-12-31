@@ -4,9 +4,9 @@ import type { TileId, Vec3 } from './cube'
 export interface TerrainTile {
   key: string
   id: TileId
-  /** Metres above the body's reference radius, 35 × 35, row by row, with a one-point border. */
+  /** Metres above the body's reference radius, 35 × 35, row by row, with a one-point border. What craft stand on, a pad's top included. */
   heights: Float32Array
-  /** The same without the sea, whose shore runs where this crosses 0; absent on a body without one. */
+  /** The bare ground, without the sea, whose shore runs where this crosses 0, or a pad; absent on a body without a sea. */
   beds?: Float32Array
   /** The parent tile's drawn triangles at the same points. */
   parentHeights: Float32Array

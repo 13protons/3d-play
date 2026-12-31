@@ -1,45 +1,37 @@
 import { useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Matrix4, Vector3 } from 'three'
+import { Matrix4, Quaternion, Vector3 } from 'three'
 import type { Group } from 'three'
-import { evaluateCurve } from '../sim/curves'
-import { fromBodyFixed } from '../sim/terrain/bodyFrame'
 import type { PlacedModel } from '../sim/terrain/messages'
 import { modelsOn } from '../state/terrain'
-import { useTrajectoriesStore } from '../state/trajectories'
 import type { BodyMeta } from '../state/trajectories'
 import { LaunchPad } from './LaunchPad'
 
 const MODELS = { launchPad: LaunchPad }
 
-const basis = new Matrix4()
-const south = new Vector3()
-const east = new Vector3()
-
-/** The models that the terrain server has placed on a body, where it says. The scene's origin is the craft. */
-export function PlacedModels({ body, vehicleId }: { body: BodyMeta; vehicleId: string }) {
+/**
+ * The models that the terrain server has placed on a body, where it says. Goes inside the group that turns with the
+ * body: placed by itself, at a time read a millisecond later, a model would sink into the ground as the craft climbs.
+ */
+export function PlacedModels({ body }: { body: BodyMeta }) {
   const [models, setModels] = useState<PlacedModel[]>()
   useFrame(() => setModels(modelsOn(body.id)))
-  return models?.map((placed, i) => <Placed key={i} placed={placed} body={body} vehicleId={vehicleId} />)
+  return models?.map((placed, i) => <Placed key={i} placed={placed} body={body} />)
 }
 
-function Placed({ placed, body, vehicleId }: { placed: PlacedModel; body: BodyMeta; vehicleId: string }) {
+function Placed({ placed, body }: { placed: PlacedModel; body: BodyMeta }) {
   const groupRef = useRef<Group>(null)
   const up = useMemo(() => new Vector3(), [])
+  const turn = useMemo(() => {
+    const way = new Vector3(...placed.position).normalize()
+    const south = new Vector3(...placed.north).negate()
+    return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(way.clone().cross(south), way, south))
+  }, [placed])
   const Model = MODELS[placed.model]
 
   useFrame(() => {
-    const group = groupRef.current
-    const { curves, getSimTime } = useTrajectoriesStore.getState()
-    if (!group || !curves[body.id] || !curves[vehicleId]) return
-    const time = getSimTime()
-    const [bodyAt, craftAt] = [curves[body.id], curves[vehicleId]].map((curve) => evaluateCurve(curve, time))
-    const position = fromBodyFixed(placed.position, body, time)
-    up.set(...position).normalize()
-    south.set(...fromBodyFixed(placed.north, body, time)).negate()
-    group.quaternion.setFromRotationMatrix(basis.makeBasis(east.crossVectors(up, south), up, south))
-    group.position.set(...position.map((value, i) => bodyAt[i] - craftAt[i] + value) as [number, number, number])
+    if (groupRef.current) up.setFromMatrixColumn(groupRef.current.matrixWorld, 1).normalize()
   })
 
-  return <group ref={groupRef}><Model body={body} up={up} /></group>
+  return <group ref={groupRef} position={placed.position} quaternion={turn}><Model body={body} up={up} /></group>
 }

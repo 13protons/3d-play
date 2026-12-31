@@ -238,9 +238,9 @@ function VehicleBody({
         >
           <BodyMaterial body={body} rim={isParent ? 'none' : 'limb'} />
         </mesh>
+        {isParent && !body.emissive && <PlacedModels body={body} />}
       </group>
       {isParent && !body.emissive && <PlanetTerrainTiles ref={tilesRef} body={body} craft />}
-      {isParent && !body.emissive && <PlacedModels body={body} vehicleId={vehicleId} />}
     </group>
   );
 }
