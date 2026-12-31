@@ -54,7 +54,7 @@ export function heightAt({ id, heights }: Pick<TerrainTile, 'id' | 'heights'>, d
 export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null): TerrainTile {
   const spacing = pointSpacing(ground.radius, id.lod)
   const heights = new Float32Array(TILE_STRIDE ** 2)
-  const beds = ground.bed && new Float32Array(TILE_STRIDE ** 2)
+  const beds = ground.wet && new Float32Array(TILE_STRIDE ** 2)
   const parentHeights = new Float32Array(TILE_STRIDE ** 2)
   // Only the finest, which craft touch: a coarser one would pass it on to its children as ground.
   const built = id.lod === FINEST_LEVEL ? ground.built : undefined
@@ -63,30 +63,34 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
     const column = (i % TILE_STRIDE) - 1
     const row = Math.floor(i / TILE_STRIDE) - 1
     if (beds) {
-      beds[i] = ground.bed!(tilePoint(id, column, row), 2 * spacing)
-      heights[i] = Math.max(0, beds[i])
+      const { surface, above } = ground.wet!(tilePoint(id, column, row), 2 * spacing)
+      heights[i] = surface
+      beds[i] = above
     } else heights[i] = ground.height(tilePoint(id, column, row), 2 * spacing)
     parentHeights[i] = parent
       ? gridHeight(parent.heights, ((id.x % 2) * TILE_SEGMENTS + column) / 2, ((id.y % 2) * TILE_SEGMENTS + row) / 2)
       : heights[i]
     change = Math.max(change, Math.abs(heights[i] - parentHeights[i]))
-    if (built) heights[i] = Math.max(heights[i], built(tilePoint(id, column, row)))
   }
   // How far the sphere rises over the middle of a cell's diagonal.
   const curve = spacing ** 2 / (4 * ground.radius)
   // Half the deepest crater still to come, which the change from the parent says nothing about.
-  const shore = beds && heights.includes(0) && heights.some((height) => height > 0) ? SHORE_ERROR * spacing : 0
+  const shore = beds?.some((bed) => bed <= 0) && beds.some((bed) => bed > 0) ? SHORE_ERROR * spacing : 0
   const hidden = Math.max(CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing), (ground.hidden?.(id, 2 * spacing) ?? 0) / 4, shore)
   // The parent's caps it, so a tile blends out just where selection merges it; `hidden` only shrinks, so still fits.
   const heightError = parent
     ? Math.min(parent.heightError, Math.max(change / 2 + curve, hidden))
     : ground.detailBound(2 * spacing) + curve
   const { min, max } = ground.range(id)
+  const tops = built && Array.from(heights, (_, i) => built(tilePoint(id, (i % TILE_STRIDE) - 1, Math.floor(i / TILE_STRIDE) - 1)))
+  const bare = tops?.some((top) => top > -Infinity) ? heights.slice() : undefined
+  if (bare) tops!.forEach((top, i) => { heights[i] = Math.max(heights[i], top) })
   return {
     key: tileKey(id, ground.version),
     id,
     heights,
     beds,
+    bare,
     parentHeights,
     materials: new Uint8Array(TILE_STRIDE ** 2),
     // Rounded as the heights are. A flat triangle also dips below its corners, by less than the

@@ -1,0 +1,113 @@
+/// <reference types="node" />
+import { readFile } from 'node:fs/promises'
+import { beforeAll, describe, expect, it } from 'vitest'
+import manifest from '../../../../public/data/bodies/earth/manifest.json'
+import bankMission from '../../../../public/data/scenarios/river-bank.json'
+import { toBodyFixed } from '../bodyFrame'
+import { tileAt } from '../cube'
+import type { Vec3 } from '../cube'
+import { openGround } from '../ground'
+import type { Ground } from '../ground'
+import { openRivers } from '../rivers'
+import type { River } from '../rivers'
+import { buildTile, pointSpacing, TILE_SEGMENTS, TILE_STRIDE } from '../tile'
+
+const RADIUS = 6_371_000
+/** Degrees of latitude and longitude to a direction. */
+const at = (lat: number, lon: number): Vec3 => {
+  const [a, o] = [lat, lon].map((degrees) => (degrees * Math.PI) / 180)
+  return [Math.cos(a) * Math.cos(o), Math.sin(a), -Math.cos(a) * Math.sin(o)]
+}
+
+describe('a river and one that joins it', () => {
+  // Along the equator from 10° to 11° east, falling from 60 to 40 m; the other comes down from the north to its middle.
+  const point = (lat: number, lon: number, width: number, level: number) => [lat / 90 * 32767, lon / 180 * 32767, width, level * 2].map(Math.round)
+  const range = (count: number) => Array.from({ length: count }, (_, i) => i)
+  const main = range(15).flatMap((i) => point(0, 10 + i / 14, 600, 60 - 20 * i / 14))
+  const side = range(8).flatMap((i) => point(0.5 - i / 14, 10.5, 200, 70 - 20 * i / 7))
+  const rivers = openRivers('earth', RADIUS, 1969, Int16Array.from([2, 15, -1, -1, ...main, 8, 0, 7, ...side]))
+  const carve = (lat: number, lon: number, land = 100) => rivers.carve(at(lat, lon), 1, land, () => land)
+  /** Across the main river, every 30 m. */
+  const across = (lon: number) => range(1000).map((i) => carve((i - 500) * 30 / 111_195, lon)).filter((river): river is River => river !== null)
+
+  it('bends, and falls all the way', () => {
+    const middles = range(20).map((i) => across(10.05 + i * 0.045).reduce((a, b) => b.aside < a.aside ? b : a))
+    for (const { aside, bed, water } of middles) {
+      expect(aside).toBeLessThan(-200)
+      expect(bed).toBeLessThan(water - 5)
+    }
+    // Where two rivers are near, the level is between theirs, which are half a metre off at most.
+    middles.slice(1).forEach(({ water }, i) => expect(water).toBeLessThan(middles[i].water + 0.5))
+    // Off the line it was given somewhere.
+    expect(range(20).some((i) => (carve(0, 10.05 + i * 0.045)?.aside ?? 1) > 0)).toBe(true)
+  })
+
+  it('has dry banks, and leaves the land beyond its valley alone', () => {
+    for (const lon of [10.1, 10.3, 10.8]) {
+      for (const { aside, bed, water } of across(lon)) if (aside > 0) expect(bed).toBeGreaterThan(water)
+    }
+    expect(carve(0.2, 10.1)).toBeNull()
+    expect(carve(-0.4, 10.5)).toBeNull()
+  })
+
+  it('has no step in the ground, where the rivers meet or anywhere else', () => {
+    for (const lon of [10.42, 10.47, 10.5, 10.53, 10.58]) {
+      let last = 100
+      for (let i = 0; i < 2400; i++) {
+        const { bed } = carve(-0.1 + i * 10 / 111_195, lon) ?? { bed: 100 }
+        // On 10 m of ground.
+        expect(Math.abs(bed - last)).toBeLessThan(2)
+        last = bed
+      }
+    }
+  })
+
+  it('raises no banks out of the sea, and keeps its water at sea level there', () => {
+    for (const river of range(1000).map((i) => carve((i - 500) * 30 / 111_195, 10.2, -20))) {
+      if (river) expect(river.bed).toBeCloseTo(-20, 6)
+      if (river) expect(river.water).toBe(0)
+    }
+  })
+
+  it('is left out where points are too far apart to show it', () => {
+    expect(rivers.carve(at(0, 10.5), 2000, 100, () => 100)).toBeNull()
+  })
+})
+
+describe('the big river of the invented Earth', () => {
+  let ground: Ground
+  const { radius, angularVelocity, axialTilt } = manifest.physics
+  const { position } = bankMission.vehicles[0]
+  const bank = toBodyFixed(position.local.map((value) => value / radius) as Vec3, { rotationPhase: bankMission.bodies.earth.rotationPhase, angularVelocity, axialTilt }, 0)
+  beforeAll(async () => {
+    ground = await openGround('earth', manifest, async (path) => new Uint8Array(await readFile(`public${path}`)).buffer)
+  })
+
+  it('stays within the stated range of tiles of every size, with its shore in them', async () => {
+    for (let lod = 5; lod <= 16; lod++) {
+      const id = tileAt('earth', bank, lod)
+      await ground.prepare(id, 2 * pointSpacing(RADIUS, lod))
+      const { heights, beds, minHeight, maxHeight } = buildTile(ground, id, null)
+      for (let row = 1; row <= TILE_SEGMENTS + 1; row++) {
+        for (let column = 1; column <= TILE_SEGMENTS + 1; column++) {
+          expect(heights[row * TILE_STRIDE + column]).toBeGreaterThanOrEqual(minHeight)
+          expect(heights[row * TILE_STRIDE + column]).toBeLessThanOrEqual(maxHeight)
+        }
+      }
+      if (lod < 10 || lod > 13) continue
+      expect(Math.min(...beds!)).toBeLessThan(-3)
+      expect(Math.max(...beds!)).toBeGreaterThan(3)
+    }
+  })
+
+  it('flows past the mission on its bank, which starts on dry level ground', async () => {
+    await ground.prepare(tileAt('earth', bank, 16), 1)
+    const { above, surface } = ground.wet!(bank, 1)
+    expect(above).toBeGreaterThan(3)
+    expect(surface).toBeGreaterThan(100)
+    // 400 m north.
+    const north = [0, 1, 2].map((k) => bank[k] + ((k === 1 ? 1 : 0) - bank[1] * bank[k]) / Math.hypot(bank[0], bank[2]) * 400 / radius) as Vec3
+    await ground.prepare(tileAt('earth', north, 16), 1)
+    expect(ground.wet!(north, 1).above).toBeLessThan(-3)
+  })
+})

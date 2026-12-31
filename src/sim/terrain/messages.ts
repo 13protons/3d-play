@@ -6,8 +6,10 @@ export interface TerrainTile {
   id: TileId
   /** Metres above the body's reference radius, 35 × 35, row by row, with a one-point border. What craft stand on, a pad's top included. */
   heights: Float32Array
-  /** The bare ground, without the sea, whose shore runs where this crosses 0, or a pad; absent on a body without a sea. */
+  /** How far the ground itself is above the nearest water, whose shore runs where this crosses 0; absent on a body without any. */
   beds?: Float32Array
+  /** The heights to draw, where something is built that craft stand on. */
+  bare?: Float32Array
   /** The parent tile's drawn triangles at the same points. */
   parentHeights: Float32Array
   /** All 0 until materials exist. */

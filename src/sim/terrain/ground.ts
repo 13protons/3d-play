@@ -10,11 +10,13 @@ import { MapLayers } from './mapLayers'
 import type { LoadBytes } from './mapLayers'
 import type { PlacedModel } from './messages'
 import { ROUGHNESS, ROUGHNESS_SLOPE, roughnessOf } from './roughness'
+import { drawnRiver, openRivers } from './rivers'
+import type { Rivers } from './rivers'
 import { FINEST_LEVEL } from './select'
 import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Raise whenever the same maps and seed would give different heights. */
-const GENERATOR_VERSION = 3
+const GENERATOR_VERSION = 4
 /** No ground is farther than 1/√2 of the spacing from a tile's nearest point; the rest is room. */
 export const SAMPLE_REACH = 0.75
 /** Metres a rim is rounded either side, for each of the smallest feature: the spacing of a tile's points. */
@@ -26,15 +28,15 @@ const PAD_REACH = 2.5
 /** Sides in metres of the cubes of each size of roughness. */
 const ROUGHNESS_SIDES = [960, 480, 240, 120, 60, 30, 15, 7.5]
 
-async function openMaps(root: string, load: LoadBytes): Promise<MapLayers> {
+async function insist<T>(open: () => Promise<T>): Promise<T> {
   for (const wait of RETRY_MS) {
     try {
-      return await MapLayers.open(root, load)
+      return await open()
     } catch {
       await new Promise((resolve) => setTimeout(resolve, wait))
     }
   }
-  return MapLayers.open(root, load)
+  return open()
 }
 
 export interface BodyManifest {
@@ -50,6 +52,8 @@ export interface BodyManifest {
     launchPad?: LaunchPad
     /** Adds hills drawn from the seed where the maps hold no detail. */
     hills?: boolean
+    /** File of rough river courses, to be bent and carved into the ground. */
+    rivers?: string
   }
 }
 
@@ -66,10 +70,12 @@ export interface Ground {
   missing(id: TileId, smallestFeature: number): string[]
   fetch(path: string): Promise<void>
   height(direction: Vec3, smallestFeature: number): number
-  /** Height of the ground itself where a flat sea at 0 may cover it; absent without a sea. */
-  bed?(direction: Vec3, smallestFeature: number): number
+  /**
+   * On a body with water, the height with it (`surface`), and how far the ground itself is over the nearest
+   * water (`above`), negative under it; far from rivers that is its height over the sea at 0.
+   */
+  wet?(direction: Vec3, smallestFeature: number): { surface: number; above: number }
   /** The top of whatever is built there, which craft stand on but the ground does not show; -Infinity where nothing is. */
-  // shortcut: read only on a body with a sea, change buildTile when one without gets a pad
   built?(direction: Vec3): number
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
@@ -86,13 +92,20 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   let maps: MapLayers | null = null
   const craters: { size: number; grid: Grid }[] = []
   let hills: Hills | null = null
+  let rivers: Rivers | null = null
   const roughness: { size: number; height: (point: Vec3) => number }[] = []
   if (terrain) {
-    maps = await openMaps(terrain.maps, load).catch((error: unknown) => {
+    maps = await insist(() => MapLayers.open(terrain.maps, load)).catch((error: unknown) => {
       console.error(`No height maps for ${bodyId}, using craters alone`, error)
       return null
     })
     if (terrain.hills && maps) hills = openHills(radius, terrain.seed, maps.index, (direction) => maps!.height(direction, Infinity))
+    if (terrain.rivers && maps) {
+      rivers = await insist(() => load(terrain.rivers!)).then((data) => openRivers(bodyId, radius, terrain.seed, new Int16Array(data)), (error: unknown) => {
+        console.error(`No rivers for ${bodyId}`, error)
+        return null
+      })
+    }
     const { largest, smallest } = terrain.craters ?? { largest: 0, smallest: 1 }
     for (let size = largest; size >= smallest; size /= 2) craters.push({ size, grid: craterGrid(radius, size, terrain.seed) })
     for (const size of ROUGHNESS_SIDES.filter((side) => side <= (terrain.largestRoughness ?? Infinity))) roughness.push({ size, height: roughnessOf(craterGrid(radius, size / 1.5, terrain.seed)) })
@@ -131,7 +144,15 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     return height
   }
   const pad = terrain?.launchPad
-  const bed = pad ? withPad(pad, radius, natural) : natural
+  const land = pad ? withPad(pad, radius, natural) : natural
+  const wet = (direction: Vec3, smallestFeature: number) => {
+    const height = land(direction, smallestFeature)
+    const river = rivers?.carve(direction, smallestFeature, height, () => maps!.height(direction, smallestFeature))
+    if (!river) return { surface: Math.max(0, height), above: height }
+    const { bed, water, aside } = river
+    // Past the banks the river's water soon counts no more, even where the land falls away below it.
+    return { surface: Math.max(0, bed, aside < 0 ? water : 0), above: Math.min(bed, bed - water + Math.max(0, aside - 150) / 2) }
+  }
   const padTile = pad && tileAt(bodyId, padFrame(pad).up, FINEST_LEVEL)
   /** The bounds of a tile that may hold some of the pad take all of it in. */
   const mayHoldPad = ({ face, lod, x, y }: TileId) => {
@@ -144,7 +165,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   return {
     bodyId,
     version: terrain
-      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, terrain.hills, pad?.latitude, pad?.longitude, pad?.height, GENERATOR_VERSION].join('-')
+      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, terrain.hills, pad?.latitude, pad?.longitude, pad?.height, rivers && terrain.rivers, GENERATOR_VERSION].join('-')
       : 'flat',
     radius,
     lowest,
@@ -153,8 +174,8 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     prepare: async (id, smallestFeature) => maps?.prepare(id, smallestFeature),
     missing: (id, smallestFeature) => maps?.missing(id, smallestFeature) ?? [],
     fetch: async (path) => maps?.fetch(path),
-    height: (direction, smallestFeature) => atSea(bed(direction, smallestFeature)),
-    bed: terrain?.sea ? bed : undefined,
+    height: (direction, smallestFeature) => terrain?.sea ? wet(direction, smallestFeature).surface : land(direction, smallestFeature),
+    wet: terrain?.sea ? wet : undefined,
     built: pad && padTop(pad, radius),
     detailBound(smallestFeature) {
       // Rims already drawn still sharpen.
@@ -165,6 +186,9 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     },
     hidden(id, smallestFeature) {
       let most = maps?.hidden(id, smallestFeature) ?? 0
+      const widest = rivers?.reaching(id)?.widest ?? 0
+      // A river left out is wrong by its whole width, or it would end in mid land as seen from the air.
+      if (!drawnRiver(widest, smallestFeature)) most = Math.max(most, 4 * widest)
       if (!hills) return most
       for (let row = 0; row <= TILE_SEGMENTS; row += 4) {
         for (let column = 0; column <= TILE_SEGMENTS; column += 4) {
@@ -223,7 +247,9 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
         tallest += high
       }
       const map = maps?.range(id, feature) ?? { min: 0, max: 0 }
-      const [min, max] = [map.min + deepest - digs(feature), map.max + tallest + raises(feature)]
+      const river = rivers?.reaching(id)
+      const min = Math.min(map.min + deepest - digs(feature), river?.lowest ?? Infinity)
+      const max = Math.max(map.max + tallest + raises(feature), river?.highest ?? -Infinity)
       if (!pad || !mayHoldPad(id)) return { min: atSea(min), max: atSea(max) }
       return { min: atSea(Math.min(min, pad.height)), max: atSea(Math.max(max, pad.height + BLOCK.top)) }
     },

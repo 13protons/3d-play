@@ -31,6 +31,7 @@
     "largestRoughness": 30,
     "sea": true,
     "hills": true,
+    "rivers": "/data/bodies/earth/rivers.bin",
     "launchPad": { "latitude": 8.6215495, "longitude": 180, "height": 23 }
   }
 }

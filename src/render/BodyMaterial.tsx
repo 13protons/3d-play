@@ -180,7 +180,7 @@ function useSunDirectionUniform(bodyId: string, materialRef: RefObject<MeshBasic
  * as they near the distance where the parent takes over, so that nothing jumps when it does. Returns the
  * slope to light, and the way up, in the scene.
  */
-function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithin }: Relief, sea: boolean) {
+function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithin }: Relief) {
   const slot = attribute<'float'>('slot', 'float').toInt()
   const place = textureLoad(places, ivec2(int(0), slot)).toVar()
   const factor = textureLoad(places, ivec2(int(1), slot)).toVar()
@@ -194,10 +194,9 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
   blend = blend.toVar()
   const up = attribute<'vec3'>('up', 'vec3')
   const drop = attribute<'float'>('parentDrop', 'float').mul(blend)
-  const bed = attribute<'float'>('height', 'float')
   // Neighbours of another level differ by up to about 2 km, and stretching widens the gaps that the skirt covers.
   const skirt = step(SURFACE, vertexIndex.toInt().mod(TILE_VERTICES).toFloat()).mul(2000)
-  const height = (sea ? bed.max(0) : bed).sub(drop).sub(skirt)
+  const height = attribute<'float'>('height', 'float').sub(drop).sub(skirt)
   // A slot that is not to be drawn shrinks to a point.
   material.positionNode = place.xyz.add(turned(positionGeometry.add(up.mul(height.mul(factor.w.sub(1)).sub(drop))).mul(factor.y)))
   const direction = (vector: Node<'vec3'>) => turned(vector).toVarying().normalize()
@@ -212,7 +211,7 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
 
 /**
  * The map's colour is land everywhere, and its alpha says where the sea is (0.5) and is not (1).
- * Tiles know their height, under water too, which gives a far sharper shore than the map can.
+ * Tiles know their height over the nearest water, under it too, which gives a far sharper shore than the map can.
  * shortcut: colours by height and slope alone, replace with a material per point when Earth gets biomes.
  */
 function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>, up: Node<'vec3'>, relief?: Relief) {
@@ -221,7 +220,7 @@ function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>
   const deep = vec3(0.012, 0.05, 0.11)
   const sea = reliefMap ? mix(deep, vec3(0.02, 0.095, 0.15), texture(reliefMap).b.pow(2)) : deep
   if (!relief) return mix(sea, land, texel.a.sub(0.5).mul(2).clamp(0, 1))
-  const height = attribute<'float'>('height', 'float').toVarying()
+  const height = attribute<'float'>('overWater', 'float').toVarying()
   // How much of a pixel's height range each band must cover, or thin beaches sparkle from afar.
   const blur = height.fwidth()
   const steep = slope.dot(up).oneMinus().smoothstep(0.04, 0.16)
@@ -256,7 +255,7 @@ function picturedSlope(reliefMap: Texture, up: Node<'vec3'>, axis: Node<'vec3'>)
 export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief, standing?: Vector3, reliefMap: Texture | null = null): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
   const { slope: own, up, north, far, stretch } = relief
-    ? placeTiles(material, relief, !!body.atmosphereRender)
+    ? placeTiles(material, relief)
     : { slope: normalWorldGeometry, up: standing ? uniform(standing) : normalWorldGeometry, north: modelWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, far: float(1), stretch: float(1) }
   // Single hills are lit as if raised less than they are, or they would cover the ground in black wrinkles.
   const stretched = up.add(own.div(own.dot(up).max(0.05)).sub(up).mul(stretch.min(4))).normalize()

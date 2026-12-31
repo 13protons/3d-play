@@ -41,7 +41,7 @@ describe('ground of the invented Earth', () => {
     // On the drawn triangles: craft stand on the concrete, and the ground lies level under and around it.
     const at = (e: number, n: number) => {
       const tile = buildTile(ground, tileAt('earth', near(e, n), FINEST_LEVEL), null)
-      return { stands: heightAt(tile, near(e, n)), shows: heightAt({ id: tile.id, heights: tile.beds! }, near(e, n)), most: tile.maxHeight }
+      return { stands: heightAt(tile, near(e, n)), shows: heightAt({ id: tile.id, heights: tile.bare ?? tile.heights }, near(e, n)), most: tile.maxHeight }
     }
     for (const [e, n] of [[0, 0], [2, 0], [-2, 2], [0, -2]]) expect(at(e, n).stands).toBeCloseTo(height + BLOCK.top, 4)
     for (const [e, n] of [[30, 0], [-30, 30], [0, -40]]) expect(at(e, n).stands).toBeCloseTo(height + SLAB.top, 4)
