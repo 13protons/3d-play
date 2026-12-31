@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CUBE_FACES } from '../../src/sim/terrain/cube.ts'
 import { MapLayers } from '../../src/sim/terrain/mapLayers.ts'
+import { mappedLakes } from './mappedLakes.mjs'
 
 const [world, padLongitude, out] = process.argv.slice(2)
 const RADIUS = 6_371_000
@@ -52,7 +53,9 @@ await Promise.all(maps.index.layers.flatMap(({ samplesPerFace, chunks }) => {
   const names = chunks === 'all' ? CUBE_FACES.flatMap((face) => Array.from({ length: count ** 2 }, (_, i) => `${face}-${i % count}-${Math.floor(i / count)}`)) : chunks
   return names.map((name) => maps.fetch(`/data/bodies/earth/terrain/${samplesPerFace}/${name}.bin`))
 }))
-const groundAt = (at) => maps.height(at, 0)
+const lakes = mappedLakes(world, padLongitude)
+/** The ground, or a lake's level from a point before its shore on, so that a river comes in at the level of the lake. */
+const groundAt = (at) => lakes.find((lake) => apart(lake.at, at) < lake.radius + STEP)?.level ?? maps.height(at, 0)
 
 // A course follows its largest feeder; smaller ones are courses that join it.
 const courses = []
@@ -109,7 +112,8 @@ all.filter(({ to }) => !to).forEach(settle)
 for (const { chain, points, joins } of courses) {
   const end = chain.at(-1)
   points.at(-1).water = level.get(end)
-  points.at(-1).left = joins ? joins.points[end.point].left : 0
+  // One that ends in a lake is as high as that, not as the sea.
+  points.at(-1).left = joins ? joins.points[end.point].left : groundAt(end.at) > 0 ? Infinity : 0
   for (let i = points.length - 2; i >= 0; i--) {
     // Counted from the shore, not from where the line ends out at sea.
     const atSea = !points[i + 1].left && groundAt(points[i].at) <= 0

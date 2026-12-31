@@ -57,6 +57,7 @@ describe('appRoutes', () => {
       'two-stage-ascent',
       'mountain-valley',
       'river-bank',
+      'lake-shore',
     ])
     expect(isKnownScenarioId('full-solar-system')).toBe(true)
     expect(isKnownScenarioId('missing')).toBe(false)

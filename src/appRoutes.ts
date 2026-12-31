@@ -34,6 +34,7 @@ export const scenarios = [
   { id: 'two-stage-ascent', label: 'Launch: Two-Stage Ascent' },
   { id: 'mountain-valley', label: 'Launch: Mountain Valley' },
   { id: 'river-bank', label: 'Launch: River Bank' },
+  { id: 'lake-shore', label: 'Launch: Lake Shore' },
 ] as const;
 
 export const mainMenuLinks = [

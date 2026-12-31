@@ -1,9 +1,16 @@
-import { tileAt, tileEdgeMeters, tileKey } from './cube'
+import { tileAt, tileEdgeMeters, tileKey, tileParent } from './cube'
 import type { TileId, Vec3 } from './cube'
 import { tilePoint, TILE_SEGMENTS } from './tile'
 
 /** Metres past the water's edge where the ground is as it would be without the river. */
 const VALLEY = 2500
+/** The same for a lake, in its radii, and at least this many metres. */
+const HOLLOW = 0.6
+const LEAST_HOLLOW = 500
+/** A lake's shore wanders by waves this long and this high, in its radii, from three sides each. */
+const SHORE_WAVES = [[1.7, 0.2], [0.8, 0.1], [0.35, 0.05]]
+/** Metres; the shore of a larger lake wanders no farther than this one's. */
+const WANDERING = 8000
 /** Tiles of this level, some 40 km wide, each know which stretches of river can reach them. */
 const CELL_LOD = 8
 /** A bend's length: this many times the river's width, and at least this many metres. */
@@ -36,15 +43,29 @@ interface Course {
   phases: number[]
 }
 
-interface Stretch {
+interface Water {
+  middle: Vec3
+  /** Metres from the middle that hold all of it, its valley too. */
+  reach: number
+  /** Metres past its edge that its valley ends. */
+  valley: number
+  /** Metres across. */
+  width: number
+  low: number
+  high: number
+}
+
+interface Stretch extends Water {
   course: number
   /** Its rough course runs from this point to the next. */
   from: number
   /** Where it bends, once asked for: x, y, z in metres, half the width, and the water level, for each point. */
   line?: Float64Array
-  middle: Vec3
-  /** Metres from the middle that hold all of it, its valley too. */
-  reach: number
+}
+
+interface Lake extends Water {
+  /** For each wave of its shore: radians per metre along x, y and z, radians at the middle, and metres. */
+  waves: Float64Array
 }
 
 export interface River {
@@ -56,11 +77,18 @@ export interface River {
   aside: number
 }
 
+export interface Reaching {
+  lowest: number
+  highest: number
+  /** The widest of each size, a size being twice the one before; some are missing or 0. */
+  widths: number[]
+}
+
 export interface Rivers {
-  /** The ground with the rivers in it, or null out of their reach. `coast` is asked for the height of the mapped ground. */
+  /** The ground with the rivers and lakes in it, or null out of their reach. `coast` is asked for the height of the mapped ground. */
   carve(direction: Vec3, smallestFeature: number, land: number, coast: () => number): River | null
-  /** The lowest bed, highest bank and widest water that can touch a tile, all detail included; null without any. */
-  reaching(id: TileId): { lowest: number; highest: number; widest: number } | null
+  /** The lowest bed and highest bank that can touch a tile, all detail included, and widths of water there; null without any. */
+  reaching(id: TileId): Reaching | null
 }
 
 /** A river is drawn on tiles whose points are close enough to hold it together. */
@@ -68,17 +96,17 @@ export const drawnRiver = (width: number, smallestFeature: number) => width >= 0
 
 /**
  * Bends rough courses into rivers, a stretch at a time when ground near it is first asked for, and lays valleys for them.
- * `data` is what scripts/earth-maps/rivers.mjs writes.
+ * `data` is what scripts/earth-maps/rivers.mjs writes, and `lakes` what lakes.mjs beside it does: for each lake its
+ * latitude and longitude as for rivers, tens of metres of radius, and half metres of level.
  */
-export function openRivers(bodyId: string, radius: number, seed: number, data: Int16Array): Rivers {
+export function openRivers(bodyId: string, radius: number, seed: number, data: Int16Array, lakes = new Int16Array()): Rivers {
   const courses: Course[] = []
   for (let at = 1; at < data.length;) {
     const [count, joins, joinsAt] = data.subarray(at, at += 3)
     const course: Course = { count, joins, joinsAt, points: [], widths: [], levels: [], bends: [0], phases: [] }
     for (let i = 0; i < count; i++) {
       const [lat, lon, width, level] = data.subarray(at, at += 4)
-      const [north, east] = [lat / 32767 * Math.PI / 2, lon / 32767 * Math.PI]
-      course.points.push([Math.cos(north) * Math.cos(east), Math.sin(north), -Math.cos(north) * Math.sin(east)])
+      course.points.push(directionOf(lat, lon))
       course.widths.push(width)
       course.levels.push(level / 2)
     }
@@ -107,45 +135,71 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     return unit(place.map((value, k) => value * radius + meets * (end[k] - points[last][k] * radius)) as Vec3).map((value) => value * radius) as Vec3
   }
 
-  const cells = new Map<string, Stretch[]>()
+  const cells = new Map<string, { id: TileId; waters: (Stretch | Lake)[] }>()
   /** What reaches a tile no finer than the cells. */
-  const bounds = new Map<string, { lowest: number; highest: number; widest: number }>()
+  const bounds = new Map<string, Reaching>()
+  function settle(water: Stretch | Lake): void {
+    const up = unit(water.middle)
+    const east = unit(cross(Math.abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up))
+    const north = cross(up, east)
+    const found = new Set<string>()
+    // The circle that holds it is smaller than a cell, so whatever cell it touches holds one of these.
+    for (const ring of [0, 1.1]) {
+      for (let i = 0; i < (ring ? 8 : 1); i++) {
+        const angle = i * Math.PI / 4
+        const id = tileAt(bodyId, up.map((value, k) => value * radius + ring * water.reach * (Math.cos(angle) * east[k] + Math.sin(angle) * north[k])) as Vec3, CELL_LOD)
+        const key = tileKey(id, '')
+        if (found.has(key)) continue
+        found.add(key)
+        const held = cells.get(key)
+        if (held) held.waters.push(water)
+        else cells.set(key, { id, waters: [water] })
+      }
+    }
+  }
   courses.forEach((course, index) => {
+    let end = bent(course, 0, 0)
     for (let from = 0; from + 1 < course.count; from++) {
-      const ends = [from, from + 1].map((i) => bent(course, i, 0))
+      const ends = [end, end = bent(course, from + 1, 0)]
       const middle = ends[0].map((value, k) => (value + ends[1][k]) / 2) as Vec3
       const width = Math.max(course.widths[from], course.widths[from + 1])
       // Between its ends it swings no farther than the bends' full size, each way.
       const reach = apart(ends[0], ends[1]) / 2 + 2 * (SWING + WIDE_SWING) * bendOf(width, width) + width / 2 + VALLEY
-      const stretch: Stretch = { course: index, from, middle, reach }
-      const up = unit(middle)
-      const east = unit(cross(Math.abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up))
-      const north = cross(up, east)
-      const found = new Set<string>()
-      const [low, high] = [course.levels[from + 1], course.levels[from]]
-      // The circle that holds it is smaller than a cell, so whatever cell it touches holds one of these.
-      for (const ring of [0, 1.1]) {
-        for (let i = 0; i < (ring ? 8 : 1); i++) {
-          const angle = i * Math.PI / 4
-          let id = tileAt(bodyId, up.map((value, k) => value * radius + ring * reach * (Math.cos(angle) * east[k] + Math.sin(angle) * north[k])) as Vec3, CELL_LOD)
-          const key = tileKey(id, '')
-          if (found.has(key)) continue
-          found.add(key)
-          const held = cells.get(key)
-          if (held) held.push(stretch)
-          else cells.set(key, [stretch])
-          for (;;) {
-            const upper = tileKey(id, '')
-            const all = bounds.get(upper) ?? { lowest: Infinity, highest: -Infinity, widest: 0 }
-            // Water may lie as low as the sea near the coast.
-            bounds.set(upper, { lowest: Math.min(all.lowest, (low < 50 ? 0 : low) - depthOf(width)), highest: Math.max(all.highest, high + bank(VALLEY)), widest: Math.max(all.widest, width) })
-            if (id.lod === 0) break
-            id = { ...id, lod: id.lod - 1, x: id.x >> 1, y: id.y >> 1 }
-          }
-        }
-      }
+      settle({ course: index, from, middle, reach, valley: VALLEY, width, low: course.levels[from + 1], high: course.levels[from] })
     }
   })
+  for (let at = 0; at < lakes.length; at += 4) {
+    const [lat, lon, tens, halves] = lakes.subarray(at, at + 4)
+    const size = tens * 10
+    const waves: number[] = []
+    let wander = 0
+    for (const [length, height] of SHORE_WAVES) {
+      for (let side = 0; side < 3; side++) {
+        const [turn, rise, start] = [0, 1, 2].map((n) => chance(seed + 100 + waves.length + n, at))
+        const flat = Math.sqrt(1 - (2 * rise - 1) ** 2)
+        const swift = 2 * Math.PI / (length * size)
+        waves.push(...[Math.cos(2 * Math.PI * turn) * flat, Math.sin(2 * Math.PI * turn) * flat, 2 * rise - 1].map((way) => way * swift), 2 * Math.PI * start, height * Math.min(size, WANDERING))
+        wander += height * Math.min(size, WANDERING)
+      }
+    }
+    const valley = Math.max(LEAST_HOLLOW, Math.min(VALLEY, HOLLOW * size))
+    const middle = directionOf(lat, lon).map((value) => value * radius) as Vec3
+    settle({ middle, reach: size + wander + valley, valley, width: 2 * size, low: halves / 2, high: halves / 2, waves: Float64Array.from(waves) })
+  }
+
+  for (const { id, waters } of cells.values()) {
+    const own: Reaching = { lowest: Infinity, highest: -Infinity, widths: [] }
+    for (const water of waters) include(own, water)
+    for (let tile: TileId | null = id; tile; tile = tileParent(tile)) {
+      const key = tileKey(tile, '')
+      const all = bounds.get(key)
+      bounds.set(key, all ? {
+        lowest: Math.min(all.lowest, own.lowest),
+        highest: Math.max(all.highest, own.highest),
+        widths: Array.from({ length: Math.max(all.widths.length, own.widths.length) }, (_, i) => Math.max(all.widths[i] ?? 0, own.widths[i] ?? 0)),
+      } : own)
+    }
+  }
 
   function lineOf(stretch: Stretch): Float64Array {
     if (stretch.line) return stretch.line
@@ -163,8 +217,20 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     return stretch.line = line
   }
 
-  /** The nearest place of a stretch: metres to the water's edge, half the width and the level there. */
-  const near = { aside: 0, half: 0, level: 0 }
+  /** The nearest place of a stretch or lake: metres to the water's edge, the width and level there, and how deep it is, 0 on land. */
+  const near = { aside: 0, width: 0, level: 0, depth: 0 }
+  function nearestOf(water: Stretch | Lake, x: number, y: number, z: number): typeof near {
+    if ('course' in water) return nearest(lineOf(water), x, y, z)
+    const { middle, waves, width, low } = water
+    const [px, py, pz] = [x - middle[0], y - middle[1], z - middle[2]]
+    let edge = width / 2
+    for (let i = 0; i < waves.length; i += 5) edge += waves[i + 4] * Math.sin(waves[i] * px + waves[i + 1] * py + waves[i + 2] * pz + waves[i + 3])
+    near.aside = Math.sqrt(px * px + py * py + pz * pz) - edge
+    near.width = width
+    near.level = low
+    near.depth = Math.min(40, Math.max(0, -near.aside * 0.06))
+    return near
+  }
   function nearest(line: Float64Array, x: number, y: number, z: number): typeof near {
     let best = Infinity
     let piece = 0
@@ -182,63 +248,80 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
       const distance = (px - t * ax) ** 2 + (py - t * ay) ** 2 + (pz - t * az) ** 2
       if (distance < closest) [closest, at, share] = [distance, i, t]
     }
-    near.half = line[at + 3] + share * (line[at + 8] - line[at + 3])
+    const half = line[at + 3] + share * (line[at + 8] - line[at + 3])
+    near.width = 2 * half
     near.level = line[at + 4] + share * (line[at + 9] - line[at + 4])
-    near.aside = Math.sqrt(closest) - near.half
+    near.aside = Math.sqrt(closest) - half
+    near.depth = near.aside < 0 ? depthOf(near.width) * (1 - (1 + near.aside / half) ** 2) : 0
     return near
   }
 
   return {
     carve(direction, smallestFeature, land, coast) {
-      const stretches = cells.get(tileKey(tileAt(bodyId, direction, CELL_LOD), ''))
-      if (!stretches) return null
+      const waters = cells.get(tileKey(tileAt(bodyId, direction, CELL_LOD), ''))?.waters
+      if (!waters) return null
       const scale = radius / Math.hypot(...direction)
       const [x, y, z] = [direction[0] * scale, direction[1] * scale, direction[2] * scale]
-      let aside = VALLEY
-      let half = 0
-      let sum = 0
-      let level = 0
-      for (const stretch of stretches) {
-        const { middle, reach } = stretch
+      let [aside, depth, share] = [Infinity, 0, 0]
+      let [sum, rivers, level, riverLevel] = [0, 0, 0, 0]
+      for (const one of waters) {
+        const { middle, reach, valley } = one
         if ((middle[0] - x) ** 2 + (middle[1] - y) ** 2 + (middle[2] - z) ** 2 > reach ** 2) continue
-        const found = nearest(lineOf(stretch), x, y, z)
-        if (found.aside >= VALLEY || !drawnRiver(2 * found.half, smallestFeature)) continue
-        // Between two rivers the level goes from the one's to the other's.
-        const weight = (1 - found.aside / VALLEY) ** 2 / (Math.max(0, found.aside) + 5) ** 3
+        const found = nearestOf(one, x, y, z)
+        if (found.aside >= valley || !drawnRiver(found.width, smallestFeature)) continue
+        // Between two the level goes from the one's to the other's.
+        const weight = (1 - found.aside / valley) ** 2 / (Math.max(0, found.aside) + 5) ** 3
         sum += weight
         level += weight * found.level
-        if (found.aside < aside) [aside, half] = [found.aside, found.half]
+        if ('course' in one) {
+          rivers += weight
+          riverLevel += weight * found.level
+        }
+        share = Math.max(share, 1 - smooth((found.aside - 100) / (valley - 100)))
+        if (found.aside < aside) [aside, depth] = [found.aside, found.depth]
       }
       if (!sum) return null
-      const inland = smooth(coast() / DELTA)
-      const water = level / sum * inland
-      const profile = water + (aside < 0 ? -depthOf(2 * half) * (1 - (1 + aside / half) ** 2) : bank(aside))
-      const share = 1 - smooth((aside - 100) / (VALLEY - 100))
+      // Only rivers come down to the sea.
+      const atSea = rivers ? 1 - smooth(coast() / DELTA) : 0
+      const water = (level - riverLevel * atSea) / sum
+      const profile = water + (aside < 0 ? -depth : bank(aside))
       // It digs anywhere, but raises no banks out of the sea.
-      return { bed: land + (profile - land) * (profile < land ? share : share * inland), water, aside }
+      return { bed: land + (profile - land) * share * (profile < land ? 1 : 1 - atSea * rivers / sum), water, aside }
     },
     reaching(id) {
       if (id.lod <= CELL_LOD) return bounds.get(tileKey(id, '')) ?? null
       const up = id.lod - CELL_LOD
-      const stretches = cells.get(tileKey({ ...id, lod: CELL_LOD, x: id.x >> up, y: id.y >> up }, ''))
-      if (!stretches) return null
+      const waters = cells.get(tileKey({ ...id, lod: CELL_LOD, x: id.x >> up, y: id.y >> up }, ''))?.waters
+      if (!waters) return null
       const [x, y, z] = unit(tilePoint(id, TILE_SEGMENTS / 2, TILE_SEGMENTS / 2)).map((value) => value * radius)
       const around = 0.75 * tileEdgeMeters(radius, id.lod)
-      const found = { lowest: Infinity, highest: -Infinity, widest: 0 }
-      for (const stretch of stretches) {
-        const { middle, reach } = stretch
+      const found: Reaching = { lowest: Infinity, highest: -Infinity, widths: [] }
+      for (const water of waters) {
+        const { middle, reach, valley } = water
         if (Math.hypot(middle[0] - x, middle[1] - y, middle[2] - z) > reach + around) continue
-        if (nearest(lineOf(stretch), x, y, z).aside > VALLEY + around) continue
-        const { levels, widths } = courses[stretch.course]
-        const [high, low] = [levels[stretch.from], levels[stretch.from + 1]]
-        const width = Math.max(widths[stretch.from], widths[stretch.from + 1])
-        found.lowest = Math.min(found.lowest, (low < 50 ? 0 : low) - depthOf(width))
-        found.highest = Math.max(found.highest, high + bank(VALLEY))
-        found.widest = Math.max(found.widest, width)
+        // A lake's edge may wander twice as fast as one goes.
+        if ('course' in water && nearestOf(water, x, y, z).aside > valley + around) continue
+        include(found, water)
       }
-      return found.widest ? found : null
+      return found.widths.length ? found : null
     },
   }
+}
+
+function include(all: Reaching, water: Stretch | Lake): void {
+  const { width, low, high, valley } = water
+  // A river's water may lie as low as the sea near the coast.
+  const [lowest, deepest] = 'course' in water ? [low < 50 ? 0 : low, depthOf(width)] : [low, 40]
+  all.lowest = Math.min(all.lowest, lowest - deepest)
+  all.highest = Math.max(all.highest, high + bank(valley))
+  const size = Math.floor(Math.log2(Math.max(1, width)))
+  all.widths[size] = Math.max(all.widths[size] ?? 0, width)
+}
+
+/** From 32767ths of the way to the north pole and to 180° east. */
+function directionOf(lat: number, lon: number): Vec3 {
+  const [north, east] = [lat / 32767 * Math.PI / 2, lon / 32767 * Math.PI]
+  return [Math.cos(north) * Math.cos(east), Math.sin(north), -Math.cos(north) * Math.sin(east)]
 }
 
 /** Metres of the banks above the water: a beach, then land that hardly rises. */

@@ -16,7 +16,7 @@ import { FINEST_LEVEL } from './select'
 import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Raise whenever the same maps and seed would give different heights. */
-const GENERATOR_VERSION = 4
+const GENERATOR_VERSION = 5
 /** No ground is farther than 1/√2 of the spacing from a tile's nearest point; the rest is room. */
 export const SAMPLE_REACH = 0.75
 /** Metres a rim is rounded either side, for each of the smallest feature: the spacing of a tile's points. */
@@ -54,6 +54,8 @@ export interface BodyManifest {
     hills?: boolean
     /** File of rough river courses, to be bent and carved into the ground. */
     rivers?: string
+    /** File of the places and levels of lakes, which come with the rivers. */
+    lakes?: string
   }
 }
 
@@ -101,7 +103,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     })
     if (terrain.hills && maps) hills = openHills(radius, terrain.seed, maps.index, (direction) => maps!.height(direction, Infinity))
     if (terrain.rivers && maps) {
-      rivers = await insist(() => load(terrain.rivers!)).then((data) => openRivers(bodyId, radius, terrain.seed, new Int16Array(data)), (error: unknown) => {
+      rivers = await insist(() => Promise.all([terrain.rivers, terrain.lakes].map(async (path) => path ? new Int16Array(await load(path)) : new Int16Array()))).then(([courses, lakes]) => openRivers(bodyId, radius, terrain.seed, courses, lakes), (error: unknown) => {
         console.error(`No rivers for ${bodyId}`, error)
         return null
       })
@@ -165,7 +167,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   return {
     bodyId,
     version: terrain
-      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, terrain.hills, pad?.latitude, pad?.longitude, pad?.height, rivers && terrain.rivers, GENERATOR_VERSION].join('-')
+      ? [maps?.index.version ?? 'nomap', terrain.seed, terrain.craters?.largest, terrain.craters?.smallest, terrain.largestRoughness, terrain.sea, terrain.hills, pad?.latitude, pad?.longitude, pad?.height, rivers && terrain.rivers, rivers && terrain.lakes, GENERATOR_VERSION].join('-')
       : 'flat',
     radius,
     lowest,
@@ -186,9 +188,8 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     },
     hidden(id, smallestFeature) {
       let most = maps?.hidden(id, smallestFeature) ?? 0
-      const widest = rivers?.reaching(id)?.widest ?? 0
       // A river left out is wrong by its whole width, or it would end in mid land as seen from the air.
-      if (!drawnRiver(widest, smallestFeature)) most = Math.max(most, 4 * widest)
+      rivers?.reaching(id)?.widths.forEach((width) => { if (!drawnRiver(width, smallestFeature)) most = Math.max(most, 4 * width) })
       if (!hills) return most
       for (let row = 0; row <= TILE_SEGMENTS; row += 4) {
         for (let column = 0; column <= TILE_SEGMENTS; column += 4) {

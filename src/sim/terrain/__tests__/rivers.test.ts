@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { beforeAll, describe, expect, it } from 'vitest'
 import manifest from '../../../../public/data/bodies/earth/manifest.json'
+import lakeMission from '../../../../public/data/scenarios/lake-shore.json'
 import bankMission from '../../../../public/data/scenarios/river-bank.json'
 import { toBodyFixed } from '../bodyFrame'
 import { tileAt } from '../cube'
@@ -74,11 +75,53 @@ describe('a river and one that joins it', () => {
   })
 })
 
-describe('the big river of the invented Earth', () => {
+describe('a lake, and one that a river runs through', () => {
+  const place = (lat: number, lon: number) => [lat / 90 * 32767, lon / 180 * 32767].map(Math.round)
+  const course = Array.from({ length: 15 }, (_, i) => [...place(0, 10 + i / 14), 300, 100]).flat()
+  const waters = openRivers('earth', RADIUS, 1969, Int16Array.from([1, 15, -1, -1, ...course]), Int16Array.from([...place(0, 10.5), 400, 100, ...place(1, 10.5), 100, 400]))
+  const carve = (lat: number, lon: number, feature = 1) => waters.carve(at(lat, lon), feature, 220, () => 220)
+
+  it('is level, with a shore that wanders and dry banks', () => {
+    const edges = Array.from({ length: 36 }, (_, i) => {
+      const [north, east] = [Math.sin(i * Math.PI / 18), Math.cos(i * Math.PI / 18)]
+      for (let far = 0; ; far += 10) {
+        const { aside, bed, water } = carve(1 + north * far / 111_195, 10.5 + east * far / 111_195)!
+        expect(water).toBeCloseTo(200, 6)
+        if (aside < 0) expect(bed).toBeLessThan(water)
+        else return expect(bed).toBeGreaterThanOrEqual(water), far
+      }
+    })
+    expect(Math.min(...edges)).toBeGreaterThan(300)
+    expect(Math.max(...edges)).toBeLessThan(2100)
+    expect(Math.max(...edges) - Math.min(...edges)).toBeGreaterThan(200)
+    expect(carve(1.04, 10.5)).toBeNull()
+  })
+
+  it('takes in the river at its own level, without a step in the ground', () => {
+    let last = 220
+    for (let i = 0; i < 3000; i++) {
+      const found = carve(-0.13 + i * 10 / 111_195, 10.5)
+      if (found) expect(found.water).toBeCloseTo(50, 6)
+      if (!found || found.aside > 0) expect(Math.abs((found?.bed ?? 220) - last)).toBeLessThan(5)
+      last = found?.bed ?? 220
+    }
+  })
+
+  it('tells tiles of what is left out there, however large the rest is', () => {
+    const { widths, lowest, highest } = waters.reaching(tileAt('earth', at(0, 10.5), 8))!
+    expect(widths.filter(Boolean)).toEqual([300, 8000])
+    expect(lowest).toBeLessThan(50)
+    expect(highest).toBeGreaterThan(50)
+    expect(carve(0, 10.5, 1000)).not.toBeNull()
+    expect(carve(1, 10.5, 4000)).toBeNull()
+  })
+})
+
+describe.each([['big river', bankMission], ['lake', lakeMission]])('the %s of the invented Earth', (_, mission) => {
   let ground: Ground
   const { radius, angularVelocity, axialTilt } = manifest.physics
-  const { position } = bankMission.vehicles[0]
-  const bank = toBodyFixed(position.local.map((value) => value / radius) as Vec3, { rotationPhase: bankMission.bodies.earth.rotationPhase, angularVelocity, axialTilt }, 0)
+  const { position } = mission.vehicles[0]
+  const bank = toBodyFixed(position.local.map((value) => value / radius) as Vec3, { rotationPhase: mission.bodies.earth.rotationPhase, angularVelocity, axialTilt }, 0)
   beforeAll(async () => {
     ground = await openGround('earth', manifest, async (path) => new Uint8Array(await readFile(`public${path}`)).buffer)
   })
@@ -100,7 +143,7 @@ describe('the big river of the invented Earth', () => {
     }
   })
 
-  it('flows past the mission on its bank, which starts on dry level ground', async () => {
+  it('lies before the mission on its shore, which starts on dry level ground', async () => {
     await ground.prepare(tileAt('earth', bank, 16), 1)
     const { above, surface } = ground.wet!(bank, 1)
     expect(above).toBeGreaterThan(3)
