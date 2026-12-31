@@ -54,6 +54,17 @@ describe('ground of the invented Earth', () => {
     expect(ground.height(near(700, 0), 1)).toBe(0)
   })
 
+  it('places the pad under the craft, on the levelled ground', () => {
+    const [{ model, position, north }] = ground.models
+    expect(model).toBe('launchPad')
+    const reach = Math.hypot(...position)
+    expect(reach).toBeCloseTo(RADIUS + manifest.terrain.launchPad.height, 3)
+    // Within a metre of where the craft starts, and north lies flat and towards the pole.
+    expect(Math.hypot(...position.map((value, i) => value / reach - PAD[i])) * RADIUS).toBeLessThan(1)
+    expect(position.reduce((sum, value, i) => sum + value * north[i], 0) / reach).toBeCloseTo(0, 9)
+    expect(north[1]).toBeGreaterThan(0.9)
+  })
+
   it('keeps the depth under the sea, so that a shore can run between points', async () => {
     const id = tileAt('earth', near(500, 0), 12)
     await ground.prepare(id, 2 * pointSpacing(RADIUS, 12))

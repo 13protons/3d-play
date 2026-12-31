@@ -1,4 +1,5 @@
 import type { Vec3 } from './cube'
+import type { PlacedModel } from './messages'
 
 /** Where a body has a launch pad: degrees, and the metres above the reference radius of the levelled ground around it. */
 export interface LaunchPad { latitude: number; longitude: number; height: number }
@@ -21,6 +22,11 @@ export function padFrame({ latitude, longitude }: LaunchPad): { up: Vec3; east: 
     east: [-Math.sin(lon), 0, -Math.cos(lon)],
     north: [-Math.sin(lat) * Math.cos(lon), Math.cos(lat), Math.sin(lat) * Math.sin(lon)],
   }
+}
+
+export function placePad(pad: LaunchPad, radius: number): PlacedModel {
+  const { up, north } = padFrame(pad)
+  return { model: 'launchPad', position: up.map((way) => way * (radius + pad.height)) as Vec3, north }
 }
 
 /** The ground with the pad in it, which craft stand on: the tops of the slab and block, and level ground around them. */

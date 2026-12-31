@@ -1,7 +1,7 @@
 import { parentKey, tileAt, tileKey } from './cube'
 import type { Vec3 } from './cube'
 import { retryDelay } from './messages'
-import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from './messages'
+import type { PlacedModel, TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from './messages'
 import { FINEST_LEVEL } from './select'
 
 /** Two full views, about 11 KB each, so that ground seen before is still here when the camera comes back. */
@@ -46,6 +46,7 @@ export class TerrainClient {
   /** Least recently covered first. */
   private readonly tiles = new Map<string, TerrainTile>()
   private readonly versions = new Map<string, string>()
+  private readonly placed = new Map<string, PlacedModel[]>()
   private readonly questions = new Map<string, Question>()
   /** Why each body's ground is late, or null, and the reply that said so. */
   private readonly troubles = new Map<string, { sequence: number; message: string | null }>()
@@ -134,6 +135,11 @@ export class TerrainClient {
     return undefined
   }
 
+  /** The models that stand on a body, once the server has opened it. */
+  models(bodyId: string): PlacedModel[] | undefined {
+    return this.placed.get(bodyId)
+  }
+
   onTile(listener: (tile: TerrainTile) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
@@ -189,8 +195,9 @@ export class TerrainClient {
     else if (reply.type === 'cover') this.cover(reply)
     else if (reply.type === 'error') this.hear(reply.bodyId, reply.sequence, reply.message)
     else {
-      const { bodyId, sequence, version, radius, lowest, highest, trouble } = reply
+      const { bodyId, sequence, version, radius, lowest, highest, models, trouble } = reply
       this.versions.set(bodyId, version)
+      this.placed.set(bodyId, models)
       this.hear(bodyId, sequence, trouble)
       this.questions.get(bodyId)?.resolve({ radius, lowest, highest })
       this.questions.delete(bodyId)

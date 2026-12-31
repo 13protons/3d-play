@@ -177,7 +177,7 @@ const plain = (id: Partial<TileId>, version = 'v'): TerrainTile => {
 const cover = (sequence: number, revision: number, tiles: TerrainTile[], id = 'view'): TerrainReply =>
   ({ type: 'cover', id, revision, sequence, tiles: tiles.map(({ key }) => key), maxErrorRadians: sequence })
 const ready = (bodyId: string, sequence: number, trouble: string | null): TerrainReply =>
-  ({ type: 'body', bodyId, version: 'v', radius: 3, lowest: 1, highest: 2, trouble, sequence })
+  ({ type: 'body', bodyId, version: 'v', radius: 3, lowest: 1, highest: 2, models: [], trouble, sequence })
 
 /** A server with a hand-held line, worked until it has nothing left to do. */
 function serverByHand() {

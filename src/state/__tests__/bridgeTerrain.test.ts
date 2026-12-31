@@ -42,7 +42,7 @@ vi.mock('../../sim/terrain/ground', async (original) => {
     openGround: async (...args: Parameters<typeof openGround>): Promise<Ground> => real.ground ? openGround(...args) : {
       bodyId: args[0], version: 'level', radius: RADIUS, lowest: Math.min(-3000, real.level), highest: Math.max(4000, real.level),
       height: () => real.level, range: () => ({ min: real.level, max: real.level }),
-      prepare: async () => {}, missing: () => [], fetch: async () => {}, detailBound: () => 0, largestOmitted: () => 0,
+      prepare: async () => {}, missing: () => [], fetch: async () => {}, models: [], detailBound: () => 0, largestOmitted: () => 0,
     },
   }
 })

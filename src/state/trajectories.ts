@@ -1,4 +1,3 @@
-import type { LaunchPad } from '../sim/terrain/launchPad'
 import { create } from 'zustand'
 import type { AttitudeTarget, StageSummary, TrajectoryCurve } from '../sim/types'
 
@@ -90,7 +89,6 @@ export interface BodyMeta {
   atmosphereRender?: AtmosphereRenderConfig
   /** Whether its manifest describes terrain; such ground is lit as dust without air over it. */
   hasTerrain?: boolean
-  launchPad?: LaunchPad
 }
 
 /**

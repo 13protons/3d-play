@@ -115,9 +115,9 @@ export class TerrainServer {
     return body
   }
 
-  private describe({ files }: Body, { bodyId, version, radius, lowest, highest }: Ground): void {
+  private describe({ files }: Body, { bodyId, version, radius, lowest, highest, models }: Ground): void {
     const trouble = [...files.values()].find((reason) => reason !== null) ?? null
-    this.reply({ type: 'body', bodyId, sequence: ++this.sequence, version, radius, lowest, highest, trouble })
+    this.reply({ type: 'body', bodyId, sequence: ++this.sequence, version, radius, lowest, highest, models, trouble })
   }
 
   /** Tries until the file is here or no longer wanted. */

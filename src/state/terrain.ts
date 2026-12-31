@@ -1,6 +1,6 @@
 import { TerrainClient } from '../sim/terrain/client'
 import type { Vec3 } from '../sim/terrain/cube'
-import type { TerrainTile, TerrainTransport } from '../sim/terrain/messages'
+import type { PlacedModel, TerrainTile, TerrainTransport } from '../sim/terrain/messages'
 
 function startWorker(): TerrainTransport {
   const worker = new Worker(new URL('../sim/terrain/worker.ts', import.meta.url), { type: 'module' })
@@ -27,6 +27,11 @@ export function cancelGround(id: string): void {
 /** The finest tile held in a direction. Starts nothing, like `cancelGround`. */
 export function groundUnder(bodyId: string, direction: Vec3): TerrainTile | undefined {
   return client?.under(bodyId, direction)
+}
+
+/** The models that stand on a body, once known. Starts nothing, like `cancelGround`. */
+export function modelsOn(bodyId: string): PlacedModel[] | undefined {
+  return client?.models(bodyId)
 }
 
 /** Whether ground asked for is late because something went wrong, or no worker could be started for it. */

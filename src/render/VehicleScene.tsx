@@ -29,7 +29,7 @@ import {
 } from './lighting';
 import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
-import { LaunchPad } from './LaunchPad';
+import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
 import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
@@ -240,7 +240,7 @@ function VehicleBody({
         </mesh>
       </group>
       {isParent && !body.emissive && <PlanetTerrainTiles ref={tilesRef} body={body} craft />}
-      {isParent && body.launchPad && <LaunchPad body={body} pad={body.launchPad} vehicleId={vehicleId} />}
+      {isParent && !body.emissive && <PlacedModels body={body} vehicleId={vehicleId} />}
     </group>
   );
 }

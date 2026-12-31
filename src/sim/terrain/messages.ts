@@ -21,6 +21,15 @@ export interface TerrainTile {
   parentError: number
 }
 
+/** A fixed 3D model on a body. The server says where it stands, and has shaped the ground for it; the client draws it. */
+export interface PlacedModel {
+  model: 'launchPad'
+  /** Of its base, in body-fixed metres from the body's centre, which is straight below it. */
+  position: Vec3
+  /** The body-fixed direction of its north side. */
+  north: Vec3
+}
+
 /** Where a client needs ground; positions are body-fixed metres from the body's centre. */
 export interface TerrainInterest {
   id: string
@@ -53,8 +62,8 @@ export type TerrainRequest =
 
 /** `sequence` rises from reply to reply, so that one overtaken by a newer one can be told. */
 export type TerrainReply =
-  /** The body's bounds, and why some of its ground is late, or null. Sent again whenever a failed file is done with. */
-  | { type: 'body'; bodyId: string; sequence: number; version: string; radius: number; lowest: number; highest: number; trouble: string | null }
+  /** The body's bounds and models, and why some of its ground is late, or null. Sent again whenever a failed file is done with. */
+  | { type: 'body'; bodyId: string; sequence: number; version: string; radius: number; lowest: number; highest: number; models: PlacedModel[]; trouble: string | null }
   | { type: 'cover'; id: string; revision: number; sequence: number; tiles: string[]; maxErrorRadians: number }
   | { type: 'tile'; tile: TerrainTile }
   | { type: 'error'; bodyId: string; sequence: number; message: string }

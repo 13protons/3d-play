@@ -4,10 +4,11 @@ import { tileAt } from './cube'
 import type { TileId, Vec3 } from './cube'
 import { HILL_SIDES, HILL_SLOPE, openHills, SHARES } from './hills'
 import type { Hills } from './hills'
-import { BLOCK, padFrame, withPad } from './launchPad'
+import { BLOCK, padFrame, placePad, withPad } from './launchPad'
 import type { LaunchPad } from './launchPad'
 import { MapLayers } from './mapLayers'
 import type { LoadBytes } from './mapLayers'
+import type { PlacedModel } from './messages'
 import { ROUGHNESS, ROUGHNESS_SLOPE, roughnessOf } from './roughness'
 import { FINEST_LEVEL } from './select'
 import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
@@ -59,6 +60,7 @@ export interface Ground {
   radius: number
   lowest: number
   highest: number
+  models: PlacedModel[]
   prepare(id: TileId, smallestFeature: number): Promise<void>
   /** The files `prepare` would load, for a caller that must not wait on them; load each with `fetch`. */
   missing(id: TileId, smallestFeature: number): string[]
@@ -144,6 +146,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     radius,
     lowest,
     highest,
+    models: pad ? [placePad(pad, radius)] : [],
     prepare: async (id, smallestFeature) => maps?.prepare(id, smallestFeature),
     missing: (id, smallestFeature) => maps?.missing(id, smallestFeature) ?? [],
     fetch: async (path) => maps?.fetch(path),
