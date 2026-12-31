@@ -1,0 +1,40 @@
+# Earth terrain follow-ups
+
+Parked on 2026-12-31, after hills, rivers, lakes, the launch pad and a first pass on water.
+Other features get their first pass before this list is picked up again; see [`todo.md`](todo.md).
+All of this is a test on `spike/earth-launch-terrain`. Keeping it needs a design doc and a plan first.
+
+**The rule for all of it:** scripts develop the world's layers ahead of time (`scripts/earth-maps/`),
+the terrain server adds detail and places models (`src/sim/terrain/`), and the view only draws what it is sent.
+Aim for good frame times at p90 to p95, not p99.
+
+## Next features
+
+- [ ] Snow by height and temperature. Today's patches come from the map and look blobby from a few hundred km up.
+- [ ] Ground materials by biome. Ground near the camera is plain green, and every lake has a sandy beach, even in the cold.
+- [ ] Plants and rocks, placed per tile by the terrain server.
+- [ ] Streams into and out of small lakes.
+- [ ] Water that craft can sink or float in. It is solid today.
+- [ ] Water beyond the first pass: waves with height, foam at shores, rivers that flow downstream, reflections of hills and craft.
+
+## Speed
+
+- [ ] A new mountain view takes about 12 s to reach full detail. Ask for the tiles in view first, then consider Rust/WASM for the generator.
+- [ ] Time fast low flights again with the 2,000-tile limit.
+
+## Looks wrong
+
+- [ ] Flat 480 m facets show where the map is coarse, and some creases between hills are too steep.
+- [ ] The pad casts no shadow, its shaded sides are nearly black, and the orbital view does not draw it.
+- [ ] Low flight paths can vanish inside the raised ground of the orbital view.
+- [ ] Lakes are denser near the pad, which may show from high orbit. Only checked from 15 and 250 km up.
+
+## Correctness
+
+- [ ] Planets other than Earth still spin backwards.
+- [ ] The scene editor's default orbit goes against Earth's spin, and scenes saved before the spin was fixed swap day and night.
+
+## Upkeep
+
+- [ ] One command that rebuilds the whole planet. Rivers, then lakes, are run by hand today.
+- [ ] Ship finished maps only, never code from World Orogen (GPL-3.0) or Neural Earth (no overall licence).

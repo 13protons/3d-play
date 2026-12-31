@@ -5,6 +5,7 @@ import { Frustum, Matrix4, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
 import { useModeStore } from '../../state/mode'
 import { cancelGround, terrain } from '../../state/terrain'
+import { useTrajectoriesStore } from '../../state/trajectories'
 import type { BodyMeta } from '../../state/trajectories'
 import { BodyMaterial } from '../BodyMaterial'
 import { RENDER_LAYERS } from '../renderLayers'
@@ -74,6 +75,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
       camera.updateMatrixWorld()
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       frustum.setFromProjectionMatrix(projection, camera.coordinateSystem, camera.reversedDepth)
+      tiles.relief.water.follow(eye, useTrajectoriesStore.getState().getSimTime())
       tiles.place(group.matrixWorld, eye, frustum, stretch, picturedShare(body.radius, Math.hypot(...eye)))
       return true
     },

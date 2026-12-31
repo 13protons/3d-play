@@ -5,6 +5,7 @@ import type { Vec3 } from '../../sim/terrain/cube'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { distanceToTile } from '../../sim/terrain/select'
 import { heightAt } from '../../sim/terrain/tile'
+import { WaterMotion } from '../water'
 import { TILE_INDEX, TILE_LAYOUT, TILE_VERTICES, VERTEX_NUMBERS } from './tileMesh'
 import type { PackedTile } from './tileMesh'
 
@@ -25,6 +26,7 @@ export interface Relief {
   turn: Matrix4
   /** Metres around the scene's origin, where the craft is, in which ground never blends; 0 without a craft. */
   finestWithin: number
+  water: WaterMotion
 }
 
 /** Tiles to draw together, and the error they were chosen for, which is known if there are any. */
@@ -71,6 +73,7 @@ export class DrawnTiles {
       places: new DataTexture(new Float32Array(this.slots * 8), 2, this.slots, undefined, FloatType),
       turn: new Matrix4(),
       finestWithin,
+      water: new WaterMotion(),
     }
   }
 
