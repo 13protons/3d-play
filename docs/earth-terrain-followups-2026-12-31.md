@@ -2,7 +2,7 @@
 
 Parked on 2026-12-31, after hills, rivers, lakes, the launch pad and a first pass on water.
 Other features get their first pass before this list is picked up again; see [`todo.md`](todo.md).
-All of this is a test on `spike/earth-launch-terrain`. Keeping it needs a design doc and a plan first.
+It was built as a series of tests, without a design doc. Write one before building much more on it.
 
 **The rule for all of it:** scripts develop the world's layers ahead of time (`scripts/earth-maps/`),
 the terrain server adds detail and places models (`src/sim/terrain/`), and the view only draws what it is sent.
