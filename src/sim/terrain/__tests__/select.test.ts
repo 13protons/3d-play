@@ -75,25 +75,16 @@ describe('distance to a tile', () => {
 })
 
 describe('tile selection', () => {
-  it('covers every direction the eye can see exactly once', () => {
+  it('covers every direction exactly once, past the horizon too, so that a camera on its way out sees no hole', () => {
     for (const height of [-2500, 0, 2, 1000, 100_000, 5_000_000]) {
       const eye = above(direction(7), height)
       const { cover } = selectTiles(view(eye), BODY, everywhere)
-      // The farthest highest ground that clears the lowest globe.
-      const globe = RADIUS + BODY.lowest
-      const horizon = Math.acos(Math.min(1, globe / Math.hypot(...eye))) + Math.acos(globe / (RADIUS + BODY.highest))
-      let seen = 0
       for (let n = 0; n < 1000; n++) {
         const at = direction(n)
         // Half of them close by, where the small tiles are.
         const spot = n % 2 ? at : direction(7).map((value, i) => value + at[i] * 0.05 * noise(n)) as Vec3
-        const visible = cosine(spot, eye) > Math.cos(horizon)
-        if (visible) seen++
-        const count = holding(cover, spot)
-        if (visible) expect(count).toBe(1)
-        else expect(count).toBeLessThanOrEqual(1)
+        expect(holding(cover, spot)).toBe(1)
       }
-      expect(seen).toBeGreaterThan(300)
     }
   })
 
@@ -173,9 +164,9 @@ describe('tile selection', () => {
     const eye = above(top, 100)
     const fine = () => ({ heightError: 1000, minHeight: 0, maxHeight: 0 })
     const cover = (highest: number) => selectTiles(view(eye, { maxErrorRadians: 0.0062, maxTiles: 4000 }), { radius: RADIUS, lowest: 0, highest }, (id) => id.lod < 8 ? fine() : { ...fine(), heightError: 0 }).cover
-    expect(holding(cover(5000), from(140_000))).toBe(1)
-    expect(holding(cover(0), from(140_000))).toBe(0)
-    expect(holding(cover(5000), from(300_000))).toBe(0)
+    expect(levelAt(cover(5000), from(140_000))).toBe(8)
+    expect(levelAt(cover(0), from(140_000))).toBeLessThan(8)
+    expect(levelAt(cover(5000), from(300_000))).toBeLessThan(8)
   })
 
   it('asks for the coarsest tiles, then what the path needs soonest, coarse to fine, then the largest errors', () => {
@@ -326,7 +317,7 @@ describe('tile selection on the real Moon', () => {
     const eye = above(down, maxHeight + 1000)
     const landing = [{ position: above(down, minHeight), secondsAhead: 5 }]
     const dive = [{ position: above(down, minHeight), secondsAhead: 20 }]
-    for (const [interest, most] of [[view(eye, { path: landing }), 60], [contact(above(down, maxHeight + 50_000), dive), 130]] as const) {
+    for (const [interest, most] of [[view(eye, { path: landing }), 140], [contact(above(down, maxHeight + 50_000), dive), 130]] as const) {
       const { cover, order } = await settle(interest, 1)
       expect(levelAt(cover, down)).toBe(16)
       expect(cover.length).toBeLessThanOrEqual(interest.maxTiles)
@@ -353,7 +344,7 @@ describe('tile selection on the real Moon', () => {
     expect(cover.length).toBeLessThanOrEqual(400)
     expect(levelAt(cover, start)).toBe(16)
     expect(maxErrorRadians).toBeLessThan(12 * PIXEL)
-    expect(order.findLastIndex((id) => id.lod === 2) + 1).toBeLessThanOrEqual(16)
-    expect(order.findIndex((id) => key(id) === key(tileAt('moon', start, 16))) + 1).toBeLessThanOrEqual(80)
+    expect(order.findLastIndex((id) => id.lod === 2) + 1).toBeLessThanOrEqual(96)
+    expect(order.findIndex((id) => key(id) === key(tileAt('moon', start, 16))) + 1).toBeLessThanOrEqual(180)
   }, 60_000)
 })

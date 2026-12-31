@@ -221,7 +221,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     const client = connected(new Network())
     const eye = above(HERE, GROUND + 100)
     client.want(contact(eye, [{ position: above(HERE, GROUND), secondsAhead: 5 }]))
-    client.want(view(eye, { path: [{ position: above(HERE, GROUND), secondsAhead: 5 }], maxTiles: 240 }))
+    client.want(view(eye, { path: [{ position: above(HERE, GROUND), secondsAhead: 5 }], maxTiles: 400 }))
     await pass(4000)
     expect(client.under('moon', HERE)?.id.lod).toBe(16)
     const drawn = client.drawable('view')
@@ -280,7 +280,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     expect(client.error).not.toBeNull()
     expect(client.drawable('view')).toEqual(before)
     const next = along(20, GROUND + 100)
-    client.want(view(next, { path: [{ position: along(20, GROUND), secondsAhead: 2 }], maxTiles: 240 }))
+    client.want(view(next, { path: [{ position: along(20, GROUND), secondsAhead: 2 }], maxTiles: 400 }))
     await pass(5000, () => expect(client.drawable('view').length).toBeGreaterThan(0))
     expect(network.connections).toBe(2)
     expect(client.error).toBeNull()
@@ -439,16 +439,13 @@ describe('terrain server', () => {
     expect(firstView).toBeGreaterThan(lastContact)
   })
 
-  it('builds the coarsest tiles first after a long jump', async () => {
+  it('builds the whole body coarse before anything finer, so that a long jump finds no hole', async () => {
     const { server, finish, tiles } = serverByHand()
-    server.receive(ask(view(above(HERE, 100_000), { maxTiles: 96 }), 1))
+    server.receive(ask(view(above(HERE, 100_000), { maxTiles: 200 }), 1))
     await finish()
-    const { length } = tiles()
-    server.receive(ask(view(along(RADIUS, 100_000), { maxTiles: 96 }), 2))
-    await finish()
-    const levels = tiles().slice(length).map(({ id }) => id.lod)
-    expect(levels.filter((lod) => lod === 2).length).toBeGreaterThan(5)
-    expect(levels.slice(0, levels.lastIndexOf(2)).filter((lod) => lod > 2)).toEqual([])
+    const levels = tiles().map(({ id }) => id.lod)
+    expect(levels.length).toBeGreaterThan(96)
+    expect(levels.map((lod) => lod === 2)).toEqual(levels.map((_, i) => i < 96))
   })
 
   it('is not misled by requests that arrive late', async () => {

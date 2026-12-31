@@ -38,7 +38,7 @@ export interface TerrainInterest {
   finestWithin: number
   /** The cover may exceed this when it is under 96, as the coarsest tiles are always included. */
   maxTiles: number
-  /** True for the view, false for contact. The server serves those with false first. */
+  /** True for the view, whose unseen ground stays coarse; false for contact. The server serves those with false first. */
   cullBeyondHorizon: boolean
   /** How many times its height the ground is drawn, which shows more of it over the horizon; 1 if absent. */
   stretch?: number

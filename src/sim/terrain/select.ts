@@ -9,7 +9,7 @@ export type HeldTile = Pick<TerrainTile, 'heightError' | 'minHeight' | 'maxHeigh
 type HeightRange = Pick<HeldTile, 'minHeight' | 'maxHeight'>
 
 export interface Selection {
-  /** Every tile wanted, held or not: one over each spot the interest can see. */
+  /** Every tile wanted, held or not: one over each spot of the body, so that a camera on its way out never sees a hole. */
   cover: TileId[]
   /**
    * The part of the cover not held yet, most urgent first. Tiles for the path and for the rest take
@@ -200,7 +200,7 @@ export function selectTiles(
       step: parent && needed === Infinity ? Math.max(step, STEP.error) : step,
     }
     if (!tile) missing.push(candidate)
-    if (tile && id.lod < FINEST_LEVEL && (onPath(candidate) || tooCoarse(candidate))) open.add(candidate)
+    if (tile && id.lod < FINEST_LEVEL && (onPath(candidate) || tooCoarse(candidate)) && inSight(id)) open.add(candidate)
     else cover.push(id)
     return candidate
   }
@@ -209,8 +209,7 @@ export function selectTiles(
   for (const face of CUBE_FACES) {
     for (let y = 0; y < count; y++) {
       for (let x = 0; x < count; x++) {
-        const id = { bodyId, face, lod: COARSEST_LEVEL, x, y }
-        if (inSight(id)) add(id, STEP.coarsest)
+        add({ bodyId, face, lod: COARSEST_LEVEL, x, y }, STEP.coarsest)
       }
     }
   }
@@ -220,7 +219,7 @@ export function selectTiles(
     const queue = new Heap<Candidate>((a, b) => urgency(a, b) || a.order - b.order)
     for (const one of open) if (wanted(one)) queue.push(one)
     for (let parent = queue.pop(); parent; parent = queue.pop()) {
-      const children = tileChildren(parent.id).filter(inSight)
+      const children = tileChildren(parent.id)
       if (cover.length + open.size - 1 + children.length > limit) return
       open.delete(parent)
       for (const child of children) {
