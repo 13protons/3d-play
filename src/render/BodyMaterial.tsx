@@ -217,14 +217,13 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
  * Also returns how much of each point is water, 0 to 1, and its depth in metres.
  * shortcut: colours by height and slope alone, replace with a material per point when Earth gets biomes.
  */
-function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>, up: Node<'vec3'>, far: Node<'float'>, relief?: Relief) {
+function seaAndLand(map: Texture, shallow: Node<'float'> | null, slope: Node<'vec3'>, up: Node<'vec3'>, far: Node<'float'>, relief?: Relief) {
   const texel = texture(map)
   const land = texel.rgb
   const deep = vec3(0.012, 0.05, 0.11)
-  const sea = reliefMap ? mix(deep, vec3(0.02, 0.095, 0.15), texture(reliefMap).b.pow(2)) : deep
-  const mapped = texel.a.sub(0.5).mul(2).clamp(0, 1).toVar()
-  // Sharper than the map's large points, but soft enough to keep lakes smaller than one.
-  const dry = mapped.sub(0.5).div(mapped.fwidth().max(0.35)).add(0.5).clamp(0, 1).toVar()
+  const sea = shallow ? mix(deep, vec3(0.02, 0.095, 0.15), shallow.pow(2)) : deep
+  // Not sharpened, as a lake smaller than the map's points only dims one.
+  const dry = texel.a.sub(0.5).mul(2).clamp(0, 1).toVar()
   if (!relief) {
     return { albedo: mix(sea, land, dry), water: dry.oneMinus(), depth: float(1000) }
   }
@@ -236,8 +235,8 @@ function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>
   const sand = height.smoothstep(1, 3).oneMinus().mul(blur.smoothstep(0.5, 4).oneMinus())
   const beach = vec3(0.42, 0.35, 0.23)
   const shore = height.div(blur.max(0.05)).add(0.5).clamp(0, 1)
-  // The map has land where there is sea ice, over water as deep as any: blue is below 1 wherever there is sea.
-  const ice = reliefMap ? mapped.mul(texture(reliefMap).b.smoothstep(0.97, 0.99).oneMinus()) : float(0)
+  // The map has land where there is sea ice, but the relief's blue keeps its sea. Where land and sea blend, blue is never the lower.
+  const ice = shallow ? dry.sub(shallow).smoothstep(0.01, 0.03) : float(0)
   const depth = height.negate().max(0).toVar()
   return {
     albedo: mix(mix(mix(underWater(sea, beach, depth), land, ice), mix(ground, beach, sand), shore), mix(sea, ground, dry), far),
@@ -247,8 +246,8 @@ function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>
 }
 
 /** The slope that a relief picture gives the ground, steepened there for the soft light of a planet seen whole. */
-function picturedSlope(reliefMap: Texture, up: Node<'vec3'>, axis: Node<'vec3'>) {
-  const packed = texture(reliefMap).rg.mul(2).sub(1)
+function picturedSlope(relief: Node<'vec4'>, up: Node<'vec3'>, axis: Node<'vec3'>) {
+  const packed = relief.rg.mul(2).sub(1)
   const slopes = packed.mul(packed.abs()).mul(2)
   const east = cross(axis, up).normalize()
   return up.sub(east.mul(slopes.x)).sub(cross(up, east).mul(slopes.y)).normalize()
@@ -276,8 +275,9 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     : { slope: normalWorldGeometry, up: standing ? uniform(standing) : normalWorldGeometry, north: modelWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, far: float(1), stretch: float(1) }
   // Single hills are lit as if raised less than they are, or they would cover the ground in black wrinkles.
   const stretched = up.add(own.div(own.dot(up).max(0.05)).sub(up).mul(stretch.min(4))).normalize()
-  const slope = reliefMap ? mix(stretched, picturedSlope(reliefMap, up, north), far).normalize() : stretched
-  const wet = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, reliefMap, own, up, far, relief) : null
+  const pictured = reliefMap && texture(reliefMap).toVar()
+  const slope = pictured ? mix(stretched, picturedSlope(pictured, up, north), far).normalize() : stretched
+  const wet = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, pictured && pictured.b, own, up, far, relief) : null
   const albedo = wet ? wet.albedo : map ? texture(map) : color(body.color)
 
   if (body.emissive) {
