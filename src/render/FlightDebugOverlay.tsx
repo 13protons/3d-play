@@ -2,7 +2,7 @@
  * Live flight-debug overlay for a multi-part craft. Rendered as a child of the
  * Vessel's group, so it inherits the orientation rotation and the vehicle render
  * layer; everything here is in the body frame, positioned relative to the center
- * of mass. The thrust/drag rays are scaled by magnitude (shared scale, so thrust vs drag is
+ * of mass. The thrust and air rays are scaled by magnitude (shared scale, so they are
  * directly comparable); torque has its own scale. Lengths are capped so an
  * extreme value can't shoot off to infinity. Exact magnitudes live in the panel.
  *
@@ -11,6 +11,7 @@
  */
 
 import { DebugMarker } from './DebugMarker'
+import { COLORS } from './flightDebugColors'
 import { WebGPULine } from './WebGPULine'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useThrottledRender } from '../ui/useThrottledRender'
@@ -28,20 +29,8 @@ interface FlightDebugOverlayProps {
   engines: DebugEngine[]
 }
 
-const COLORS = {
-  com: '#ffffff',
-  cop: '#ff4df8',
-  axisX: '#ff6b6b',
-  axisY: '#7dff7a',
-  axisZ: '#5ecbff',
-  engine: '#ffcd70',
-  thrust: '#ff8a18',
-  torque: '#c08bff',
-  drag: '#ff4df8',
-}
-
 const AXIS_LEN = 40
-/** Newtons per metre (shared by thrust + drag so their lengths compare). */
+/** Newtons per metre (shared by thrust + air so their lengths compare). */
 const FORCE_PER_UNIT = 26_000
 /** N·m per metre for the torque ray. */
 const TORQUE_PER_UNIT = 22_500
@@ -67,7 +56,7 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
 
   const com = controls.centerOfMass ?? [0, 0, 0]
   const stage = controls.currentStage ?? 0
-  const dragBody = controls.aeroForceWorld ? worldToBody(controls.aeroForceWorld, controls.orientation) : undefined
+  const airBody = controls.aeroForceWorld ? worldToBody(controls.aeroForceWorld, controls.orientation) : undefined
 
   // Body point relative to the CoM (which sits at the origin).
   const at = (p: Vec3): [number, number, number] => [
@@ -97,15 +86,15 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
   const thrustFrom = controls.centerOfThrust && at(controls.centerOfThrust)
   const thrustRay = scaledRay(controls.thrustBody, FORCE_PER_UNIT, thrustFrom)
   const torqueRay = scaledRay(controls.torqueBody, TORQUE_PER_UNIT)
-  const dragRay = scaledRay(dragBody, FORCE_PER_UNIT, controls.centerOfPressure && at(controls.centerOfPressure))
+  const airRay = scaledRay(airBody, FORCE_PER_UNIT, controls.centerOfPressure && at(controls.centerOfPressure))
 
   return (
     <group>
       <DebugMarker position={origin} label="CoM mass" color={COLORS.com} />
-      {/* Center of pressure: drag acts here; its offset from the CoM (origin) is
+      {/* Center of pressure: the air pushes here; its offset from the CoM (origin) is
           the stability arm — behind the CoM weathervanes, ahead tumbles. */}
       {controls.centerOfPressure && (
-        <DebugMarker position={at(controls.centerOfPressure)} label="CoP air" color={COLORS.cop} side="left" />
+        <DebugMarker position={at(controls.centerOfPressure)} label="CoP air" color={COLORS.air} side="left" />
       )}
       {/* Center of thrust: the farther from the CoM, the better the nozzles steer. */}
       {thrustFrom && <DebugMarker position={thrustFrom} label="CoT thrust" color={COLORS.thrust} side="left" />}
@@ -125,7 +114,7 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
 
       {thrustRay && <WebGPULine points={thrustRay} color={COLORS.thrust} lineWidth={3} depthTest={false} depthWrite />}
       {torqueRay && <WebGPULine points={torqueRay} color={COLORS.torque} lineWidth={3} depthTest={false} depthWrite />}
-      {dragRay && <WebGPULine points={dragRay} color={COLORS.drag} lineWidth={3} depthTest={false} depthWrite />}
+      {airRay && <WebGPULine points={airRay} color={COLORS.air} lineWidth={3} depthTest={false} depthWrite />}
     </group>
   )
 }

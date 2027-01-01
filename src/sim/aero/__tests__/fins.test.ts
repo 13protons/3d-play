@@ -45,6 +45,28 @@ describe('fins', () => {
     }
   })
 
+  it('turn half as far at half the control level, and in half the pressure it takes', () => {
+    const wanted: Vec3 = [1e9, 0, 0]
+    const full = steerFins(fins, wanted, flow())
+    const half = steerFins(fins.map((fin) => ({ ...fin, controlLevel: 0.5 })), wanted, flow())
+    half.forEach((angle, i) => expect(angle).toBeCloseTo(full[i] / 2, 9))
+    // 250 Pa.
+    const thin = steerFins(fins, wanted, flow({ density: 500 / 200 ** 2 }))
+    expect(Math.max(...thin.map(Math.abs))).toBeCloseTo(fins[0].steerRange / 2, 6)
+  })
+
+  it('slow every spin', () => {
+    for (const axis of [0, 1, 2]) {
+      const spin = [0, 1, 2].map((k) => (k === axis ? 1 : 0)) as Vec3
+      expect(allFins(fins, [0, 0, 0, 0], flow({ spin })).torque[axis], `axis ${axis}`).toBeLessThan(-100)
+    }
+  })
+
+  it('twist without a jump as they pass side on to the wind', () => {
+    const twist = (degrees: number) => allFins([one], [0], flow({ velocity: towards(degrees, 32), centerOfMass: [0, 0, 0] })).torque[0]
+    expect(Math.abs(twist(90.1) - twist(89.9))).toBeLessThan(Math.abs(twist(45)) / 50)
+  })
+
   it('never turn past their reach, and stay still when fixed or without air', () => {
     const most = Math.max(...steerFins(fins, [1e9, 0, 0], flow()).map(Math.abs))
     expect(most).toBeCloseTo(15 * Math.PI / 180, 6)

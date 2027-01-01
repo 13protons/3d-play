@@ -29,7 +29,7 @@ struct Drawn { @builtin(position) at: vec4f, @location(0) @interpolate(flat) id:
 }
 @fragment fn paint(@location(0) @interpolate(flat) id: u32) -> @location(0) u32 { return id; }
 
-struct Sums { front: array<f32, 24>, back: array<f32, 6> }
+struct Sums { front: array<f32, 26>, back: array<f32, 6> }
 @group(0) @binding(3) var<storage, read_write> sums: array<Sums>;
 @group(0) @binding(4) var ids: texture_2d<u32>;
 @group(0) @binding(5) var depths: texture_depth_2d;
@@ -57,13 +57,15 @@ var<workgroup> shares: array<Sums, 64>;
       own.back[k] += area * way[k];
       for (var axis = 0u; axis < 3; axis++) { own.front[6 + 6 * axis + k] -= 4 * area * way[k] * twist[axis]; }
     }
+    own.front[24] -= 2 * area * facing * place.y * normal.z;
+    own.front[25] += 2 * area * facing * place.x * normal.z;
   }
   shares[me] = own;
   workgroupBarrier();
   if (me == 0) {
     var all: Sums;
     for (var i = 0u; i < 64; i++) {
-      for (var k = 0u; k < 24; k++) { all.front[k] += shares[i].front[k]; }
+      for (var k = 0u; k < 26; k++) { all.front[k] += shares[i].front[k]; }
       for (var k = 0u; k < 6; k++) { all.back[k] += shares[i].back[k]; }
     }
     sums[group.x] = all;
@@ -181,7 +183,8 @@ export async function measureGpu(device: GPUDevice, triangles: Float32Array<Arra
         const from = i * COLUMNS
         table.set(found.subarray(from, from + 6), view * COLUMNS)
         table.set(found.subarray(from + 6, from + 24), view * COLUMNS + 12)
-        table.set(found.subarray(from + 24, from + 30), OPPOSITE[view] * COLUMNS + 6)
+        table.set(found.subarray(from + 24, from + 26), view * COLUMNS + 30)
+        table.set(found.subarray(from + 26, from + 32), OPPOSITE[view] * COLUMNS + 6)
       })
       answer.unmap()
       await new Promise((resolve) => setTimeout(resolve, REST))

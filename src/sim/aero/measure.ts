@@ -95,6 +95,8 @@ export function measure(triangles: Float32Array, pixel = PIXEL): Float32Array<Ar
         // Turning moves the surface against the air by spin · (place × normal).
         for (let axis = 0; axis < 3; axis++) table[facing + 12 + 6 * axis + k] -= 4 * area * way[k] * way[3 + axis]
       }
+      table[facing + 30] -= 2 * area * cos * ry * z
+      table[facing + 31] += 2 * area * cos * rx * z
     }
   })
   return table

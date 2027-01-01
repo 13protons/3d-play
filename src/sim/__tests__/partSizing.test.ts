@@ -25,6 +25,15 @@ describe('applyPartSizes', () => {
     expect(new Map(sized.partDefs).get('booster')!.dragArea).toBe(48)
   })
 
+  it('keeps strakes on the skin of a wider booster, and engines at the nozzle of a longer one', () => {
+    const sized = applyPartSizes(parts, partDefs, { booster: { radius: 3, length: 16 } })
+    const strake = sized.parts.find(({ defId }) => defId === 'strake')!.localPosition
+    const before = parts.find(({ defId }) => defId === 'strake')!.localPosition
+    expect(Math.hypot(strake[0], strake[1])).toBeCloseTo(Math.hypot(before[0], before[1]) + 1, 6)
+    const nozzle = (defs: [string, PartDefinition][]) => new Map(defs).get('booster')!.modules.flatMap((mod) => (mod.kind === 'engine' ? [mod.position![2]] : []))[0]
+    expect(nozzle(sized.partDefs)).toBeCloseTo(nozzle(partDefs) - 2, 6)
+  })
+
   it('ignores unusable sizes', () => {
     expect(applyPartSizes(parts, partDefs, { booster: { radius: 0, length: NaN } })).toEqual({ parts, partDefs })
   })

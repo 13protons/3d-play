@@ -39,6 +39,8 @@ export interface VehicleControlMeta {
   mach?: number
   /** Radians between the nose and the way the craft moves through the air. */
   windAngle?: number
+  /** Whether the loads come from the craft's measured shape, not from simple drag. */
+  airMeasured?: boolean
   /** Radians each fin is turned by, by part. */
   finAngles?: [instanceId: string, angle: number][]
 }

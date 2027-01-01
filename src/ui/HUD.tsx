@@ -17,6 +17,7 @@ import { attitudeDiagnostics, type AttitudeAxisDiagnostic } from './attitudeDiag
 import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
 import { TooltipOverlay } from './Tooltip'
+import { COLORS } from '../render/flightDebugColors'
 import type { BodyMeta, VehicleControlMeta } from '../state/trajectories'
 import { groundUnder } from '../state/terrain'
 import { toBodyFixed } from '../sim/terrain/bodyFrame'
@@ -579,21 +580,21 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
   const com = control.centerOfMass
   const cop = control.centerOfPressure
   const cot = control.centerOfThrust
-  /** `color` is that of its line or marker in FlightDebugOverlay. */
   const rows: { label: string; value: string; color?: string }[] = [
     { label: 'THROTTLE', value: `${Math.round(control.throttle * 100)}%` },
-    { label: 'THRUST', value: `${thousands(mag(control.thrustBody))} N`, color: '#ff8a18' },
+    { label: 'THRUST', value: `${thousands(mag(control.thrustBody))} N`, color: COLORS.thrust },
     { label: 'ISP', value: control.isp !== undefined ? `${thousands(control.isp)} s` : '—' },
     { label: 'PRESS', value: control.pressureRatio !== undefined ? `${(control.pressureRatio * 100).toFixed(1)}%` : '—' },
-    { label: 'TORQUE', value: `${thousands(mag(control.torqueBody))} N·m`, color: '#c08bff' },
+    { label: 'TORQUE', value: `${thousands(mag(control.torqueBody))} N·m`, color: COLORS.torque },
     { label: 'ω', value: `${(mag(control.angularVelocity) * 180 / Math.PI).toFixed(2)} °/s` },
-    { label: 'DRAG', value: `${thousands(mag(control.aeroForceWorld))} N`, color: '#ff4df8' },
-    { label: 'AIR', value: control.dynamicPressure !== undefined ? `${(control.dynamicPressure / 1000).toFixed(1)} kPa` : '—' },
+    { label: 'AIR FORCE', value: `${thousands(mag(control.aeroForceWorld))} N`, color: COLORS.air },
+    { label: 'DYN PRESS', value: control.dynamicPressure !== undefined ? `${(control.dynamicPressure / 1000).toFixed(1)} kPa` : '—' },
     { label: 'MACH', value: control.mach !== undefined ? control.mach.toFixed(2) : '—' },
     { label: 'TO WIND', value: control.windAngle !== undefined ? `${(control.windAngle * 180 / Math.PI).toFixed(1)}°` : '—' },
-    { label: 'CoM', value: com ? `${com[2].toFixed(2)} m` : '—', color: '#ffffff' },
-    { label: 'CoP', value: cop ? `${cop[2].toFixed(2)} m` : '—', color: '#ff4df8' },
-    { label: 'CoT', value: cot ? `${cot[2].toFixed(2)} m` : '—', color: '#ff8a18' },
+    { label: 'AIR MODEL', value: control.airMeasured === undefined ? '—' : control.airMeasured ? 'measured' : 'simple' },
+    { label: 'CoM', value: com ? `${com[2].toFixed(2)} m` : '—', color: COLORS.com },
+    { label: 'CoP', value: cop ? `${cop[2].toFixed(2)} m` : '—', color: COLORS.air },
+    { label: 'CoT', value: cot ? `${cot[2].toFixed(2)} m` : '—', color: COLORS.thrust },
     { label: 'STAGE', value: `${control.currentStage ?? 0}` },
   ]
   return (

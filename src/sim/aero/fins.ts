@@ -58,8 +58,8 @@ function finLoads({ position, out, normal, forward, span, chord }: Fin, angle: n
   const lift = Math.min(FULLY_STALLED, (mach > 1 ? Math.min(slope, 4 / squeeze) : slope) * Math.abs(into * along) + Math.PI * into * into)
   const pressed = 0.5 * density * speed * speed * span * chord
   const force = vec3Add(vec3Scale(face, -Math.sign(into) * pressed * lift), vec3Scale(way, -pressed * EDGE_DRAG))
-  // The push is a quarter from the front edge in slow air, and in the middle beyond the speed of sound.
-  const before = Math.sign(along) * (chord / 4) * Math.min(1, Math.max(0, (1.2 - mach) / 0.4))
+  // The push is a quarter from the front edge in slow air, and in the middle beyond the speed of sound or side on.
+  const before = along * (chord / 4) * Math.min(1, Math.max(0, (1.2 - mach) / 0.4))
   return { force, torque: vec3Cross(vec3Add(arm, vec3Scale(ahead, before)), force) }
 }
 

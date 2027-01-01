@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { CanvasTexture, SpriteMaterial } from 'three'
+import { CanvasTexture, SpriteMaterial, SRGBColorSpace } from 'three'
 
 /** Canvas pixels; the dot is in the middle, so the sprite's own centre marks the point. */
 const WIDTH = 512
@@ -34,8 +34,10 @@ export function DebugMarker({ position, label, color, side = 'right', opacity = 
     context.textBaseline = 'middle'
     context.strokeText(label, WIDTH / 2 + way * 26, HEIGHT / 2)
     context.fillText(label, WIDTH / 2 + way * 26, HEIGHT / 2)
+    const map = new CanvasTexture(canvas)
+    map.colorSpace = SRGBColorSpace
     // Writes depth where there is ink, or the atmosphere paints the sky over it.
-    return new SpriteMaterial({ map: new CanvasTexture(canvas), sizeAttenuation: false, depthTest: false, depthWrite: true, alphaTest: 0.25, opacity })
+    return new SpriteMaterial({ map, sizeAttenuation: false, depthTest: false, depthWrite: true, alphaTest: 0.25, opacity })
   }, [label, color, side, opacity])
   // R3F doesn't own a material passed as a prop.
   useEffect(() => () => {

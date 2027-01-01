@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BoxGeometry, CylinderGeometry, SphereGeometry, type BufferGeometry } from 'three'
+import { BoxGeometry, ConeGeometry, CylinderGeometry, SphereGeometry, type BufferGeometry } from 'three'
 import type { Vec3 } from '../../vehicle/mat3'
 import { measure } from '../measure'
 import { airLoads, lookUp } from '../table'
@@ -72,6 +72,18 @@ describe('a craft in the air', () => {
     for (const k of [0, 1, 2]) {
       expect(Math.abs(a.force[k] - b.force[k]) / size).toBeLessThan(0.02)
       expect(Math.abs(a.torque[k] - b.torque[k]) / size).toBeLessThan(0.05)
+    }
+  })
+
+  it('pushes a slim nose aside about as hard as slender bodies are known to be, in slow and fast air', () => {
+    const nose = measure(triangles(new ConeGeometry(1, 6, 48).rotateX(Math.PI / 2)), 0.05)
+    for (const mach of [0.5, 2]) {
+      const speed = mach * still.speedOfSound
+      const { force } = airLoads(nose, { ...still, velocity: away(2.5).map((value) => value * speed) as Vec3 })
+      // 2 per radian on its base, by slender body theory.
+      const slope = -force[0] / (0.5 * speed ** 2 * Math.PI * 2.5 * Math.PI / 180)
+      expect(slope, `Mach ${mach}`).toBeGreaterThan(1.5)
+      expect(slope, `Mach ${mach}`).toBeLessThan(2.3)
     }
   })
 

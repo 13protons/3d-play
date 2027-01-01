@@ -206,6 +206,7 @@ export function buildSkeleton(
     const transform = transforms.get(part.instanceId)
     if (!def || !transform) continue
     const { position, rotation } = transform
+    const controlLevel = Math.min(1, Math.max(0, part.controlLevel ?? 1))
 
     dryMass += def.dryMass
     dryFirstMoment = vec3Add(dryFirstMoment, vec3Scale(position, def.dryMass))
@@ -237,9 +238,9 @@ export function buildSkeleton(
           stage: part.stage,
           gimbalRange: mod.gimbalRange !== undefined ? (mod.gimbalRange * Math.PI) / 180 : 0,
           gimbalRate: ((mod.gimbalRate ?? DEFAULT_GIMBAL_RATE) * Math.PI) / 180,
-          controlLevel: part.controlLevel,
+          controlLevel,
         })
-      } else if (mod.kind === 'fin') {
+      } else if (mod.kind === 'fin' && mod.span > 0 && mod.chord > 0) {
         fins.push({
           instanceId: part.instanceId,
           position,
@@ -250,7 +251,7 @@ export function buildSkeleton(
           chord: mod.chord,
           steerRange: ((mod.steerRange ?? 0) * Math.PI) / 180,
           steerRate: ((mod.steerRate ?? DEFAULT_STEER_RATE) * Math.PI) / 180,
-          controlLevel: part.controlLevel ?? 1,
+          controlLevel,
         })
       } else if (mod.kind === 'reactionWheel') {
         reactionWheelTorque = vec3Add(reactionWheelTorque, mod.torque)

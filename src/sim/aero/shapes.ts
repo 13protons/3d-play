@@ -44,7 +44,8 @@ async function shapeOf({ meshId, render = {} }: Pick<PartDefinition, 'meshId'> &
 export function stageShapes(parts: PartInstance[], shapes: Map<string, number[]>): CraftShape[] {
   const places = resolvePartTransforms(parts)
   const active = parts.filter((part) => part.active)
-  return [...new Set(active.map(({ stage }) => stage))].sort((a, b) => a - b).map((stage) => {
+  // Every number up to the last, as a craft passes through those that no part has.
+  return Array.from({ length: Math.max(0, ...active.map(({ stage }) => stage)) + 1 }, (_, stage) => {
     const corners: number[] = []
     for (const part of active.filter((one) => one.stage >= stage)) {
       const place = places.get(part.instanceId)

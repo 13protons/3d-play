@@ -13,9 +13,10 @@ const AROUND = 24
 
 /**
  * Numbers per view: push and twist on the side in the wind, push and twist on the sheltered side, and how spin changes
- * the first two: for each axis of spin over airspeed, three of push and three of twist.
+ * the first two: for each axis of spin over airspeed, three of push and three of twist. Last, the part of the twist about
+ * x and y in the wind that comes from push along z.
  */
-export const COLUMNS = 30
+export const COLUMNS = 32
 
 /** Where the wind comes from in each view, in the table's order. */
 export const VIEWS: Vec3[] = RINGS.flatMap((angle) => Array.from({ length: angle % 180 ? AROUND : 1 }, (_, k): Vec3 => {
@@ -86,13 +87,20 @@ export function airLoads(
   const wind: Vec3 = [v[0] / speed, v[1] / speed, v[2] / speed]
   const mach = speed / speedOfSound
   const aside = 1 - wind[2] ** 2
-  const facing = at(NOSE_ON, mach) * (1 - aside) + at(SIDE_ON, mach) * aside
-  const sheltered = at(SHELTERED, mach)
+  const across = at(SIDE_ON, mach)
+  const along = at(NOSE_ON, mach) * (1 - aside) + across * aside
+  const suction = at(SHELTERED, mach)
+  // Only the push along the craft drops when it flies nose on: a slim nose is pushed aside as in very fast air, while the
+  // air closes again behind a body it meets at a small angle.
+  const facing = (i: number) => (i === 2 ? along : across)
+  const sheltered = (i: number) => (i === 2 ? suction : suction * Math.sqrt(aside))
   const pressure = 0.5 * density * speed * speed
   const found = lookUp(table, wind)
   const load = (i: number) => pressure * (
-    facing * (found[i] + (p * found[12 + i] + q * found[18 + i] + r * found[24 + i]) / speed) + sheltered * found[6 + i])
+    facing(i) * (found[i] + (p * found[12 + i] + q * found[18 + i] + r * found[24 + i]) / speed) + sheltered(i) * found[6 + i])
   const force: Vec3 = [load(0), load(1), load(2)]
   const [fx, fy, fz] = force
-  return { force, torque: [load(3) - (cy * fz - cz * fy), load(4) - (cz * fx - cx * fz), load(5) - (cx * fy - cy * fx)] }
+  // `load` took all of the twist for one from push aside.
+  const [tx, ty] = [30, 31].map((i) => pressure * (along - across) * found[i])
+  return { force, torque: [load(3) + tx - (cy * fz - cz * fy), load(4) + ty - (cz * fx - cx * fz), load(5) - (cx * fy - cy * fx)] }
 }

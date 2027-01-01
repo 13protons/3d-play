@@ -1,5 +1,7 @@
 # GPU "wind shadow" aerodynamics — design note (2026-06-17)
 
+> Built in December 2026, in another form: see `src/sim/aero/`. Kept for its reasoning.
+
 Parked idea to revisit once vehicle meshes are richer. Captures the concept, why
 it's the right long-term aero model, the architectural friction with our
 worker-isolated physics, and a staged plan.

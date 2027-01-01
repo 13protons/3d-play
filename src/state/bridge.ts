@@ -471,6 +471,7 @@ export async function startSimWithScenario(scenario: {
           dynamicPressure: msg.dynamicPressure,
           mach: msg.mach,
           windAngle: msg.windAngle,
+          airMeasured: msg.airMeasured,
           finAngles: msg.finAngles,
         }
         vehicleControl = control

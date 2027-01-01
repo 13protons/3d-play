@@ -1,8 +1,7 @@
 import type { DerivFn } from '../integrator/adaptive'
 import type { TrajectoryCurve } from '../types'
 import { evaluateCurve, evaluateCurveVelocity } from '../curves'
-import { computeAeroForce, type AeroForceOutput, type MeasuredAir } from './aero'
-import type { InlineAtmosphere } from './aero'
+import { computeAeroForce, type AeroForceOutput, type CraftAir, type InlineAtmosphere } from './aero'
 import {
   thrustAccelerationForElapsedRotation,
   thrustAccelerationFromBodyForce,
@@ -45,7 +44,7 @@ export interface VehicleDerivativeOptions {
   resources?: VehicleResources
   engine?: VehicleEngine
   aero?: VehicleAero
-  air?: MeasuredAir
+  air?: CraftAir
   orientation: Quaternion
   angularVelocity: Vec3
   throttle: number

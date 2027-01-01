@@ -170,7 +170,7 @@ describe('the two-stage rocket in the air', () => {
   }, 30_000)
 
   it('without its strakes is lost sooner with its engines at a low control level', async () => {
-    expect(await turn(5, 0.25, false)).toBeLessThan(10)
-    expect(await turn(15, 0.25, false)).toBeGreaterThan(60)
+    // At full level it stays under 10°, as above.
+    expect(await turn(5, 0.25, false)).toBeGreaterThan(60)
   }, 30_000)
 })
