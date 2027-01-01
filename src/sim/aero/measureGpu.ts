@@ -1,5 +1,5 @@
 /** The same as measure.ts with shaders, many times faster: draws the pictures many to a sheet, and adds up each in a compute shader. */
-import { frameOf, OPPOSITE, PIXEL, type Frame } from './measure'
+import { frameOf, OPPOSITE, pixelFor, type Frame } from './measure'
 import { COLUMNS, VIEWS } from './table'
 
 /** Pixels along a sheet, which holds as many pictures as fit and is used again and again. */
@@ -95,7 +95,7 @@ function onSheets(frames: Frame[], size: number, most: number): Placed[][] {
 }
 
 /** Like `measure`. Rejects if the card cannot, for the caller to fall back on that. */
-export async function measureGpu(device: GPUDevice, triangles: Float32Array<ArrayBuffer>, pixel = PIXEL): Promise<Float32Array<ArrayBuffer>> {
+export async function measureGpu(device: GPUDevice, triangles: Float32Array<ArrayBuffer>, pixel = pixelFor(triangles)): Promise<Float32Array<ArrayBuffer>> {
   const table = new Float32Array(VIEWS.length * COLUMNS)
   if (!triangles.length) return table
   device.pushErrorScope('validation')

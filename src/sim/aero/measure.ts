@@ -2,8 +2,22 @@
 import type { Vec3 } from '../vehicle/mat3'
 import { COLUMNS, VIEWS } from './table'
 
-/** Metres per pixel. */
-export const PIXEL = 0.05
+/** Metres per pixel, at most. */
+const PIXEL = 0.05
+/** Pixels along a craft's longest side, at least: with 20, the twist is up to 6% off; with 100, under 1%. */
+const FEWEST = 100
+
+/** Metres per pixel for a craft, finer for one under 5 m. */
+export function pixelFor(corners: Float32Array): number {
+  const sides = [0, 1, 2].map((axis) => {
+    let [low, high] = [Infinity, -Infinity]
+    for (let i = axis; i < corners.length; i += 3) [low, high] = [Math.min(low, corners[i]), Math.max(high, corners[i])]
+    return high - low
+  })
+  // A craft without any size would have pixels without any.
+  return Math.min(PIXEL, Math.max(...sides) / FEWEST) || PIXEL
+}
+
 /** Turns the pictures a little, or long straight edges would run along the pixels and be seen all or not at all. */
 const TURN = (7 * Math.PI) / 180
 
@@ -49,7 +63,7 @@ export const OPPOSITE = VIEWS.map((view) => {
 })
 
 /** `triangles` holds nine numbers each: three corners in the body frame, in metres. */
-export function measure(triangles: Float32Array, pixel = PIXEL): Float32Array<ArrayBuffer> {
+export function measure(triangles: Float32Array, pixel = pixelFor(triangles)): Float32Array<ArrayBuffer> {
   const table = new Float32Array(VIEWS.length * COLUMNS)
   const normals = new Float64Array(triangles.length / 3)
   for (let t = 0; t < triangles.length; t += 9) {

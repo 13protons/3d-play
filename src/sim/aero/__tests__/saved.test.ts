@@ -61,7 +61,7 @@ it('has a new version when a shape measures differently', () => {
   const columns = Array.from({ length: COLUMNS }, (_, column) => found.reduce((sum, value, i) => i % COLUMNS === column ? sum + value * (i % 101) : sum, 0))
   expect({ VERSION, columns: columns.map((sum) => Number(sum.toPrecision(4))) }).toMatchInlineSnapshot(`
     {
-      "VERSION": 3,
+      "VERSION": 4,
       "columns": [
         1602,
         -817.1,

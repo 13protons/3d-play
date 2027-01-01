@@ -2,7 +2,7 @@
 import { COLUMNS, VIEWS } from './table'
 
 /** Raise this when a shape measures differently than before: in measure.ts, measureGpu.ts, or the views and columns of table.ts. */
-export const VERSION = 3
+export const VERSION = 4
 /** About 80 kB each. */
 const MOST = 100
 

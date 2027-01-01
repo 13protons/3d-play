@@ -13,17 +13,20 @@ async function compare() {
   const [{ measure }, { measureGpu }, { craftShapes }, { COLUMNS }] = await Promise.all(
     ['measure', 'measureGpu', 'shapes', 'table'].map((name) => import(`/src/sim/aero/${name}.ts`)))
   const { vehicles: [{ parts, partDefs }] } = await (await fetch('/data/scenarios/two-stage-ascent.json')).json()
-  const [{ triangles }] = await craftShapes(parts, partDefs)
+  // The stage with the capsule alone, which is small enough for finer pixels, and the whole craft.
+  const shapes = await craftShapes(parts, partDefs)
   const device = await (await navigator.gpu.requestAdapter()).requestDevice()
-  const [card, processor] = [await measureGpu(device, triangles), measure(triangles)]
   // Axes together, as the twist about the length of a round craft is next to nothing.
   const kindOf = (column) => `${column < 6 ? 'windward' : column < 12 ? 'sheltered' : column < 30 ? 'spin' : 'lengthwise'} ${column < 30 && column % 6 < 3 ? 'push' : 'twist'}`
   const kinds = {}
-  card.forEach((value, i) => {
-    const kind = kinds[kindOf(i % COLUMNS)] ??= { off: 0, most: 0 }
-    kind.off = Math.max(kind.off, Math.abs(value - processor[i]))
-    kind.most = Math.max(kind.most, Math.abs(processor[i]))
-  })
+  for (const { stage, triangles } of [shapes[0], shapes.at(-1)]) {
+    const [card, processor] = [await measureGpu(device, triangles), measure(triangles)]
+    card.forEach((value, i) => {
+      const kind = kinds[`Stage ${stage}, ${kindOf(i % COLUMNS)}`] ??= { off: 0, most: 0 }
+      kind.off = Math.max(kind.off, Math.abs(value - processor[i]))
+      kind.most = Math.max(kind.most, Math.abs(processor[i]))
+    })
+  }
   return Object.entries(kinds).map(([kind, { off, most }]) => [kind, off / most])
 }
 
@@ -40,9 +43,15 @@ try {
   }
   const socket = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve) => { socket.onopen = resolve })
-  const answer = new Promise((resolve) => { socket.onmessage = ({ data }) => resolve(JSON.parse(data).result) })
-  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(${compare})()`, awaitPromise: true, returnByValue: true } }))
-  const { result, exceptionDetails } = await answer
+  let answer
+  // Vite reloads the page when it first prepares a library, which loses the question.
+  while (!answer?.result) {
+    const reply = new Promise((resolve) => { socket.onmessage = ({ data }) => resolve(JSON.parse(data)) })
+    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(${compare})()`, awaitPromise: true, returnByValue: true } }))
+    answer = await reply
+    if (answer.error) await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  const { result, exceptionDetails } = answer.result
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
   for (const [kind, off] of result.value) console.log(`${kind}: ${(off * 100).toFixed(2)}% apart at most`)
   if (!result.value.every(([, off]) => off < 0.02)) process.exitCode = 1
