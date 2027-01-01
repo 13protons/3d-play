@@ -24,6 +24,7 @@ export const spikeEarthPath = '/_spike/earth';
 export const spikeDawnPath = '/_spike/dawn';
 export const spikeAtmospherePath = '/_spike/atmosphere';
 export const spikePartsPath = '/_spike/parts';
+export const spikeAudioPath = '/_spike/audio';
 
 export const scenarios = [
   { id: 'moon-landing', label: 'Mission: Land on the Moon' },
@@ -44,6 +45,7 @@ export const mainMenuLinks = [
   { label: 'Dawn Spike', path: spikeDawnPath },
   { label: 'Atmosphere Spike', path: spikeAtmospherePath },
   { label: 'Parts Sandbox', path: spikePartsPath },
+  { label: 'Listening Room', path: spikeAudioPath },
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]['id'];
