@@ -48,5 +48,6 @@ npm run build
 - `src/state/`: Zustand stores, and `bridge.ts`, which owns the clock and drives both workers.
 - `src/render/`, `src/ui/`: the 3D scene and the HUD.
 - `public/data/`: scenarios and bodies as JSON.
+- [`.claude/skills/self-review`](.claude/skills/self-review/SKILL.md): the seven reviews a branch gets before it merges.
 - [`src/parts/README.md`](src/parts/README.md): making rocket parts.
 - [`notes/00-overview.md`](notes/00-overview.md): architecture; [`notes/playable-roadmap.md`](notes/playable-roadmap.md): what's next.
