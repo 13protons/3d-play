@@ -17,7 +17,7 @@
  */
 
 import type { Fin } from '../aero/fins'
-import type { PartDefinition } from './parts'
+import { DEFAULT_GIMBAL_RATE, DEFAULT_STEER_RATE, type PartDefinition } from './parts'
 import type { PartInstance } from '../types'
 import {
   type Mat3,
@@ -72,6 +72,10 @@ export interface EngineTerm {
   stage: number
   /** Max gimbal deflection from nominal (radians). 0 = fixed. */
   gimbalRange: number
+  /** Radians per second. */
+  gimbalRate?: number
+  /** See PartInstance. */
+  controlLevel?: number
 }
 
 /**
@@ -232,6 +236,8 @@ export function buildSkeleton(
           ispSeaLevel: mod.ispSeaLevel,
           stage: part.stage,
           gimbalRange: mod.gimbalRange !== undefined ? (mod.gimbalRange * Math.PI) / 180 : 0,
+          gimbalRate: ((mod.gimbalRate ?? DEFAULT_GIMBAL_RATE) * Math.PI) / 180,
+          controlLevel: part.controlLevel,
         })
       } else if (mod.kind === 'fin') {
         fins.push({
@@ -243,6 +249,8 @@ export function buildSkeleton(
           span: mod.span,
           chord: mod.chord,
           steerRange: ((mod.steerRange ?? 0) * Math.PI) / 180,
+          steerRate: ((mod.steerRate ?? DEFAULT_STEER_RATE) * Math.PI) / 180,
+          controlLevel: part.controlLevel ?? 1,
         })
       } else if (mod.kind === 'reactionWheel') {
         reactionWheelTorque = vec3Add(reactionWheelTorque, mod.torque)
@@ -314,7 +322,7 @@ export function deflectDirection(dir: Vec3, gx: number, gy: number): Vec3 {
 }
 
 /** Clamp a gimbal command's magnitude to `range` (radians), preserving direction. */
-function clampGimbal(gx: number, gy: number, range: number): [number, number] {
+export function clampGimbal(gx: number, gy: number, range: number): [number, number] {
   const mag = Math.hypot(gx, gy)
   if (mag <= range || mag === 0) return [gx, gy]
   const k = range / mag

@@ -18,6 +18,8 @@ export interface MeasuredAir {
   table: Float32Array
   centerOfMass: Vec3
   fins: Fin[]
+  /** Radians each fin is turned by. */
+  finAngles: number[]
   /** Body-frame twist (N m) for the fins to steer with. */
   wanted: Vec3
 }
@@ -57,8 +59,8 @@ export interface AeroForceOutput {
   forceWorld: Vec3
   /** About the centre of mass. */
   torqueWorld: Vec3
-  /** Radians each of the fins is turned by. */
-  finAngles: number[]
+  /** Radians each fin is to turn to, to steer as wanted. */
+  finTargets: number[]
   diagnostics: {
     density: number
     dynamicPressure: number
@@ -92,7 +94,7 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   const zero = (density = 0, dynamicPressure = 0): AeroForceOutput => ({
     forceWorld: [0, 0, 0],
     torqueWorld: [0, 0, 0],
-    finAngles: [],
+    finTargets: [],
     diagnostics: {
       density,
       dynamicPressure,
@@ -115,10 +117,10 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   const dynamicPressure = 0.5 * density * speed * speed
   let forceWorld: Vec3
   let torqueWorld: Vec3 = [0, 0, 0]
-  let finAngles: number[] = []
+  let finTargets: number[] = []
   if (input.air) {
     const toWorld = mat3FromQuaternion(input.vehicle.orientation)
-    const { table, centerOfMass, fins, wanted } = input.air
+    const { table, centerOfMass, fins, finAngles, wanted } = input.air
     const flow = {
       velocity: mat3MulVec(mat3Transpose(toWorld), relativeAirVelocityWorld),
       spin: input.vehicle.angularVelocity,
@@ -127,7 +129,7 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
       speedOfSound: SPEED_OF_SOUND,
     }
     const body = airLoads(table, flow)
-    finAngles = steerFins(fins, wanted, flow)
+    finTargets = steerFins(fins, wanted, flow)
     const finned = allFins(fins, finAngles, flow)
     forceWorld = mat3MulVec(toWorld, vec3Add(body.force, finned.force))
     torqueWorld = mat3MulVec(toWorld, vec3Add(body.torque, finned.torque))
@@ -141,7 +143,7 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   return {
     forceWorld,
     torqueWorld,
-    finAngles,
+    finTargets,
     diagnostics: {
       density,
       dynamicPressure,

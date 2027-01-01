@@ -269,6 +269,8 @@ export interface PartInstance {
   localRotation: [number, number, number, number]
 
   fuel?: number
+  /** Share (0 to 1, default 1) of what steering asks of it that an engine or fin turns by. Too much wobbles, too little cannot hold. */
+  controlLevel?: number
   temperature?: number
   stage: number
   active: boolean

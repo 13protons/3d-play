@@ -17,7 +17,7 @@ const towards = (degrees: number, speed: number): Vec3 => [0, speed * Math.sin(d
 const flow = (change: Partial<Flow> = {}): Flow => ({ velocity: [0, 0, 200], spin: [0, 0, 0], centerOfMass: [0, 0, 1], density: 1, speedOfSound: 320, ...change })
 
 describe('fins', () => {
-  const one: Fin = { instanceId: 'one', position: [0, 0, 0], out: [1, 0, 0], normal: [0, 1, 0], forward: [0, 0, 1], span: 2, chord: 2, steerRange: 0.2 }
+  const one: Fin = { instanceId: 'one', position: [0, 0, 0], out: [1, 0, 0], normal: [0, 1, 0], forward: [0, 0, 1], span: 2, chord: 2, steerRange: 0.2, steerRate: 1, controlLevel: 1 }
   const lift = (degrees: number, speed = 32) =>
     -allFins([one], [0], flow({ velocity: towards(degrees, speed), centerOfMass: [0, 0, 0] })).force[1] / (0.5 * speed ** 2 * 4)
 

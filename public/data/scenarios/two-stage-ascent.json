@@ -107,7 +107,7 @@
           "inertia": [8000, 0, 0, 0, 8000, 0, 0, 0, 3000],
           "dragArea": 1,
           "modules": [
-            { "kind": "reactionWheel", "torque": [40000, 40000, 20000] }
+            { "kind": "reactionWheel", "torque": [10000, 10000, 5000] }
           ],
           "render": { "shape": "cone", "radius": 1.6, "length": 4, "color": "#e8b060" }
         }]

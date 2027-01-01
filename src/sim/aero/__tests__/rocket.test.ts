@@ -14,6 +14,7 @@ type Controls = Extract<VehicleWorkerOutbound, { type: 'vehicle-controls' }>
 
 const RADIUS = 6_371_000
 const GM = 3.986e14
+const earth: TrajectoryCurve = { id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }
 const craft = ascent.vehicles[0]
 const parts = craft.parts as unknown as PartInstance[]
 const partDefs = craft.partDefs as unknown as [string, PartDefinition][]
@@ -36,32 +37,51 @@ describe('the two-stage rocket in the air', () => {
     return { drag: -(force[0] * wind[0] + force[2] * wind[2]) / (0.5 * speed ** 2 * Math.PI * 4), pushAt: torque[1] / force[0] }
   }
 
-  /** Flies a plain climb to a 200 km orbit, steering by height alone. */
-  async function climb(measured: boolean, step: number) {
-    let controls: Controls | undefined
-    let curve: TrajectoryCurve | undefined
+  /** Puts the rocket on the ground at full power, in a physics worker of its own. `controlLevel` is that of its engines. */
+  async function board(measured = true, controlLevel = 1) {
+    const now: { controls?: Controls; curve?: TrajectoryCurve } = {}
     vi.resetModules()
     vi.stubGlobal('onmessage', null)
     vi.stubGlobal('postMessage', (message: VehicleWorkerOutbound) => {
-      if (message.type === 'vehicle-controls') controls = message
-      if (message.type === 'vehicle-trajectories') curve = message.curves[0]
+      if (message.type === 'vehicle-controls') now.controls = message
+      if (message.type === 'vehicle-trajectories') now.curve = message.curves[0]
     })
     await import('../../vehicle/worker')
     const send = (data: VehicleWorkerInbound) => (globalThis.onmessage as unknown as (event: { data: VehicleWorkerInbound }) => void)({ data })
     const { resources, engine, attitude, aero } = structuredClone(craft) as unknown as { resources: VehicleResources; engine: VehicleEngine; attitude: VehicleAttitude; aero: VehicleAero }
-    const earth: TrajectoryCurve = { id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }
     send({
       type: 'init',
       vehicle: { id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-RADIUS, 0, 0] }, velocity: [0, 0, 465] },
       bodyCurves: [earth],
       bodyGMs: [['earth', GM]],
       bodySurfaces: [['earth', RADIUS, 7.292e-5, 0, { loadRadiusMultiplier: 1.25, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
-      resources, engine, attitude, aero, parts: structuredClone(parts), partDefs,
+      resources, engine, attitude, aero, parts: structuredClone(parts).map((part) => ({ ...part, controlLevel })), partDefs,
     })
     if (measured) for (const [stage, table] of tables) send({ type: 'air-table', stage, table })
+    send({ type: 'set-throttle', value: 1 })
+    return { now, send }
+  }
+
+  /** Climbs straight up until near the speed of sound, then turns. Returns the largest angle to the wind in the next 15 s. */
+  async function turn(degrees: number, controlLevel = 1) {
+    const { now, send } = await board(true, controlLevel)
+    let most = 0
+    for (let step = 1; step < 60 * 60; step++) {
+      const lean = step < 45 * 60 ? 0 : degrees * Math.PI / 180
+      send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: [-Math.cos(lean), 0, Math.sin(lean)] } })
+      send({ type: 'advance', targetTime: step / 60, bodyCurves: [earth] })
+      if (lean) most = Math.max(most, now.controls!.windAngle! * 180 / Math.PI)
+    }
+    return most
+  }
+
+  /** Flies a plain climb to a 200 km orbit, steering by height alone. */
+  async function climb(measured: boolean, step: number) {
+    const { now, send } = await board(measured)
     const seen = { off: 0, pressed: 0, perigee: -Infinity, fuel: 0 }
     let staged = false
     for (let t = step; t < 1500; t += step) {
+      const { curve, controls } = now
       const [x, y, z] = curve?.p1 ?? [-RADIUS, 0, 0]
       const v = curve?.v1 ?? [0, 0, 465]
       const r = Math.hypot(x, y, z)
@@ -86,7 +106,7 @@ describe('the two-stage rocket in the air', () => {
         staged = true
       }
       send({ type: 'advance', targetTime: t, bodyCurves: [earth] })
-      const nose = mat3MulVec(mat3FromQuaternion(controls!.orientation), [0, 0, 1])
+      const nose = mat3MulVec(mat3FromQuaternion(now.controls!.orientation), [0, 0, 1])
       const off = Math.acos(Math.min(1, nose[0] * vector[0] + nose[1] * vector[1] + nose[2] * vector[2])) * 180 / Math.PI
       if (height > 1000 && height < 60_000) seen.off = Math.max(seen.off, off)
       seen.pressed = Math.max(seen.pressed, Math.hypot(...(controls?.aeroForceWorld ?? [0, 0, 0])))
@@ -114,5 +134,16 @@ describe('the two-stage rocket in the air', () => {
     expect(measured.off).toBeLessThan(2)
     // The table was used: it pushes harder than the plain drag near the speed of sound.
     expect(measured.pressed).toBeGreaterThan(plain.pressed * 1.2)
+  }, 30_000)
+
+  // Losing it is part of the game: keep both, and do not make the controller cleverer to pass the second.
+  it('is easy to turn gently near the speed of sound, and easy to lose in a hard turn', async () => {
+    expect(await turn(5)).toBeLessThan(10)
+    expect(await turn(30)).toBeGreaterThan(60)
+  }, 30_000)
+
+  it('is lost sooner with its engines at a low control level', async () => {
+    expect(await turn(5, 0.25)).toBeLessThan(10)
+    expect(await turn(15, 0.25)).toBeGreaterThan(60)
   }, 30_000)
 })

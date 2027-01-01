@@ -178,13 +178,13 @@ function emitControls(): void {
   })
 }
 
-function airReadings({ finAngles, diagnostics: { dynamicPressure, mach, speed, relativeAirVelocityWorld } }: AeroForceOutput) {
+function airReadings({ diagnostics: { dynamicPressure, mach, speed, relativeAirVelocityWorld } }: AeroForceOutput) {
   const nose = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
   return {
     dynamicPressure,
     mach,
     windAngle: speed > 0 ? Math.acos(Math.max(-1, Math.min(1, vec3Dot(nose, relativeAirVelocityWorld) / speed))) : 0,
-    finAngles: structure?.fins.map(({ instanceId }, i): [string, number] => [instanceId, finAngles[i] ?? 0]),
+    finAngles: structure?.turnedFins.map((angle, i): [string, number] => [structure!.fins[i].instanceId, angle]),
   }
 }
 
@@ -527,7 +527,8 @@ function advanceSlice(
       ? desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity])
       : ([0, 0, 0] as Vec3)
     const { gx, gy } = structure.solveGimbal(agg.centerOfMass, effectiveThrottle, desired[0], desired[1], pressureRatio)
-    const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, gx, gy, pressureRatio)
+    structure.moveGimbals(gx, gy, elapsedSeconds)
+    const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, pressureRatio)
     thrustForceBody = thrust.force
     thrustTorqueBody = thrust.torque
 
@@ -624,7 +625,7 @@ function advanceSlice(
     resources,
     engine,
     aero: stepAero,
-    air: table && structure ? { table, centerOfMass: lastCenterOfMass, fins: structure.fins, wanted: finTorque } : undefined,
+    air: table && structure ? { table, centerOfMass: lastCenterOfMass, fins: structure.fins, finAngles: structure.turnedFins, wanted: finTorque } : undefined,
     orientation,
     angularVelocity,
     throttle: effectiveThrottle,
@@ -638,6 +639,8 @@ function advanceSlice(
   })
 
   advanceTo(stateVec, simTime, targetTime, deriv, 1e-10)
+  // Set by onAeroForce, which the compiler does not see.
+  structure?.moveFins((airLoads as AeroForceOutput | null)?.finTargets ?? [], elapsedSeconds)
   // Aerodynamic torque: drag acts at the center of pressure, so its offset from
   // the CoM (rotated into the body frame) gives a torque that weathervanes the
   // craft prograde when the CoP is behind the CoM, or tumbles it when ahead.

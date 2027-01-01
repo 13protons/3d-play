@@ -15,6 +15,10 @@ export interface Fin {
   chord: number
   /** Radians it can turn either way about `out`; 0 if fixed. */
   steerRange: number
+  /** Radians per second. */
+  steerRate: number
+  /** See PartInstance. */
+  controlLevel: number
 }
 
 /** The craft's own motion through the air. */
@@ -70,7 +74,7 @@ export function allFins(fins: Fin[], angles: number[], flow: Flow): { force: Vec
   return { force, torque }
 }
 
-/** Radians to turn each fin for a twist of `wanted`, or as near to it as they reach. */
+/** Radians each fin is to turn to for a twist of `wanted`, or as near to it as they reach. */
 export function steerFins(fins: Fin[], wanted: Vec3, flow: Flow): number[] {
   const STEP = 0.01
   // What a radian of each fin does.
@@ -88,5 +92,5 @@ export function steerFins(fins: Fin[], wanted: Vec3, flow: Flow): number[] {
   const angles = twists.map((twist) => vec3Dot(twist, shares))
   const reach = Math.min(1, (0.5 * flow.density * vec3Dot(flow.velocity, flow.velocity)) / ENOUGH_PRESSURE)
   const over = Math.max(1, ...angles.map((angle, i) => (fins[i].steerRange > 0 ? Math.abs(angle) / (fins[i].steerRange * reach) : 0)))
-  return angles.map((angle) => (Number.isFinite(over) ? angle / over : 0))
+  return angles.map((angle, i) => (Number.isFinite(over) ? (angle / over) * fins[i].controlLevel : 0))
 }

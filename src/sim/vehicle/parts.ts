@@ -38,6 +38,8 @@ export interface EngineModule {
   thrustDirection?: Vec3
   /** Max gimbal deflection from nominal (degrees). 0/undefined = fixed engine. */
   gimbalRange?: number
+  /** How fast it gimbals (degrees per second). */
+  gimbalRate?: number
 }
 
 /** A decoupler is the cut point a stage fires to jettison everything below it. */
@@ -60,7 +62,13 @@ export interface FinModule {
   chord: number
   /** Degrees it can turn either way to steer. 0/undefined = fixed fin. */
   steerRange?: number
+  /** How fast it turns (degrees per second). */
+  steerRate?: number
 }
+
+/** Degrees per second, for parts that do not say: a big nozzle is slow to swing, a fin quicker. */
+export const DEFAULT_GIMBAL_RATE = 15
+export const DEFAULT_STEER_RATE = 40
 
 export type PartModule =
   | TankModule

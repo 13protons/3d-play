@@ -219,3 +219,42 @@ describe('VehicleStructure with a real tree', () => {
     expect(s.totalFuel()).toBeCloseTo(2000, 6)
   })
 })
+
+describe('steering parts', () => {
+  const at = { parentInstanceId: null, parentAttachPointId: null, myAttachPointId: 'root', localRotation: [0, 0, 0, 1] as [number, number, number, number], stage: 0, active: true }
+  const craft = (controlLevel?: number) => new VehicleStructure(
+    [{ ...at, instanceId: 'engine', defId: 'engine', localPosition: [0, 0, -5], controlLevel }, { ...at, instanceId: 'fin', defId: 'fin', localPosition: [1, 0, -5], controlLevel }],
+    new Map(([
+      ['engine', { kind: 'engine', maxThrust: 1000, isp: 300, gimbalRange: 5, gimbalRate: 10 }],
+      ['fin', { kind: 'fin', span: 1, chord: 1, steerRange: 15, steerRate: 40 }],
+    ] as [string, PartDefinition['modules'][number]][]).map(([id, module]) => [id, { id, dryMass: 1, inertia: [1, 0, 0, 0, 1, 0, 0, 0, 1], modules: [module] }])),
+  )
+  const DEGREE = Math.PI / 180
+  /** Degrees the thrust leans. */
+  const lean = (one: VehicleStructure) => Math.asin(Math.hypot(...one.netThrustBodyGimbaled(1, [0, 0, 0]).force.slice(0, 2)) / 1000) / DEGREE
+
+  it('swing an engine no faster than it can, no farther than it reaches, and back', () => {
+    const one = craft()
+    one.moveGimbals(1, 0, 0.1)
+    expect(lean(one)).toBeCloseTo(1, 6)
+    one.moveGimbals(1, 0, 10)
+    expect(lean(one)).toBeCloseTo(5, 6)
+    one.moveGimbals(0, 0, 0.2)
+    expect(lean(one)).toBeCloseTo(3, 6)
+  })
+
+  it('turn a fin no faster than it can, and back when nothing steers', () => {
+    const one = craft()
+    one.moveFins([10 * DEGREE], 0.1)
+    expect(one.turnedFins[0] / DEGREE).toBeCloseTo(4, 6)
+    one.moveFins([], 10)
+    expect(one.turnedFins[0]).toBe(0)
+  })
+
+  it('turn by a share of what is asked at a lower control level', () => {
+    const one = craft(0.5)
+    one.moveGimbals(4 * DEGREE, 0, 10)
+    expect(lean(one)).toBeCloseTo(2, 6)
+    expect(one.fins[0].controlLevel).toBe(0.5)
+  })
+})
