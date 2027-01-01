@@ -9,8 +9,10 @@ export const DEFAULT_AIR = 'air-vent'
 const FAR = 6000
 /** Engines and windy parts beyond this many add nothing the ear can pick out. */
 const MOST_PLACES = 9
-/** Distance at which a hit plays at its own level, in metres. */
-const HIT_REACH = 40
+/** Distances up to which engines, rushing air and hits keep their full loudness, in metres. A rocket is deafening well beyond the pad. */
+const ENGINE_REACH = 300
+const AIR_REACH = 60
+const HIT_REACH = 120
 /** Played the moment they are needed, so fetched ahead. */
 const HITS = ['staging-bolts', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
 /** Air thinner than this carries no boom worth hearing. */
@@ -119,9 +121,9 @@ export class CraftSound {
   /** Call when the craft gains or loses parts, or other engines take over. */
   setParts(parts: readonly SoundPart[]) {
     for (const old of [...this.engines, ...this.airs]) this.retire(old)
-    this.engines = loudest(parts, (p) => p.thrust).map(({ part, share }, i) => this.emitter(part, share, i, this.engineFiles, 60, this.longestDelay))
+    this.engines = loudest(parts, (p) => p.thrust).map(({ part, share }, i) => this.emitter(part, share, i, this.engineFiles, ENGINE_REACH, this.longestDelay))
     for (const { loops } of this.engines) for (const name of ['engine-deep', 'engine-body']) loops.get(name)!.gain.connect(this.rumble)
-    this.airs = loudest(parts, (p) => p.drag).map(({ part, share }, i) => this.emitter(part, share, i, this.airFiles, 60, 1))
+    this.airs = loudest(parts, (p) => p.drag).map(({ part, share }, i) => this.emitter(part, share, i, this.airFiles, AIR_REACH, 1))
     for (const { loops } of this.airs) for (const { gain } of loops.values()) gain.connect(this.knock)
   }
 
