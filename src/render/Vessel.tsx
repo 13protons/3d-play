@@ -20,7 +20,7 @@ import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
 import type { FinModule, PartDefinition, PartRender } from '../sim/vehicle/parts'
-import { type Mat3, type Vec3, mat3MulVec } from '../sim/vehicle/mat3'
+import { type Mat3, type Vec3, mat3MulVec, vec3Add } from '../sim/vehicle/mat3'
 import { RENDER_LAYERS } from './renderLayers'
 import { countRender } from './perfCounters'
 import { allFinite } from './finite'
@@ -52,7 +52,7 @@ interface PlacedPart {
   render: PartRender
   meshId?: string
   /** Engine geometry when this part has an engine module. */
-  engine?: { direction: Vec3, stage: number, nozzleZ: number }
+  engine?: { pushesAt: Vec3, direction: Vec3, stage: number, nozzleZ: number }
   fin?: FinModule
 }
 
@@ -88,6 +88,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           fin: def.modules.find((m) => m.kind === 'fin'),
           engine: engineMod && engineMod.kind === 'engine'
             ? {
+                pushesAt: vec3Add(t.position, mat3MulVec(t.rotation, engineMod.position ?? [0, 0, 0])),
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
                 stage: p.stage,
                 nozzleZ: nozzleExitZ(render.length ?? 4, render.radius ?? 1.5),
@@ -100,7 +101,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
 
   // Engine geometry for the debug overlay (body frame).
   const debugEngines = useMemo<DebugEngine[]>(
-    () => placed.filter((p) => p.engine).map((p) => ({ position: p.position, direction: p.engine!.direction, stage: p.engine!.stage })),
+    () => placed.filter((p) => p.engine).map((p) => ({ position: p.engine!.pushesAt, direction: p.engine!.direction, stage: p.engine!.stage })),
     [placed],
   )
 
