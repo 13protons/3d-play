@@ -133,7 +133,8 @@ describe('vehicle worker curves, read late', () => {
 })
 
 describe('vehicle worker planned burn', () => {
-  it('cuts off a multi-part craft on the planned speed change', () => {
+  // The slow one spends several slices of physics on a frame.
+  it.each([60, 20])('cuts off a multi-part craft on the planned speed change, at %i frames a second', (rate) => {
     const lander = moonLanding.vehicles[0]
     send({
       type: 'init',
@@ -148,11 +149,11 @@ describe('vehicle worker planned burn', () => {
     })
     // Settle on a new heading before the engine lights, as a real burn does.
     send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: [-0.8, 0, 0.6] } })
-    for (let i = 1; i <= 1800; i++) send({ type: 'advance', targetTime: i / 60, bodyCurves })
+    for (let i = 1; i <= 30 * rate; i++) send({ type: 'advance', targetTime: i / rate, bodyCurves })
     send({ type: 'set-throttle', value: 1 })
     let remaining = 50
-    for (let i = 1801; i <= 2100 && remaining > 1e-6; i++) {
-      send({ type: 'advance', targetTime: i / 60, bodyCurves, burn: { direction: [-0.8, 0, 0.6], remaining } })
+    for (let i = 30 * rate + 1; i <= 35 * rate && remaining > 1e-6; i++) {
+      send({ type: 'advance', targetTime: i / rate, bodyCurves, burn: { direction: [-0.8, 0, 0.6], remaining } })
       remaining -= trajectories().at(-1)!.burnDeltaV ?? 0
     }
     expect(remaining).toBeCloseTo(0, 6)

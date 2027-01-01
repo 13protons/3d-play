@@ -1,4 +1,10 @@
+import { allFins, steerFins, type Fin } from '../aero/fins'
+import { airLoads } from '../aero/table'
 import type { Quaternion, Vec3 } from './controls'
+import { mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Sub } from './mat3'
+
+/** m/s. shortcut: the same at any height, upgrade when atmospheres have temperatures */
+const SPEED_OF_SOUND = 320
 
 export interface InlineAtmosphere {
   loadRadiusMultiplier: number
@@ -6,6 +12,20 @@ export interface InlineAtmosphere {
   surfaceDensity: number
   scaleHeight: number
   maxAltitude: number
+}
+
+/** How the air turns a craft made of parts, all in its body frame. */
+export interface CraftAir {
+  /** Once measured from the craft's shape; until then `aero` serves. */
+  table?: Float32Array
+  centerOfMass: Vec3
+  /** Where the drag of `aero` pushes. */
+  centerOfPressure: Vec3
+  fins: Fin[]
+  /** Radians each fin is turned by. */
+  finAngles: number[]
+  /** Body-frame twist (N m) for the fins to steer with. */
+  wanted: Vec3
 }
 
 export interface AeroForceInput {
@@ -26,6 +46,7 @@ export interface AeroForceInput {
     referenceLength?: number
     centerOfPressureBody?: Vec3
   }
+  air?: CraftAir
   parent: {
     id: string
     radius: number
@@ -39,15 +60,19 @@ export interface AeroForceInput {
 
 export interface AeroForceOutput {
   forceWorld: Vec3
+  /** About the centre of mass. */
   torqueWorld: Vec3
+  /** Radians each fin is to turn to, to steer as wanted. */
+  finTargets: number[]
   diagnostics: {
     density: number
     dynamicPressure: number
+    mach: number
     altitude: number
     speed: number
     atmosphereVelocityWorld: Vec3
     relativeAirVelocityWorld: Vec3
-    model: 'simple-drag' | 'none'
+    model: 'simple-drag' | 'measured' | 'none'
   }
 }
 
@@ -72,9 +97,11 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   const zero = (density = 0, dynamicPressure = 0): AeroForceOutput => ({
     forceWorld: [0, 0, 0],
     torqueWorld: [0, 0, 0],
+    finTargets: [],
     diagnostics: {
       density,
       dynamicPressure,
+      mach: speed / SPEED_OF_SOUND,
       altitude,
       speed,
       atmosphereVelocityWorld,
@@ -84,30 +111,52 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   })
 
   const { atmosphere } = input.parent
-  if (!input.resources || !input.aero || !atmosphere || speed <= 0) return zero()
+  if (!input.resources || !(input.aero || input.air) || !atmosphere || speed <= 0) return zero()
   if (magnitude(relativePosition) > input.parent.radius * atmosphere.loadRadiusMultiplier) return zero()
 
   const density = exponentialAtmosphereDensity(atmosphere, altitude)
   if (density <= 0) return zero()
 
   const dynamicPressure = 0.5 * density * speed * speed
-  const dragMagnitude = dynamicPressure * input.aero.dragCoefficient * input.aero.referenceArea
-  const direction = scale(relativeAirVelocityWorld, -1 / speed)
-  const forceWorld = scale(direction, dragMagnitude)
+  const plainDrag = () => scale(relativeAirVelocityWorld, -dynamicPressure * (input.aero ? input.aero.dragCoefficient * input.aero.referenceArea : 0) / speed)
+  let forceWorld: Vec3
+  let torqueWorld: Vec3 = [0, 0, 0]
+  let finTargets: number[] = []
+  if (input.air) {
+    const toWorld = mat3FromQuaternion(input.vehicle.orientation)
+    const { table, centerOfMass, centerOfPressure, fins, finAngles, wanted } = input.air
+    const flow = {
+      velocity: mat3MulVec(mat3Transpose(toWorld), relativeAirVelocityWorld),
+      spin: input.vehicle.angularVelocity,
+      centerOfMass,
+      density,
+      speedOfSound: SPEED_OF_SOUND,
+    }
+    const plain = mat3MulVec(mat3Transpose(toWorld), plainDrag())
+    const body = table ? airLoads(table, flow) : { force: plain, torque: vec3Cross(vec3Sub(centerOfPressure, centerOfMass), plain) }
+    finTargets = steerFins(fins, wanted, flow)
+    const finned = allFins(fins, finAngles, flow)
+    forceWorld = mat3MulVec(toWorld, vec3Add(body.force, finned.force))
+    torqueWorld = mat3MulVec(toWorld, vec3Add(body.torque, finned.torque))
+  } else {
+    forceWorld = plainDrag()
+  }
 
-  if (!forceWorld.every(Number.isFinite)) return zero(density, dynamicPressure)
+  if (![...forceWorld, ...torqueWorld].every(Number.isFinite)) return zero(density, dynamicPressure)
 
   return {
     forceWorld,
-    torqueWorld: [0, 0, 0],
+    torqueWorld,
+    finTargets,
     diagnostics: {
       density,
       dynamicPressure,
+      mach: speed / SPEED_OF_SOUND,
       altitude,
       speed,
       atmosphereVelocityWorld,
       relativeAirVelocityWorld,
-      model: 'simple-drag',
+      model: input.air?.table ? 'measured' : 'simple-drag',
     },
   }
 }

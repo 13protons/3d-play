@@ -28,7 +28,7 @@
       "velocity": [-386.45, 167.55, 29629.43],
       "mesh": "cylinder",
       "resources": {
-        "dryMass": 8000,
+        "dryMass": 8200,
         "fuelMass": 120000
       },
       "aero": {
@@ -73,6 +73,50 @@
           "localRotation": [0, 0, 0, 1],
           "stage": 2,
           "active": true
+        },
+        {
+          "instanceId": "strake-1",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [1.697, 1.697, -3.5],
+          "localRotation": [0, 0, 0.382683, 0.92388],
+          "stage": 0,
+          "active": true
+        },
+        {
+          "instanceId": "strake-2",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [-1.697, 1.697, -3.5],
+          "localRotation": [0, 0, 0.92388, 0.382683],
+          "stage": 0,
+          "active": true
+        },
+        {
+          "instanceId": "strake-3",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [-1.697, -1.697, -3.5],
+          "localRotation": [0, 0, 0.92388, -0.382683],
+          "stage": 0,
+          "active": true
+        },
+        {
+          "instanceId": "strake-4",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [1.697, -1.697, -3.5],
+          "localRotation": [0, 0, 0.382683, -0.92388],
+          "stage": 0,
+          "active": true
         }
       ],
       "partDefs": [
@@ -83,7 +127,7 @@
           "inertia": [200000, 0, 0, 0, 200000, 0, 0, 0, 10000],
           "dragArea": 12,
           "modules": [
-            { "kind": "engine", "maxThrust": 2100000, "isp": 300, "thrustSeaLevel": 1850000, "ispSeaLevel": 265, "gimbalRange": 5 },
+            { "kind": "engine", "position": [0, 0, -6], "maxThrust": 2100000, "isp": 300, "thrustSeaLevel": 1850000, "ispSeaLevel": 265, "gimbalRange": 5 },
             { "kind": "tank", "capacity": 90000 }
           ],
           "render": { "shape": "cylinder", "radius": 2, "length": 12, "color": "#b8bcc4" }
@@ -95,7 +139,7 @@
           "inertia": [60000, 0, 0, 0, 60000, 0, 0, 0, 4000],
           "dragArea": 2,
           "modules": [
-            { "kind": "engine", "maxThrust": 600000, "isp": 340, "thrustSeaLevel": 480000, "ispSeaLevel": 270, "gimbalRange": 4 },
+            { "kind": "engine", "position": [0, 0, -4], "maxThrust": 600000, "isp": 340, "thrustSeaLevel": 480000, "ispSeaLevel": 270, "gimbalRange": 4 },
             { "kind": "tank", "capacity": 30000 }
           ],
           "render": { "shape": "cylinder", "radius": 1.6, "length": 8, "color": "#d8dce4" }
@@ -107,9 +151,18 @@
           "inertia": [8000, 0, 0, 0, 8000, 0, 0, 0, 3000],
           "dragArea": 1,
           "modules": [
-            { "kind": "reactionWheel", "torque": [40000, 40000, 20000] }
+            { "kind": "reactionWheel", "torque": [10000, 10000, 5000] }
           ],
           "render": { "shape": "cone", "radius": 1.6, "length": 4, "color": "#e8b060" }
+        }],
+        ["strake", {
+          "id": "strake",
+          "dryMass": 50,
+          "inertia": [100, 0, 0, 0, 100, 0, 0, 0, 2],
+          "modules": [
+            { "kind": "fin", "span": 0.8, "chord": 5 }
+          ],
+          "render": { "shape": "box", "radius": 0.4, "length": 5, "color": "#b8bcc4" }
         }]
       ]
     }

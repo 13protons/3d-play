@@ -36,8 +36,12 @@ export interface EngineModule {
   ispSeaLevel?: number
   /** Thrust axis in the part's local frame; normalized at skeleton build. */
   thrustDirection?: Vec3
+  /** Where the nozzle pushes, from the part's middle (m). The farther from the centre of mass, the better it steers. */
+  position?: Vec3
   /** Max gimbal deflection from nominal (degrees). 0/undefined = fixed engine. */
   gimbalRange?: number
+  /** How fast it gimbals (degrees per second). */
+  gimbalRate?: number
 }
 
 /** A decoupler is the cut point a stage fires to jettison everything below it. */
@@ -52,11 +56,28 @@ export interface ReactionWheelModule {
   torque: Vec3
 }
 
+/** A flat fin: `span` along the part's local +X, outwards, `chord` along its +Z, and the part's origin in its middle. */
+export interface FinModule {
+  kind: 'fin'
+  /** Metres. */
+  span: number
+  chord: number
+  /** Degrees it can turn either way to steer. 0/undefined = fixed fin. */
+  steerRange?: number
+  /** How fast it turns (degrees per second). */
+  steerRate?: number
+}
+
+/** Degrees per second, for parts that do not say: a big nozzle is slow to swing, a fin quicker. */
+export const DEFAULT_GIMBAL_RATE = 15
+export const DEFAULT_STEER_RATE = 40
+
 export type PartModule =
   | TankModule
   | EngineModule
   | DecouplerModule
   | ReactionWheelModule
+  | FinModule
 
 /** Render hint for the part (ignored by physics; consumed by Vessel.tsx). */
 export interface PartRender {

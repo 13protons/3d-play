@@ -152,6 +152,8 @@ export type VehicleWorkerInbound =
       bodyGround?: BodyGround[]
       groundTiles?: TerrainTile[]
     }
+  /** What the air does to the craft while `stage` is its current one, see aero/table.ts. */
+  | { type: 'air-table'; stage: number; table: Float32Array }
   /** `bodyGround` replaces what init said of those bodies, and forgets their tiles, before `tiles` are held. */
   | { type: 'ground'; tiles: TerrainTile[]; bodyGround?: BodyGround[] }
   | {
@@ -220,8 +222,19 @@ export type VehicleWorkerOutbound =
       torqueBody?: [number, number, number]
       /** Ambient pressure ratio (0 = vacuum, 1 = sea level) — debug. */
       pressureRatio?: number
+      /** Pa. */
+      dynamicPressure?: number
+      mach?: number
+      /** Radians between the nose and the way the craft moves through the air. */
+      windAngle?: number
+      /** Whether the loads come from the craft's measured shape, not from simple drag. */
+      airMeasured?: boolean
+      /** Radians each fin is turned by, by part. */
+      finAngles?: [instanceId: string, angle: number][]
       /** Center of pressure (body frame) — debug, for the stability arm. */
       centerOfPressure?: [number, number, number]
+      /** Body-frame point the firing stage's engines push at together. */
+      centerOfThrust?: [number, number, number]
     }
 
 // ---------------------------------------------------------------------------
@@ -260,6 +273,8 @@ export interface PartInstance {
   localRotation: [number, number, number, number]
 
   fuel?: number
+  /** Share (0 to 1, default 1) of what steering asks of it that an engine or fin turns by. Too much wobbles, too little cannot hold. */
+  controlLevel?: number
   temperature?: number
   stage: number
   active: boolean

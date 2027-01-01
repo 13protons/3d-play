@@ -32,7 +32,7 @@ import {
   type Vec3,
 } from './controls'
 import { vehicleDerivatives, type VehicleAero, type VehicleEngine, type VehicleResources } from './dynamics'
-import { exponentialAtmosphereDensity } from './aero'
+import { exponentialAtmosphereDensity, type AeroForceOutput } from './aero'
 import { fuelBurned, fuelLimitedThrottle } from './thrust'
 import { surfaceFrame } from './referenceFrame'
 import { VehicleStructure } from './structure'
@@ -89,6 +89,8 @@ let resources: VehicleResources | undefined
 let engine: VehicleEngine | undefined
 let attitude: VehicleAttitude | undefined
 let aero: VehicleAero | undefined
+/** What the air does to the craft in each stage, once measured. Until then `aero` and the parts' drag areas serve. */
+let airTables = new Map<number, Float32Array>()
 /**
  * The structural model when the craft has propulsion. Source of truth for mass,
  * CoM, inertia, fuel, and net thrust. For legacy single-body scenarios it's the
@@ -116,6 +118,10 @@ let manualHoldTime: Vec3 = [0, 0, 0]
 /** Last reaction-wheel torque actually commanded — published for diagnostics. */
 let commandedTorque: Vec3 = [0, 0, 0]
 let attitudeTarget: AttitudeTarget = { kind: 'manual' }
+/** Where 'damp' keeps the nose, once the craft has nearly stopped turning. */
+let heldForward: Vec3 | null = null
+/** rad/s */
+const NEARLY_STILL = 0.05
 let surfaceContact: SurfaceContact = { type: 'flying' }
 let landedAt = 0
 /** Ground of the bodies that have relief; the others are smooth spheres. */
@@ -126,7 +132,8 @@ let footing: Footing | null = null
 let squareAt = 0
 /** Whether the ground stopped a craft under power in the last step. */
 let heldUp = false
-let aeroForceWorld: Vec3 = [0, 0, 0]
+/** What the air did in the last step; null on the ground. */
+let airLoads: AeroForceOutput | null = null
 
 const LANDING_SPEED_THRESHOLD = 10
 /** Seconds a craft takes to stand square to its ground after touchdown. */
@@ -137,6 +144,8 @@ const SQUARE_UP_SECONDS = 1
  * stretch, and a line across a long arc of a low orbit cuts through the planet.
  */
 const MAX_SLICE_SECONDS = 10
+/** The same while the air can turn the craft: a twist of the air held for longer feeds its swing instead of damping it. */
+const MAX_TURNING_SLICE_SECONDS = 1 / 60
 
 function emitControls(): void {
   postMessage({
@@ -160,7 +169,9 @@ function emitControls(): void {
         ? structure.totalMaxThrust(lastPressureRatio) * throttle
         : 0
       : undefined,
-    aeroForceWorld: shouldEmitAeroForce(aeroForceWorld) ? aeroForceWorld : undefined,
+    aeroForceWorld: airLoads && shouldEmitAeroForce(airLoads.forceWorld) ? airLoads.forceWorld : undefined,
+    ...(airLoads && airLoads.diagnostics.density > 0 && airReadings(airLoads)),
+    finAngles: structure?.turnedFins.map((angle, i): [string, number] => [structure!.fins[i].instanceId, angle]),
     currentStage: structure?.currentStage,
     canStage: structure?.canStage(),
     stages: structure?.stageSummaries(),
@@ -170,8 +181,31 @@ function emitControls(): void {
     thrustBody: structure ? thrustForceBody : undefined,
     torqueBody: structure ? thrustTorqueBody : undefined,
     pressureRatio: structure ? lastPressureRatio : undefined,
-    centerOfPressure: structure && structure.dragArea > 0 ? structure.centerOfPressure : undefined,
+    centerOfPressure: centerOfPressure(),
+    centerOfThrust: structure?.centerOfThrust,
   })
+}
+
+function airReadings({ diagnostics: { dynamicPressure, mach, speed, relativeAirVelocityWorld, model } }: AeroForceOutput) {
+  const nose = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
+  return {
+    dynamicPressure,
+    mach,
+    windAngle: speed > 0 ? Math.acos(Math.max(-1, Math.min(1, vec3Dot(nose, relativeAirVelocityWorld) / speed))) : 0,
+    airMeasured: model === 'measured',
+  }
+}
+
+/** Where along the craft the air pushes it aside, for the debug overlay. */
+function centerOfPressure(): Vec3 | undefined {
+  if (!structure || !airLoads) return undefined
+  const toBody = mat3Transpose(mat3FromQuaternion(orientation))
+  const [x, y, z] = mat3MulVec(toBody, airLoads.forceWorld)
+  const [turnX, turnY] = mat3MulVec(toBody, airLoads.torqueWorld)
+  const aside = x * x + y * y
+  // Flying straight into the wind, nothing pushes aside.
+  if (aside < 1e-4 * z * z || aside === 0) return undefined
+  return [0, 0, lastCenterOfMass[2] + (turnY * x - turnX * y) / aside]
 }
 
 function emitCurves(prevTime: number, prevState: Float64Array, burnDeltaV?: number): void {
@@ -218,6 +252,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     engine = msg.engine
     attitude = msg.attitude
     aero = msg.aero
+    airTables = new Map()
 
     // Build the structural model. An authored part tree wins; otherwise, a
     // powered craft gets a degenerate 1-part structure that reproduces the
@@ -260,12 +295,13 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     angularVelocity = [0, 0, 0]
     manualTorque = [0, 0, 0]
     manualHoldTime = [0, 0, 0]
+    heldForward = null
     attitudeTarget = { kind: 'manual' }
     surfaceContact = { type: 'flying' }
     landedAt = 0
     footing = null
     squareAt = 0
-    aeroForceWorld = [0, 0, 0]
+    airLoads = null
     reliefs = new Map()
     setBodyGround(msg.bodyGround ?? [])
     holdGround(msg.groundTiles ?? [])
@@ -333,6 +369,8 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     emitControls()
   }
 
+  if (msg.type === 'air-table') airTables.set(msg.stage, msg.table)
+
   if (msg.type === 'ground') {
     setBodyGround(msg.bodyGround ?? [])
     holdGround(msg.tiles)
@@ -397,12 +435,16 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
 
     const startTime = simTime
     const startState = new Float64Array(stateVec)
-    const slices = Math.ceil((targetTime - startTime) / MAX_SLICE_SECONDS)
+    const turns = structure && !shouldStabilizeAngularVelocityForWarp(warpRate) && (airTables.has(structure.currentStage) || structure.fins.length > 0)
+    const length = turns ? MAX_TURNING_SLICE_SECONDS : MAX_SLICE_SECONDS
+    // A frame of just about one slice is one: the sliver left over would fly without air.
+    const slices = Math.max(1, Math.ceil((targetTime - startTime) / length - 1e-6))
     let burnDeltaV: number | undefined
     for (let i = 1; i <= slices; i++) {
-      const sliceEnd = i === slices ? targetTime : startTime + i * MAX_SLICE_SECONDS
-      // A planned burn only runs at 1x warp, where a frame is a single slice.
-      burnDeltaV = advanceSlice(msg, stateVec, sliceEnd)
+      const sliceEnd = i === slices ? targetTime : startTime + i * length
+      const burn = msg.burn && { ...msg.burn, remaining: msg.burn.remaining - (burnDeltaV ?? 0) }
+      const delivered = advanceSlice({ ...msg, burn }, stateVec, sliceEnd)
+      if (delivered !== undefined) burnDeltaV = (burnDeltaV ?? 0) + delivered
     }
     const relief = reliefs.get(parentId)
     const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
@@ -423,8 +465,10 @@ function advanceSlice(
   const prevState = new Float64Array(stateVec)
   const elapsedSeconds = targetTime - simTime
   manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
-  aeroForceWorld = [0, 0, 0]
+  airLoads = null
   heldUp = false
+  if (attitudeTarget.kind !== 'damp' || manualTorque[0] || manualTorque[1] || surfaceContact.type !== 'flying') heldForward = null
+  else if (!heldForward && Math.hypot(angularVelocity[0], angularVelocity[1]) < NEARLY_STILL) heldForward = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
 
   if (surfaceContact.type === 'flying') {
     const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
@@ -469,6 +513,9 @@ function advanceSlice(
   thrustTorqueBody = [0, 0, 0]
   inertiaTensorStep = undefined
   inertiaInverseStep = undefined
+  const desired = attitude
+    ? desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity])
+    : ([0, 0, 0] as Vec3)
   if (structure) {
     const agg = structure.aggregate()
     lastCenterOfMass = agg.centerOfMass
@@ -493,11 +540,9 @@ function advanceSlice(
     // mount point, and the integrator + reaction wheels take it from there. The
     // deflection range is the only limit; a centered engine has no moment arm,
     // so the solve yields no deflection and the craft just steers with wheels.
-    const desired = attitude
-      ? desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity])
-      : ([0, 0, 0] as Vec3)
     const { gx, gy } = structure.solveGimbal(agg.centerOfMass, effectiveThrottle, desired[0], desired[1], pressureRatio)
-    const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, gx, gy, pressureRatio)
+    structure.moveGimbals(gx, gy, elapsedSeconds)
+    const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, pressureRatio)
     thrustForceBody = thrust.force
     thrustTorqueBody = thrust.torque
 
@@ -580,6 +625,11 @@ function advanceSlice(
     ? { ...aero, referenceArea: structure.dragArea }
     : aero
 
+  // The fins do what the engines leave. Nothing steers under warp.
+  const finTorque = shouldStabilizeAngularVelocityForWarp(warpRate) || !attitude
+    ? [0, 0, 0] as Vec3
+    : vec3Sub(desired, thrustTorqueBody)
+
   const deriv = vehicleDerivatives({
     gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
     parentId,
@@ -588,12 +638,20 @@ function advanceSlice(
     resources,
     engine,
     aero: stepAero,
+    air: structure ? {
+      table: airTables.get(structure.currentStage),
+      centerOfMass: lastCenterOfMass,
+      centerOfPressure: structure.dragArea > 0 ? structure.centerOfPressure : lastCenterOfMass,
+      fins: structure.fins,
+      finAngles: structure.turnedFins,
+      wanted: finTorque,
+    } : undefined,
     orientation,
     angularVelocity,
     throttle: effectiveThrottle,
     simTime,
-    onAeroForce: (force) => {
-      aeroForceWorld = force
+    onAeroForce: (loads) => {
+      airLoads = loads
     },
     // Spine path: net thrust force + current mass from the structure.
     thrustBodyForce: structure ? thrustForceBody : undefined,
@@ -601,9 +659,8 @@ function advanceSlice(
   })
 
   advanceTo(stateVec, simTime, targetTime, deriv, 1e-10)
-  // Aerodynamic torque: drag acts at the center of pressure, so its offset from
-  // the CoM (rotated into the body frame) gives a torque that weathervanes the
-  // craft prograde when the CoP is behind the CoM, or tumbles it when ahead.
+  // Set by onAeroForce, which the compiler does not see.
+  structure?.moveFins((airLoads as AeroForceOutput | null)?.finTargets ?? [], elapsedSeconds)
   advanceAttitude(elapsedSeconds, vec3Add(thrustTorqueBody, aeroTorqueBody()), inertiaTensorStep, inertiaInverseStep)
   // Burn the propellant this step consumed and drop the vehicle's mass to
   // match (the rocket equation in action).
@@ -792,17 +849,9 @@ function squareUp({ spin }: Relief, { normal }: Footing, share: number): void {
   orientation = rotateOrientationAroundWorldAxis(orientation, axis, angle * Math.min(1, share))
 }
 
-/**
- * Aerodynamic torque in the body frame: drag (a world-frame force) acting at the
- * center of pressure produces (CoP − CoM) × F about the CoM. Zero without a
- * structural aero model. The drag force was captured during the last derivative
- * evaluation; rotate it into the body frame for the (body-frame) attitude step.
- */
+/** Twist of the air about the centre of mass in the last step, in the body frame. */
 function aeroTorqueBody(): Vec3 {
-  if (!structure || structure.dragArea <= 0) return [0, 0, 0]
-  const arm = vec3Sub(structure.centerOfPressure, lastCenterOfMass)
-  const forceBody = mat3MulVec(mat3Transpose(mat3FromQuaternion(orientation)), aeroForceWorld)
-  return vec3Cross(arm, forceBody)
+  return airLoads ? mat3MulVec(mat3Transpose(mat3FromQuaternion(orientation)), airLoads.torqueWorld) : [0, 0, 0]
 }
 
 /**
@@ -879,16 +928,17 @@ function desiredControlTorque(currentOrientation: Quaternion, currentAngularVelo
 
   // Autopilot's hold torque (none in plain manual mode).
   let base: Vec3 = [0, 0, 0]
-  if (attitudeTarget.kind === 'damp') {
-    base = angularVelocityDampingTorque({
+  const targetForward = attitudeTarget.kind === 'seek-forward' ? attitudeTarget.vector : heldForward
+  if (targetForward) {
+    base = forwardDirectionHoldTorque({
+      currentOrientation,
+      targetForward,
       angularVelocity: currentAngularVelocity,
       maxTorque,
       momentOfInertia: attitude.momentOfInertia,
     })
-  } else if (attitudeTarget.kind === 'seek-forward') {
-    base = forwardDirectionHoldTorque({
-      currentOrientation,
-      targetForward: attitudeTarget.vector,
+  } else if (attitudeTarget.kind === 'damp') {
+    base = angularVelocityDampingTorque({
       angularVelocity: currentAngularVelocity,
       maxTorque,
       momentOfInertia: attitude.momentOfInertia,

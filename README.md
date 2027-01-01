@@ -44,9 +44,10 @@ npm run check   # types, lint, tests
 npm run build
 ```
 
-- `src/sim/`: physics, run in two web workers (planets, vehicle). No rendering code.
-- `src/state/`: Zustand stores, and `bridge.ts`, which owns the clock and drives both workers.
+- `src/sim/`: physics, run in web workers: planets, vehicle, terrain, and one that measures the air on a craft. No rendering code.
+- `src/state/`: Zustand stores, and `bridge.ts`, which owns the clock and drives the workers.
 - `src/render/`, `src/ui/`: the 3D scene and the HUD.
 - `public/data/`: scenarios and bodies as JSON.
+- [`.claude/skills/self-review`](.claude/skills/self-review/SKILL.md): the seven reviews a branch gets before it merges.
 - [`src/parts/README.md`](src/parts/README.md): making rocket parts.
 - [`notes/00-overview.md`](notes/00-overview.md): architecture; [`notes/playable-roadmap.md`](notes/playable-roadmap.md): what's next.

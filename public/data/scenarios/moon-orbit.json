@@ -87,6 +87,7 @@
             "modules": [
               {
                 "kind": "engine",
+                "position": [0, 0, -4],
                 "maxThrust": 600000,
                 "isp": 340,
                 "thrustSeaLevel": 480000,
@@ -117,7 +118,7 @@
             "modules": [
               {
                 "kind": "reactionWheel",
-                "torque": [40000, 40000, 20000]
+                "torque": [10000, 10000, 5000]
               }
             ],
             "render": {

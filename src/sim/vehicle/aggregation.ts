@@ -16,7 +16,8 @@
  * frame; the worker rotates net force into the world by the craft orientation.
  */
 
-import type { PartDefinition } from './parts'
+import type { Fin } from '../aero/fins'
+import { DEFAULT_GIMBAL_RATE, DEFAULT_STEER_RATE, type PartDefinition } from './parts'
 import type { PartInstance } from '../types'
 import {
   type Mat3,
@@ -71,6 +72,10 @@ export interface EngineTerm {
   stage: number
   /** Max gimbal deflection from nominal (radians). 0 = fixed. */
   gimbalRange: number
+  /** Radians per second. */
+  gimbalRate?: number
+  /** See PartInstance. */
+  controlLevel?: number
 }
 
 /**
@@ -85,6 +90,7 @@ export interface DrySkeleton {
   dryInertiaOrigin: Mat3
   tanks: TankTerm[]
   engines: EngineTerm[]
+  fins: Fin[]
   /** Sum of reaction-wheel torque per body axis. */
   reactionWheelTorque: Vec3
   /** Total drag reference area of the active parts (m²). */
@@ -192,6 +198,7 @@ export function buildSkeleton(
   let areaFirstMoment: Vec3 = [0, 0, 0]
   const tanks: TankTerm[] = []
   const engines: EngineTerm[] = []
+  const fins: Fin[] = []
 
   for (const part of parts) {
     if (!part.active) continue
@@ -199,6 +206,7 @@ export function buildSkeleton(
     const transform = transforms.get(part.instanceId)
     if (!def || !transform) continue
     const { position, rotation } = transform
+    const controlLevel = Math.min(1, Math.max(0, part.controlLevel ?? 1))
 
     dryMass += def.dryMass
     dryFirstMoment = vec3Add(dryFirstMoment, vec3Scale(position, def.dryMass))
@@ -221,7 +229,7 @@ export function buildSkeleton(
       } else if (mod.kind === 'engine') {
         engines.push({
           instanceId: part.instanceId,
-          position,
+          position: mod.position ? vec3Add(position, mat3MulVec(rotation, mod.position)) : position,
           direction: mat3MulVec(rotation, normalizeOrDefault(mod.thrustDirection ?? DEFAULT_THRUST_DIRECTION, DEFAULT_THRUST_DIRECTION)),
           maxThrust: mod.maxThrust,
           isp: mod.isp,
@@ -229,6 +237,21 @@ export function buildSkeleton(
           ispSeaLevel: mod.ispSeaLevel,
           stage: part.stage,
           gimbalRange: mod.gimbalRange !== undefined ? (mod.gimbalRange * Math.PI) / 180 : 0,
+          gimbalRate: ((mod.gimbalRate ?? DEFAULT_GIMBAL_RATE) * Math.PI) / 180,
+          controlLevel,
+        })
+      } else if (mod.kind === 'fin' && mod.span > 0 && mod.chord > 0) {
+        fins.push({
+          instanceId: part.instanceId,
+          position,
+          out: mat3MulVec(rotation, [1, 0, 0]),
+          normal: mat3MulVec(rotation, [0, 1, 0]),
+          forward: mat3MulVec(rotation, [0, 0, 1]),
+          span: mod.span,
+          chord: mod.chord,
+          steerRange: ((mod.steerRange ?? 0) * Math.PI) / 180,
+          steerRate: ((mod.steerRate ?? DEFAULT_STEER_RATE) * Math.PI) / 180,
+          controlLevel,
         })
       } else if (mod.kind === 'reactionWheel') {
         reactionWheelTorque = vec3Add(reactionWheelTorque, mod.torque)
@@ -237,7 +260,7 @@ export function buildSkeleton(
   }
 
   const centerOfPressure: Vec3 = dragArea > 0 ? vec3Scale(areaFirstMoment, 1 / dragArea) : [0, 0, 0]
-  return { dryMass, dryFirstMoment, dryInertiaOrigin, tanks, engines, reactionWheelTorque, dragArea, centerOfPressure }
+  return { dryMass, dryFirstMoment, dryInertiaOrigin, tanks, engines, fins, reactionWheelTorque, dragArea, centerOfPressure }
 }
 
 /**
@@ -300,7 +323,7 @@ export function deflectDirection(dir: Vec3, gx: number, gy: number): Vec3 {
 }
 
 /** Clamp a gimbal command's magnitude to `range` (radians), preserving direction. */
-function clampGimbal(gx: number, gy: number, range: number): [number, number] {
+export function clampGimbal(gx: number, gy: number, range: number): [number, number] {
   const mag = Math.hypot(gx, gy)
   if (mag <= range || mag === 0) return [gx, gy]
   const k = range / mag

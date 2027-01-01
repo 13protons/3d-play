@@ -397,3 +397,19 @@ describe('atmospheric engine performance', () => {
     expect(vac.force[2]).toBeCloseTo(2000, 6)
   })
 })
+
+describe('fins', () => {
+  const fin = (id: string, span: number, chord: number): PartDefinition => ({ id, dryMass: 10, inertia: MAT3_ZERO, modules: [{ kind: 'fin', span, chord }] })
+
+  it('are left out without a size, which would leave the whole craft without air', () => {
+    const skeleton = buildSkeleton([part({ instanceId: 'a', defId: 'good' }), part({ instanceId: 'b', defId: 'flat' }), part({ instanceId: 'c', defId: 'unsized' })],
+      defs(fin('good', 1, 2), fin('flat', 1, 0), fin('unsized', undefined as unknown as number, 2)))
+    expect(skeleton.fins.map(({ instanceId }) => instanceId)).toEqual(['a'])
+    expect(skeleton.dryMass).toBe(30)
+  })
+
+  it('have a control level from none to full', () => {
+    const levels = [-1, 0.3, 7, undefined].map((controlLevel, i) => part({ instanceId: `${i}`, defId: 'good', controlLevel }))
+    expect(buildSkeleton(levels, defs(fin('good', 1, 2))).fins.map(({ controlLevel }) => controlLevel)).toEqual([0, 0.3, 1, 1])
+  })
+})

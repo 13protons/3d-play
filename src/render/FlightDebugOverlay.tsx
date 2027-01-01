@@ -2,7 +2,7 @@
  * Live flight-debug overlay for a multi-part craft. Rendered as a child of the
  * Vessel's group, so it inherits the orientation rotation and the vehicle render
  * layer; everything here is in the body frame, positioned relative to the center
- * of mass. The thrust/drag rays are scaled by magnitude (shared scale, so thrust vs drag is
+ * of mass. The thrust and air rays are scaled by magnitude (shared scale, so they are
  * directly comparable); torque has its own scale. Lengths are capped so an
  * extreme value can't shoot off to infinity. Exact magnitudes live in the panel.
  *
@@ -10,12 +10,14 @@
  * cadence so refreshing the vectors doesn't re-render the whole Vessel tree.
  */
 
+import { DebugMarker } from './DebugMarker'
+import { COLORS } from './flightDebugColors'
 import { WebGPULine } from './WebGPULine'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useThrottledRender } from '../ui/useThrottledRender'
 import { type Mat3, type Quaternion, type Vec3, mat3FromQuaternion, mat3MulVec, mat3Transpose } from '../sim/vehicle/mat3'
 
-/** An engine's mount + nominal thrust axis (body frame) and its staging group. */
+/** Where an engine pushes + nominal thrust axis (body frame) and its staging group. */
 export interface DebugEngine {
   position: Vec3
   direction: Vec3
@@ -27,20 +29,8 @@ interface FlightDebugOverlayProps {
   engines: DebugEngine[]
 }
 
-const COLORS = {
-  com: '#ffffff',
-  cop: '#ff4df8',
-  axisX: '#ff6b6b',
-  axisY: '#7dff7a',
-  axisZ: '#5ecbff',
-  engine: '#ffcd70',
-  thrust: '#ff8a18',
-  torque: '#c08bff',
-  drag: '#ff4df8',
-}
-
 const AXIS_LEN = 40
-/** Newtons per metre (shared by thrust + drag so their lengths compare). */
+/** Newtons per metre (shared by thrust + air so their lengths compare). */
 const FORCE_PER_UNIT = 26_000
 /** N·m per metre for the torque ray. */
 const TORQUE_PER_UNIT = 22_500
@@ -66,7 +56,7 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
 
   const com = controls.centerOfMass ?? [0, 0, 0]
   const stage = controls.currentStage ?? 0
-  const dragBody = controls.aeroForceWorld ? worldToBody(controls.aeroForceWorld, controls.orientation) : undefined
+  const airBody = controls.aeroForceWorld ? worldToBody(controls.aeroForceWorld, controls.orientation) : undefined
 
   // Body point relative to the CoM (which sits at the origin).
   const at = (p: Vec3): [number, number, number] => [
@@ -83,33 +73,31 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
   }
   // Magnitude-scaled ray: length = |v| / perUnit, capped. Tiny force → tiny ray,
   // none → nothing, so the lengths read as actual relative magnitudes.
-  const scaledRay = (v: Vec3 | undefined, perUnit: number): [number, number, number][] | null => {
+  const scaledRay = (v: Vec3 | undefined, perUnit: number, from = origin): [number, number, number][] | null => {
     if (!v) return null
     const m = Math.hypot(v[0], v[1], v[2])
     const u = norm(v)
     if (!u || !(m > 0)) return null
     const len = Math.min(m / perUnit, MAX_RAY_LEN)
-    return [origin, [u[0] * len, u[1] * len, u[2] * len]]
+    return [from, [from[0] + u[0] * len, from[1] + u[1] * len, from[2] + u[2] * len]]
   }
 
-  const thrustRay = scaledRay(controls.thrustBody, FORCE_PER_UNIT)
+  // Each force starts where it pushes.
+  const thrustFrom = controls.centerOfThrust && at(controls.centerOfThrust)
+  const thrustRay = scaledRay(controls.thrustBody, FORCE_PER_UNIT, thrustFrom)
   const torqueRay = scaledRay(controls.torqueBody, TORQUE_PER_UNIT)
-  const dragRay = scaledRay(dragBody, FORCE_PER_UNIT)
+  const airRay = scaledRay(airBody, FORCE_PER_UNIT, controls.centerOfPressure && at(controls.centerOfPressure))
 
   return (
     <group>
-      <mesh>
-        <sphereGeometry args={[2.7, 12, 8]} />
-        <meshBasicMaterial color={COLORS.com} depthTest={false} />
-      </mesh>
-      {/* Center of pressure: drag acts here; its offset from the CoM (origin) is
+      <DebugMarker position={origin} label="CoM mass" color={COLORS.com} />
+      {/* Center of pressure: the air pushes here; its offset from the CoM (origin) is
           the stability arm — behind the CoM weathervanes, ahead tumbles. */}
       {controls.centerOfPressure && (
-        <mesh position={at(controls.centerOfPressure)}>
-          <sphereGeometry args={[2.3, 12, 8]} />
-          <meshBasicMaterial color={COLORS.cop} depthTest={false} />
-        </mesh>
+        <DebugMarker position={at(controls.centerOfPressure)} label="CoP air" color={COLORS.air} side="left" />
       )}
+      {/* Center of thrust: the farther from the CoM, the better the nozzles steer. */}
+      {thrustFrom && <DebugMarker position={thrustFrom} label="CoT thrust" color={COLORS.thrust} side="left" />}
       <WebGPULine points={[[-AXIS_LEN, 0, 0], [AXIS_LEN, 0, 0]]} color={COLORS.axisX} lineWidth={1.5} depthTest={false} depthWrite />
       <WebGPULine points={[[0, -AXIS_LEN, 0], [0, AXIS_LEN, 0]]} color={COLORS.axisY} lineWidth={1.5} depthTest={false} depthWrite />
       <WebGPULine points={[[0, 0, -AXIS_LEN], [0, 0, AXIS_LEN]]} color={COLORS.axisZ} lineWidth={1.5} depthTest={false} depthWrite />
@@ -118,10 +106,7 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
         const dir = dirRay(e.direction, 20)
         return (
           <group key={i} position={at(e.position)}>
-            <mesh>
-              <sphereGeometry args={[3.3, 12, 8]} />
-              <meshBasicMaterial color={COLORS.engine} depthTest={false} transparent opacity={e.stage === stage ? 1 : 0.4} />
-            </mesh>
+            <DebugMarker position={origin} label={`Engine S${e.stage}`} color={COLORS.engine} opacity={e.stage === stage ? 1 : 0.5} />
             {dir && <WebGPULine points={dir} color={COLORS.engine} lineWidth={1} depthTest={false} depthWrite />}
           </group>
         )
@@ -129,7 +114,7 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
 
       {thrustRay && <WebGPULine points={thrustRay} color={COLORS.thrust} lineWidth={3} depthTest={false} depthWrite />}
       {torqueRay && <WebGPULine points={torqueRay} color={COLORS.torque} lineWidth={3} depthTest={false} depthWrite />}
-      {dragRay && <WebGPULine points={dragRay} color={COLORS.drag} lineWidth={3} depthTest={false} depthWrite />}
+      {airRay && <WebGPULine points={airRay} color={COLORS.air} lineWidth={3} depthTest={false} depthWrite />}
     </group>
   )
 }

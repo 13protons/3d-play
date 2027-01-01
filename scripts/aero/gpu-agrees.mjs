@@ -1,0 +1,53 @@
+// Fails unless the graphics card measures a craft as the processor does; run it after changing measure.ts or measureGpu.ts.
+// Usage, with `npm run dev` running: node scripts/aero/gpu-agrees.mjs [url, default http://localhost:5173]
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const url = process.argv[2] ?? 'http://localhost:5173'
+const chromePath = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+/** Runs in the page, on the game's own modules. Returns the largest difference for each kind of load, as a share of its largest value. */
+async function compare() {
+  const [{ measure }, { measureGpu }, { craftShapes }, { COLUMNS }] = await Promise.all(
+    ['measure', 'measureGpu', 'shapes', 'table'].map((name) => import(`/src/sim/aero/${name}.ts`)))
+  const { vehicles: [{ parts, partDefs }] } = await (await fetch('/data/scenarios/two-stage-ascent.json')).json()
+  const [{ triangles }] = await craftShapes(parts, partDefs)
+  const device = await (await navigator.gpu.requestAdapter()).requestDevice()
+  const [card, processor] = [await measureGpu(device, triangles), measure(triangles)]
+  // Axes together, as the twist about the length of a round craft is next to nothing.
+  const kindOf = (column) => `${column < 6 ? 'windward' : column < 12 ? 'sheltered' : column < 30 ? 'spin' : 'lengthwise'} ${column < 30 && column % 6 < 3 ? 'push' : 'twist'}`
+  const kinds = {}
+  card.forEach((value, i) => {
+    const kind = kinds[kindOf(i % COLUMNS)] ??= { off: 0, most: 0 }
+    kind.off = Math.max(kind.off, Math.abs(value - processor[i]))
+    kind.most = Math.max(kind.most, Math.abs(processor[i]))
+  })
+  return Object.entries(kinds).map(([kind, { off, most }]) => [kind, off / most])
+}
+
+const folder = mkdtempSync(join(tmpdir(), 'gpu-agrees-'))
+const chrome = spawn(chromePath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${folder}`, '--enable-unsafe-webgpu', '--no-first-run', url])
+const cap = setTimeout(() => { console.error('No answer within a minute'); process.exitCode = 1; chrome.kill() }, 60_000)
+chrome.once('exit', () => { clearTimeout(cap); rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) })
+try {
+  const port = await new Promise((resolve) => chrome.stderr.on('data', (text) => { const found = /127\.0\.0\.1:(\d+)/.exec(text); if (found) resolve(found[1]) }))
+  let page
+  while (!page?.url.startsWith(url)) {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(({ type }) => type === 'page')
+  }
+  const socket = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((resolve) => { socket.onopen = resolve })
+  const answer = new Promise((resolve) => { socket.onmessage = ({ data }) => resolve(JSON.parse(data).result) })
+  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(${compare})()`, awaitPromise: true, returnByValue: true } }))
+  const { result, exceptionDetails } = await answer
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+  for (const [kind, off] of result.value) console.log(`${kind}: ${(off * 100).toFixed(2)}% apart at most`)
+  if (!result.value.every(([, off]) => off < 0.02)) process.exitCode = 1
+} catch (error) {
+  console.error(error)
+  process.exitCode = 1
+}
+chrome.kill()

@@ -19,6 +19,7 @@ import {
   type VehicleAggregate,
   aggregate,
   buildSkeleton,
+  clampGimbal,
   effectiveIsp,
   effectiveThrust,
   netThrust,
@@ -27,9 +28,10 @@ import {
   solveGimbalForTorque,
 } from './aggregation'
 import { nozzleExitZ } from './nozzle'
+import type { Fin } from '../aero/fins'
 import type { PartDefinition } from './parts'
 import type { PartInstance, StageSummary } from '../types'
-import type { Vec3 } from './mat3'
+import { vec3Add, vec3Scale, type Vec3 } from './mat3'
 import { deltaVBudget } from './thrust'
 
 export type { StageSummary }
@@ -51,6 +53,9 @@ export class VehicleStructure {
   private skeleton: DrySkeleton
   /** Current propellant per tank instance id. */
   private fuel: Map<string, number>
+  /** How far each engine is gimbaled and each fin turned now, by instance id; nothing if straight. */
+  private gimbals = new Map<string, [number, number]>()
+  private finAngles = new Map<string, number>()
   /** Memoized mass properties; invalidated whenever fuel or the skeleton changes. The worker
    *  calls aggregate() several times per step (thrust, MoI, ground clearance), so caching it
    *  between mutations avoids recomputing the same result. */
@@ -138,6 +143,10 @@ export class VehicleStructure {
     return this.skeleton.tanks.filter((t) => t.stage === this.currentStage)
   }
 
+  get fins(): Fin[] {
+    return this.skeleton.fins
+  }
+
   /** Summed reaction-wheel torque per body axis. */
   get reactionWheelTorque(): Vec3 {
     return this.skeleton.reactionWheelTorque
@@ -190,9 +199,47 @@ export class VehicleStructure {
     return solveGimbalForTorque(this.engines, centerOfMass, throttle, desiredX, desiredY, pressureRatio)
   }
 
-  /** Net thrust with a gimbal command applied to the firing engines. */
-  netThrustBodyGimbaled(throttle: number, centerOfMass: Vec3, gx: number, gy: number, pressureRatio = 0): ThrustResult {
-    return netThrustGimbaled(this.engines, centerOfMass, throttle, gx, gy, pressureRatio)
+  /** Where the firing engines push together, or undefined if the stage has none. */
+  get centerOfThrust(): Vec3 | undefined {
+    const total = this.engines.reduce((sum, { maxThrust }) => sum + maxThrust, 0)
+    if (!total) return undefined
+    return this.engines.reduce<Vec3>((sum, { position, maxThrust }) => vec3Add(sum, vec3Scale(position, maxThrust / total)), [0, 0, 0])
+  }
+
+  /** Swings the firing engines towards a gimbal command, as far as they get in `seconds`. */
+  moveGimbals(gx: number, gy: number, seconds: number): void {
+    for (const { instanceId, gimbalRange, gimbalRate = Infinity, controlLevel = 1 } of this.engines) {
+      const [x, y] = this.gimbals.get(instanceId) ?? [0, 0]
+      const [toX, toY] = clampGimbal(gx, gy, gimbalRange)
+      const [dx, dy] = clampGimbal(toX * controlLevel - x, toY * controlLevel - y, gimbalRate * seconds)
+      this.gimbals.set(instanceId, [x + dx, y + dy])
+    }
+  }
+
+  /** Net thrust with the firing engines gimbaled as they are now. */
+  netThrustBodyGimbaled(throttle: number, centerOfMass: Vec3, pressureRatio = 0): ThrustResult {
+    let [force, torque]: Vec3[] = [[0, 0, 0], [0, 0, 0]]
+    for (const engine of this.engines) {
+      const [gx, gy] = this.gimbals.get(engine.instanceId) ?? [0, 0]
+      const one = netThrustGimbaled([engine], centerOfMass, throttle, gx, gy, pressureRatio)
+      force = vec3Add(force, one.force)
+      torque = vec3Add(torque, one.torque)
+    }
+    return { force, torque }
+  }
+
+  /** Radians each of `fins` is turned by now. */
+  get turnedFins(): number[] {
+    return this.fins.map(({ instanceId }) => this.finAngles.get(instanceId) ?? 0)
+  }
+
+  /** Turns the fins towards `targets`, or straight without them, as far as they get in `seconds`. */
+  moveFins(targets: number[], seconds: number): void {
+    this.fins.forEach(({ instanceId, steerRate }, i) => {
+      const angle = this.finAngles.get(instanceId) ?? 0
+      const most = steerRate * seconds
+      this.finAngles.set(instanceId, angle + Math.max(-most, Math.min(most, (targets[i] ?? 0) - angle)))
+    })
   }
 
   /**

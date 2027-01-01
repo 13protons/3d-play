@@ -59,6 +59,7 @@ export function SceneEditor() {
       const scenario = resolveScene(d, metaRef.current)
       if (!(await startSimWithScenario(scenario))) return
       useModeStore.getState().enterFlight(d.id)
+      useModeStore.getState().setActiveView('orbital')
       pauseSim()
       setPaused(true)
       if (pose) {

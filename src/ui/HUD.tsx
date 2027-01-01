@@ -17,6 +17,7 @@ import { attitudeDiagnostics, type AttitudeAxisDiagnostic } from './attitudeDiag
 import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
 import { TooltipOverlay } from './Tooltip'
+import { COLORS } from '../render/flightDebugColors'
 import type { BodyMeta, VehicleControlMeta } from '../state/trajectories'
 import { groundUnder } from '../state/terrain'
 import { toBodyFixed } from '../sim/terrain/bodyFrame'
@@ -577,15 +578,23 @@ function StagingPanel({ control }: { control: VehicleControlMeta }) {
 function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
   const mag = (v?: [number, number, number]): number => (v ? Math.hypot(v[0], v[1], v[2]) : 0)
   const com = control.centerOfMass
-  const rows: { label: string; value: string }[] = [
+  const cop = control.centerOfPressure
+  const cot = control.centerOfThrust
+  const rows: { label: string; value: string; color?: string }[] = [
     { label: 'THROTTLE', value: `${Math.round(control.throttle * 100)}%` },
-    { label: 'THRUST', value: `${thousands(mag(control.thrustBody))} N` },
+    { label: 'THRUST', value: `${thousands(mag(control.thrustBody))} N`, color: COLORS.thrust },
     { label: 'ISP', value: control.isp !== undefined ? `${thousands(control.isp)} s` : '—' },
     { label: 'PRESS', value: control.pressureRatio !== undefined ? `${(control.pressureRatio * 100).toFixed(1)}%` : '—' },
-    { label: 'TORQUE', value: `${thousands(mag(control.torqueBody))} N·m` },
+    { label: 'TORQUE', value: `${thousands(mag(control.torqueBody))} N·m`, color: COLORS.torque },
     { label: 'ω', value: `${(mag(control.angularVelocity) * 180 / Math.PI).toFixed(2)} °/s` },
-    { label: 'DRAG', value: `${thousands(mag(control.aeroForceWorld))} N` },
-    { label: 'CoM', value: com ? `${com[2].toFixed(2)} m` : '—' },
+    { label: 'AIR FORCE', value: `${thousands(mag(control.aeroForceWorld))} N`, color: COLORS.air },
+    { label: 'DYN PRESS', value: control.dynamicPressure !== undefined ? `${(control.dynamicPressure / 1000).toFixed(1)} kPa` : '—' },
+    { label: 'MACH', value: control.mach !== undefined ? control.mach.toFixed(2) : '—' },
+    { label: 'TO WIND', value: control.windAngle !== undefined ? `${(control.windAngle * 180 / Math.PI).toFixed(1)}°` : '—' },
+    { label: 'AIR MODEL', value: control.airMeasured === undefined ? '—' : control.airMeasured ? 'measured' : 'simple' },
+    { label: 'CoM', value: com ? `${com[2].toFixed(2)} m` : '—', color: COLORS.com },
+    { label: 'CoP', value: cop ? `${cop[2].toFixed(2)} m` : '—', color: COLORS.air },
+    { label: 'CoT', value: cot ? `${cot[2].toFixed(2)} m` : '—', color: COLORS.thrust },
     { label: 'STAGE', value: `${control.currentStage ?? 0}` },
   ]
   return (
@@ -608,7 +617,7 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
       <div style={{ color: '#ff8a18', fontWeight: 'bold', marginBottom: 8 }}>FLIGHT DEBUG</div>
       {rows.map((row) => (
         <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-          <span style={{ opacity: 0.7 }}>{row.label}</span>
+          <span style={row.color ? { color: row.color } : { opacity: 0.7 }}>{row.label}</span>
           <span style={{ color: '#ffcd70' }}>{row.value}</span>
         </div>
       ))}

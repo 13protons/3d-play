@@ -32,6 +32,17 @@ export interface VehicleControlMeta {
   torqueBody?: [number, number, number]
   pressureRatio?: number
   centerOfPressure?: [number, number, number]
+  /** Body-frame point the firing stage's engines push at together. */
+  centerOfThrust?: [number, number, number]
+  /** Pa. */
+  dynamicPressure?: number
+  mach?: number
+  /** Radians between the nose and the way the craft moves through the air. */
+  windAngle?: number
+  /** Whether the loads come from the craft's measured shape, not from simple drag. */
+  airMeasured?: boolean
+  /** Radians each fin is turned by, by part. */
+  finAngles?: [instanceId: string, angle: number][]
 }
 
 /**
