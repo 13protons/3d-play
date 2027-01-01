@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Hit, SoundPart } from './breakup'
-import { engineMix, heard, insideCone, transonicShake } from './hearing'
+import { engineMix, heard, insideCone, throughHull, transonicShake } from './hearing'
 import { PlacedSound, type Mixer, type Vec3 } from './mixer'
 
 export const DEFAULT_ENGINE = 'engine-near-artemis'
@@ -107,7 +107,18 @@ export class CraftSound {
       metal.connect(this.hull)
       return metal
     }
-    this.rumble = through(160)
+    // Metal rings: two soft peaks, high enough for small speakers to play.
+    this.rumble = through(420)
+    const ring = [190, 380].map((frequency) => {
+      const peak = context.createBiquadFilter()
+      peak.type = 'peaking'
+      peak.frequency.value = frequency
+      peak.Q.value = 2
+      peak.gain.value = 7
+      return peak
+    })
+    this.rumble.disconnect()
+    this.rumble.connect(ring[0]).connect(ring[1]).connect(this.hull)
     this.knock = through(700)
     this.shake = mixer.loop(buffers.get('buffet')!, mixer.effects)
   }
@@ -154,12 +165,12 @@ export class CraftSound {
       for (const [name, { gain }] of emitter.loops) this.mixer.glide(gain.gain, name === airSound ? rush * (1 + strain) * emitter.share : 0, 0.08)
     }
     for (const hit of this.hits) this.aim(hit)
-    // Watching from far off, you are hardly aboard.
-    const aboard = carried ? 100 / Math.max(100, this.centre.distanceTo(new Vector3(...at.ears))) : 0
-    this.mixer.glide(this.hull.gain, hull * aboard, 0.1)
+    const outside = heard(0, air).gain * this.reaching(this.centre)
+    const distance = this.centre.distanceTo(new Vector3(...at.ears))
+    this.mixer.glide(this.hull.gain, carried ? hull * throughHull(outside, distance) : 0, 0.3)
     // Thin air cannot shake a craft, however fast it goes.
     const shaking = Math.max(transonicShake(mach), strain) * Math.min(1, rush * 3)
-    this.mixer.glide(this.shake.gain.gain, shaking * aboard, 0.1)
+    this.mixer.glide(this.shake.gain.gain, carried ? shaking : 0, 0.1)
     this.breakBarrier()
     const strained = strain * Math.min(1, rush * 3) > (this.strained ? 0.2 : 0.5)
     if (strained && !this.strained) this.strike([{ file: 'hull-creak', at: [0, 0, 0], after: 0, rate: 1, volume: 0.7 }])

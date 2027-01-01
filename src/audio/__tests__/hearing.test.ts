@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { airAt, airRush, engineMix, heard, insideCone, nextDelay, sideStrain, transonicShake, voiceLevel } from '../hearing'
+import { airAt, airRush, engineMix, heard, insideCone, nextDelay, sideStrain, throughHull, transonicShake, voiceLevel } from '../hearing'
 
 describe('hearing', () => {
   it('arrives late and dull from far away', () => {
@@ -49,6 +49,11 @@ describe('hearing', () => {
     const at = (degrees: number) => [Math.sin((degrees * Math.PI) / 180), -Math.cos((degrees * Math.PI) / 180), 0] as const
     expect(insideCone(at(20), up, 2)).toBe(1)
     expect(insideCone(at(40), up, 2)).toBe(0)
+  })
+
+  it('hears the hull more as the sound outside is lost, and from any distance', () => {
+    expect(throughHull(0, 50)).toBeGreaterThan(2 * throughHull(1, 50))
+    expect(throughHull(0, 10000)).toBeGreaterThan(0.5)
   })
 
   it('always plays the first voice, and all of them at full intensity', () => {

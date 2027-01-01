@@ -74,6 +74,18 @@ export function insideCone(toEars: Vec3, heading: Vec3, mach: number): number {
 }
 
 /**
+ * Loudness of a craft's own hull to those aboard, as a multiple of its usual level.
+ * It takes over as the sound outside is lost, so an engine is never silent to its pilot.
+ *
+ * @param outside how much of the sound outside gets to the ears, 0–1
+ */
+export function throughHull(outside: number, distance: number): number {
+  // However far the view pulls back, the player still flies this craft.
+  const aboard = Math.max(0.6, 100 / Math.max(100, distance))
+  return aboard * (0.35 + 0.55 * (1 - outside))
+}
+
+/**
  * How loud each voice plays at an intensity from 0 (drifting) to 1 (everything).
  * Voices join in order, each fading in over a fifth of the range.
  */
