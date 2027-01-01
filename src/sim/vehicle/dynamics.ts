@@ -44,11 +44,13 @@ export interface VehicleDerivativeOptions {
   resources?: VehicleResources
   engine?: VehicleEngine
   aero?: VehicleAero
+  /** See AeroForceInput. */
+  air?: { table: Float32Array; centerOfMass: Vec3 }
   orientation: Quaternion
   angularVelocity: Vec3
   throttle: number
   simTime: number
-  onAeroForce?: (force: Vec3) => void
+  onAeroForce?: (force: Vec3, torque: Vec3) => void
   /**
    * Net thrust force in the body frame (the aggregation spine's summed engines).
    * When supplied it replaces the single-engine `engine`/`throttle` model;
@@ -87,11 +89,11 @@ export function vehicleDerivatives(options: VehicleDerivativeOptions): DerivFn {
 
     const parentCurve = options.bodyCurves.find((curve) => curve.id === options.parentId)
     const parentSurface = options.bodySurfaces.get(options.parentId)
-    if (!parentCurve || !parentSurface || !options.resources || !options.aero) return
+    if (!parentCurve || !parentSurface || !options.resources || !(options.aero || options.air)) return
 
     const parentPosition = evaluateCurve(parentCurve, t)
     const parentVelocity = evaluateCurveVelocity(parentCurve, t)
-    const force = computeAeroForce({
+    const { forceWorld: force, torqueWorld } = computeAeroForce({
       vehicle: {
         vehicleId: 'vehicle',
         parentId: options.parentId,
@@ -103,6 +105,7 @@ export function vehicleDerivatives(options: VehicleDerivativeOptions): DerivFn {
       },
       resources: options.resources,
       aero: options.aero,
+      air: options.air,
       parent: {
         id: options.parentId,
         radius: parentSurface.radius,
@@ -112,8 +115,8 @@ export function vehicleDerivatives(options: VehicleDerivativeOptions): DerivFn {
         rotationAxisWorld: parentSurface.rotationAxis,
         atmosphere: parentSurface.atmosphere,
       },
-    }).forceWorld
-    options.onAeroForce?.(force)
+    })
+    options.onAeroForce?.(force, torqueWorld)
 
     dydt[3] += force[0] / options.resources.mass
     dydt[4] += force[1] / options.resources.mass

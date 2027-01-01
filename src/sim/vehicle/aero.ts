@@ -1,4 +1,9 @@
+import { airLoads } from '../aero/table'
 import type { Quaternion, Vec3 } from './controls'
+import { mat3FromQuaternion, mat3MulVec, mat3Transpose } from './mat3'
+
+/** m/s. shortcut: the same at any height, upgrade when atmospheres have temperatures */
+const SPEED_OF_SOUND = 320
 
 export interface InlineAtmosphere {
   loadRadiusMultiplier: number
@@ -26,6 +31,8 @@ export interface AeroForceInput {
     referenceLength?: number
     centerOfPressureBody?: Vec3
   }
+  /** Measured from the craft's shape; replaces `aero`. */
+  air?: { table: Float32Array; centerOfMass: Vec3 }
   parent: {
     id: string
     radius: number
@@ -39,6 +46,7 @@ export interface AeroForceInput {
 
 export interface AeroForceOutput {
   forceWorld: Vec3
+  /** About the centre of mass. */
   torqueWorld: Vec3
   diagnostics: {
     density: number
@@ -47,7 +55,7 @@ export interface AeroForceOutput {
     speed: number
     atmosphereVelocityWorld: Vec3
     relativeAirVelocityWorld: Vec3
-    model: 'simple-drag' | 'none'
+    model: 'simple-drag' | 'measured' | 'none'
   }
 }
 
@@ -84,22 +92,36 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   })
 
   const { atmosphere } = input.parent
-  if (!input.resources || !input.aero || !atmosphere || speed <= 0) return zero()
+  if (!input.resources || !(input.aero || input.air) || !atmosphere || speed <= 0) return zero()
   if (magnitude(relativePosition) > input.parent.radius * atmosphere.loadRadiusMultiplier) return zero()
 
   const density = exponentialAtmosphereDensity(atmosphere, altitude)
   if (density <= 0) return zero()
 
   const dynamicPressure = 0.5 * density * speed * speed
-  const dragMagnitude = dynamicPressure * input.aero.dragCoefficient * input.aero.referenceArea
-  const direction = scale(relativeAirVelocityWorld, -1 / speed)
-  const forceWorld = scale(direction, dragMagnitude)
+  let forceWorld: Vec3
+  let torqueWorld: Vec3 = [0, 0, 0]
+  if (input.air) {
+    const toWorld = mat3FromQuaternion(input.vehicle.orientation)
+    const { force, torque } = airLoads(input.air.table, {
+      velocity: mat3MulVec(mat3Transpose(toWorld), relativeAirVelocityWorld),
+      spin: input.vehicle.angularVelocity,
+      centerOfMass: input.air.centerOfMass,
+      density,
+      speedOfSound: SPEED_OF_SOUND,
+    })
+    forceWorld = mat3MulVec(toWorld, force)
+    torqueWorld = mat3MulVec(toWorld, torque)
+  } else {
+    const { dragCoefficient, referenceArea } = input.aero!
+    forceWorld = scale(relativeAirVelocityWorld, -dynamicPressure * dragCoefficient * referenceArea / speed)
+  }
 
-  if (!forceWorld.every(Number.isFinite)) return zero(density, dynamicPressure)
+  if (![...forceWorld, ...torqueWorld].every(Number.isFinite)) return zero(density, dynamicPressure)
 
   return {
     forceWorld,
-    torqueWorld: [0, 0, 0],
+    torqueWorld,
     diagnostics: {
       density,
       dynamicPressure,
@@ -107,7 +129,7 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
       speed,
       atmosphereVelocityWorld,
       relativeAirVelocityWorld,
-      model: 'simple-drag',
+      model: input.air ? 'measured' : 'simple-drag',
     },
   }
 }

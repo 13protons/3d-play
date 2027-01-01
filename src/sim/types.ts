@@ -152,6 +152,8 @@ export type VehicleWorkerInbound =
       bodyGround?: BodyGround[]
       groundTiles?: TerrainTile[]
     }
+  /** What the air does to the craft while `stage` is its current one, see aero/table.ts. */
+  | { type: 'air-table'; stage: number; table: Float32Array }
   /** `bodyGround` replaces what init said of those bodies, and forgets their tiles, before `tiles` are held. */
   | { type: 'ground'; tiles: TerrainTile[]; bodyGround?: BodyGround[] }
   | {

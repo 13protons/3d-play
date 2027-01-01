@@ -89,6 +89,8 @@ let resources: VehicleResources | undefined
 let engine: VehicleEngine | undefined
 let attitude: VehicleAttitude | undefined
 let aero: VehicleAero | undefined
+/** What the air does to the craft in each stage, once measured. Until then `aero` and the parts' drag areas serve. */
+let airTables = new Map<number, Float32Array>()
 /**
  * The structural model when the craft has propulsion. Source of truth for mass,
  * CoM, inertia, fuel, and net thrust. For legacy single-body scenarios it's the
@@ -127,6 +129,8 @@ let squareAt = 0
 /** Whether the ground stopped a craft under power in the last step. */
 let heldUp = false
 let aeroForceWorld: Vec3 = [0, 0, 0]
+/** About the centre of mass; only from a measured table. */
+let aeroTorqueWorld: Vec3 = [0, 0, 0]
 
 const LANDING_SPEED_THRESHOLD = 10
 /** Seconds a craft takes to stand square to its ground after touchdown. */
@@ -218,6 +222,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     engine = msg.engine
     attitude = msg.attitude
     aero = msg.aero
+    airTables = new Map()
 
     // Build the structural model. An authored part tree wins; otherwise, a
     // powered craft gets a degenerate 1-part structure that reproduces the
@@ -266,6 +271,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     footing = null
     squareAt = 0
     aeroForceWorld = [0, 0, 0]
+    aeroTorqueWorld = [0, 0, 0]
     reliefs = new Map()
     setBodyGround(msg.bodyGround ?? [])
     holdGround(msg.groundTiles ?? [])
@@ -332,6 +338,8 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     emitCurves(0, initState)
     emitControls()
   }
+
+  if (msg.type === 'air-table') airTables.set(msg.stage, msg.table)
 
   if (msg.type === 'ground') {
     setBodyGround(msg.bodyGround ?? [])
@@ -424,6 +432,7 @@ function advanceSlice(
   const elapsedSeconds = targetTime - simTime
   manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
   aeroForceWorld = [0, 0, 0]
+  aeroTorqueWorld = [0, 0, 0]
   heldUp = false
 
   if (surfaceContact.type === 'flying') {
@@ -580,6 +589,8 @@ function advanceSlice(
     ? { ...aero, referenceArea: structure.dragArea }
     : aero
 
+  const table = structure && airTables.get(structure.currentStage)
+
   const deriv = vehicleDerivatives({
     gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
     parentId,
@@ -588,12 +599,14 @@ function advanceSlice(
     resources,
     engine,
     aero: stepAero,
+    air: table && structure ? { table, centerOfMass: structure.aggregate().centerOfMass } : undefined,
     orientation,
     angularVelocity,
     throttle: effectiveThrottle,
     simTime,
-    onAeroForce: (force) => {
+    onAeroForce: (force, torque) => {
       aeroForceWorld = force
+      aeroTorqueWorld = torque
     },
     // Spine path: net thrust force + current mass from the structure.
     thrustBodyForce: structure ? thrustForceBody : undefined,
@@ -799,9 +812,12 @@ function squareUp({ spin }: Relief, { normal }: Footing, share: number): void {
  * evaluation; rotate it into the body frame for the (body-frame) attitude step.
  */
 function aeroTorqueBody(): Vec3 {
-  if (!structure || structure.dragArea <= 0) return [0, 0, 0]
+  if (!structure) return [0, 0, 0]
+  const toBody = mat3Transpose(mat3FromQuaternion(orientation))
+  if (airTables.has(structure.currentStage)) return mat3MulVec(toBody, aeroTorqueWorld)
+  if (structure.dragArea <= 0) return [0, 0, 0]
   const arm = vec3Sub(structure.centerOfPressure, lastCenterOfMass)
-  const forceBody = mat3MulVec(mat3Transpose(mat3FromQuaternion(orientation)), aeroForceWorld)
+  const forceBody = mat3MulVec(toBody, aeroForceWorld)
   return vec3Cross(arm, forceBody)
 }
 

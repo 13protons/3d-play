@@ -10,6 +10,7 @@ import { useInputStore } from './input'
 import { useManeuverStore } from './maneuver'
 import { useMissionStore, type Mission } from './mission'
 import { useOrbitPredictionStore } from './orbitPrediction'
+import { measureCraft } from './airTables'
 import { useVehicleStore } from './vehicle'
 import { useAutopilotStore } from './autopilot'
 import type { AtmosphereRenderConfig, BodyMeta, VehicleControlMeta } from './trajectories'
@@ -46,6 +47,7 @@ import {
 
 let orbitalWorker: Worker | null = null
 let vehicleWorker: Worker | null = null
+let stopMeasuring: (() => void) | null = null
 let animFrameId: number | null = null
 // Changes on every start and stop, so a start still loading can tell it is no longer wanted.
 let currentRun = 0
@@ -496,6 +498,8 @@ export async function startSimWithScenario(scenario: {
       parts: useVehicleStore.getState().models[v.id as string]?.parts,
       partDefs: useVehicleStore.getState().models[v.id as string]?.partDefs,
     })
+    const physics = vehicleWorker
+    if (parts && partDefs) stopMeasuring = measureCraft(parts, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', stage, table }, [table.buffer]))
   }
 
   // Start the bridge clock loop
@@ -776,6 +780,8 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
     orbitalWorker.terminate()
     orbitalWorker = null
   }
+  stopMeasuring?.()
+  stopMeasuring = null
   if (vehicleWorker) {
     vehicleWorker.terminate()
     vehicleWorker = null
