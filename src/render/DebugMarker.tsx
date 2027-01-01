@@ -22,6 +22,7 @@ export function DebugMarker({ position, label, color, side = 'right', opacity = 
     const context = canvas.getContext('2d')!
     const way = side === 'left' ? -1 : 1
     context.lineWidth = 8
+    context.lineJoin = 'round'
     context.strokeStyle = 'rgba(0,0,0,0.8)'
     context.fillStyle = color
     context.beginPath()
@@ -33,7 +34,8 @@ export function DebugMarker({ position, label, color, side = 'right', opacity = 
     context.textBaseline = 'middle'
     context.strokeText(label, WIDTH / 2 + way * 26, HEIGHT / 2)
     context.fillText(label, WIDTH / 2 + way * 26, HEIGHT / 2)
-    return new SpriteMaterial({ map: new CanvasTexture(canvas), sizeAttenuation: false, depthTest: false, depthWrite: false, opacity })
+    // Writes depth where there is ink, or the atmosphere paints the sky over it.
+    return new SpriteMaterial({ map: new CanvasTexture(canvas), sizeAttenuation: false, depthTest: false, depthWrite: true, alphaTest: 0.25, opacity })
   }, [label, color, side, opacity])
   // R3F doesn't own a material passed as a prop.
   useEffect(() => () => {
