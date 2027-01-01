@@ -252,6 +252,12 @@ describe('steering parts', () => {
     expect(torque([0, 0, -5]) / torque()).toBeCloseTo(2, 6)
   })
 
+  it('have a center of thrust nearer the stronger engine', () => {
+    const engine = (id: string, maxThrust: number): [string, PartDefinition] => [id, { id, dryMass: 1, inertia: [1, 0, 0, 0, 1, 0, 0, 0, 1], modules: [{ kind: 'engine', maxThrust, isp: 300 }] }]
+    const one = new VehicleStructure([{ ...at, instanceId: 'a', defId: 'weak', localPosition: [-2, 0, -5] }, { ...at, instanceId: 'b', defId: 'strong', localPosition: [2, 0, -5] }], new Map([engine('weak', 1000), engine('strong', 3000)]))
+    expect(one.centerOfThrust).toEqual([1, 0, -5])
+  })
+
   it('turn a fin no faster than it can, and back when nothing steers', () => {
     const one = craft()
     one.moveFins([10 * DEGREE], 0.1)

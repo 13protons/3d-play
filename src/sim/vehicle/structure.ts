@@ -31,7 +31,7 @@ import { nozzleExitZ } from './nozzle'
 import type { Fin } from '../aero/fins'
 import type { PartDefinition } from './parts'
 import type { PartInstance, StageSummary } from '../types'
-import { vec3Add, type Vec3 } from './mat3'
+import { vec3Add, vec3Scale, type Vec3 } from './mat3'
 import { deltaVBudget } from './thrust'
 
 export type { StageSummary }
@@ -197,6 +197,13 @@ export class VehicleStructure {
   /** Gimbal command realizing a desired pitch/yaw torque about the CoM. */
   solveGimbal(centerOfMass: Vec3, throttle: number, desiredX: number, desiredY: number, pressureRatio = 0): { gx: number, gy: number } {
     return solveGimbalForTorque(this.engines, centerOfMass, throttle, desiredX, desiredY, pressureRatio)
+  }
+
+  /** Where the firing engines push together, or undefined if the stage has none. */
+  get centerOfThrust(): Vec3 | undefined {
+    const total = this.engines.reduce((sum, { maxThrust }) => sum + maxThrust, 0)
+    if (!total) return undefined
+    return this.engines.reduce<Vec3>((sum, { position, maxThrust }) => vec3Add(sum, vec3Scale(position, maxThrust / total)), [0, 0, 0])
   }
 
   /** Swings the firing engines towards a gimbal command, as far as they get in `seconds`. */

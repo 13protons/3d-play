@@ -467,6 +467,7 @@ export async function startSimWithScenario(scenario: {
           torqueBody: msg.torqueBody,
           pressureRatio: msg.pressureRatio,
           centerOfPressure: msg.centerOfPressure,
+          centerOfThrust: msg.centerOfThrust,
           dynamicPressure: msg.dynamicPressure,
           mach: msg.mach,
           windAngle: msg.windAngle,

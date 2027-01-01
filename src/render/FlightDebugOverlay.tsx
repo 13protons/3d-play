@@ -93,9 +93,8 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
     return [from, [from[0] + u[0] * len, from[1] + u[1] * len, from[2] + u[2] * len]]
   }
 
-  // Each force starts where it pushes: thrust amid the firing engines, air at its center of pressure.
-  const firing = engines.filter((e) => e.stage === stage).map((e) => at(e.position))
-  const thrustFrom = firing.length ? ([0, 1, 2].map((k) => firing.reduce((sum, p) => sum + p[k], 0) / firing.length) as Vec3) : origin
+  // Each force starts where it pushes.
+  const thrustFrom = controls.centerOfThrust && at(controls.centerOfThrust)
   const thrustRay = scaledRay(controls.thrustBody, FORCE_PER_UNIT, thrustFrom)
   const torqueRay = scaledRay(controls.torqueBody, TORQUE_PER_UNIT)
   const dragRay = scaledRay(dragBody, FORCE_PER_UNIT, controls.centerOfPressure && at(controls.centerOfPressure))
@@ -108,6 +107,8 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
       {controls.centerOfPressure && (
         <DebugMarker position={at(controls.centerOfPressure)} label="CoP air" color={COLORS.cop} side="left" />
       )}
+      {/* Center of thrust: the farther from the CoM, the better the nozzles steer. */}
+      {thrustFrom && <DebugMarker position={thrustFrom} label="CoT thrust" color={COLORS.thrust} side="left" />}
       <WebGPULine points={[[-AXIS_LEN, 0, 0], [AXIS_LEN, 0, 0]]} color={COLORS.axisX} lineWidth={1.5} depthTest={false} depthWrite />
       <WebGPULine points={[[0, -AXIS_LEN, 0], [0, AXIS_LEN, 0]]} color={COLORS.axisY} lineWidth={1.5} depthTest={false} depthWrite />
       <WebGPULine points={[[0, 0, -AXIS_LEN], [0, 0, AXIS_LEN]]} color={COLORS.axisZ} lineWidth={1.5} depthTest={false} depthWrite />

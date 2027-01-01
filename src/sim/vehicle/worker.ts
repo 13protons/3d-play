@@ -179,6 +179,7 @@ function emitControls(): void {
     torqueBody: structure ? thrustTorqueBody : undefined,
     pressureRatio: structure ? lastPressureRatio : undefined,
     centerOfPressure: centerOfPressure(),
+    centerOfThrust: structure?.centerOfThrust,
   })
 }
 

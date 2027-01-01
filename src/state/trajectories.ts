@@ -32,6 +32,8 @@ export interface VehicleControlMeta {
   torqueBody?: [number, number, number]
   pressureRatio?: number
   centerOfPressure?: [number, number, number]
+  /** Body-frame point the firing stage's engines push at together. */
+  centerOfThrust?: [number, number, number]
   /** Pa. */
   dynamicPressure?: number
   mach?: number

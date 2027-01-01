@@ -231,6 +231,8 @@ export type VehicleWorkerOutbound =
       finAngles?: [instanceId: string, angle: number][]
       /** Center of pressure (body frame) — debug, for the stability arm. */
       centerOfPressure?: [number, number, number]
+      /** Body-frame point the firing stage's engines push at together. */
+      centerOfThrust?: [number, number, number]
     }
 
 // ---------------------------------------------------------------------------

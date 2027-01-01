@@ -578,6 +578,7 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
   const mag = (v?: [number, number, number]): number => (v ? Math.hypot(v[0], v[1], v[2]) : 0)
   const com = control.centerOfMass
   const cop = control.centerOfPressure
+  const cot = control.centerOfThrust
   /** `color` is that of its line or marker in FlightDebugOverlay. */
   const rows: { label: string; value: string; color?: string }[] = [
     { label: 'THROTTLE', value: `${Math.round(control.throttle * 100)}%` },
@@ -592,6 +593,7 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
     { label: 'TO WIND', value: control.windAngle !== undefined ? `${(control.windAngle * 180 / Math.PI).toFixed(1)}°` : '—' },
     { label: 'CoM', value: com ? `${com[2].toFixed(2)} m` : '—', color: '#ffffff' },
     { label: 'CoP', value: cop ? `${cop[2].toFixed(2)} m` : '—', color: '#ff4df8' },
+    { label: 'CoT', value: cot ? `${cot[2].toFixed(2)} m` : '—', color: '#ff8a18' },
     { label: 'STAGE', value: `${control.currentStage ?? 0}` },
   ]
   return (
