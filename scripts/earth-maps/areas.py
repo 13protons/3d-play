@@ -1,4 +1,4 @@
-"""Make detailed ground where areas.svg asks for it. Test only.
+"""Make detailed ground where areas.svg asks for it.
 
 areas.py preview <picture.png>            the squares it needs, and about how long they take
 areas.py make <tiles folder> <command..>  runs Neural Earth's tile command for the squares still missing

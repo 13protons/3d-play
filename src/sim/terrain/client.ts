@@ -4,7 +4,7 @@ import { retryDelay } from './messages'
 import type { PlacedModel, TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from './messages'
 import { FINEST_LEVEL } from './select'
 
-/** Two full views, about 11 KB each, so that ground seen before is still here when the camera comes back. */
+/** Two full views, about 16 KB each on a body with water, so that ground seen before is still here when the camera comes back. */
 const MAX_TILES = 4500
 /** Least time between two sends of one interest. */
 const SEND_MS = 200

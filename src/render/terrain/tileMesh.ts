@@ -95,11 +95,9 @@ function textureCoordinates(directions: Float64Array): Float64Array {
 
 /** A tile's vertices. `origin` is body-fixed; `position` is measured from it, to keep its precision. */
 export function tileMeshData(
-  { id, heights: touched, beds, bare, parentHeights, parentError }: TerrainTile,
+  { id, heights, beds, parentHeights, parentError }: TerrainTile,
   radius: number,
 ): { origin: Vec3; attributes: Record<string, Float32Array> } {
-  // Without what is built on it, which is a model of its own.
-  const heights = bare ?? touched
   const directions = new Float64Array(TILE_STRIDE ** 2 * 3)
   for (let i = 0; i < TILE_STRIDE ** 2; i++) {
     const [x, y, z] = tilePoint(id, (i % TILE_STRIDE) - 1, Math.floor(i / TILE_STRIDE) - 1)

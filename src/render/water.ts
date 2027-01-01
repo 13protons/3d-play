@@ -17,6 +17,8 @@ export const WAVE_LAYERS: { size: number; steepness: number; drift: Vec3 }[] = [
 const FINEST_RIPPLES = 0.004
 /** The sun's reflection levels off toward this. With the sky's it stays below the bloom's threshold, see RenderPipeline. */
 const BRIGHTEST = 1
+/** Repeats of a wave layer between it and the eye over which it blends into plain roughness. */
+const FADING = [1500, 3000]
 /** The most seconds that the waves go on in a frame, or they would boil in time warp. */
 const LONGEST_STEP = 0.1
 
@@ -108,12 +110,15 @@ function wavesAt({ turn, water }: Relief) {
   const side = attribute<'vec3'>('up', 'vec3').abs().toVar()
   const [onX, onY] = [side.x.greaterThan(side.y.max(side.z)), side.y.greaterThan(side.z)]
   const flat = (v: Node<'vec3'>) => select(onX, v.yz, select(onY, v.xz, v.xy))
+  const away = near.length().toVar()
   let slope: Node<'vec2'> = vec2(0)
   let unseen: Node<'float'> = float(0)
   WAVE_LAYERS.forEach(({ size, steepness }, layer) => {
     const sample = texture(waveTexture(), flat(near.div(size).add(uniform(water.offsets[layer])))).toVar()
-    slope = slope.add(sample.xy.mul(steepness))
-    unseen = unseen.add(sample.z.sub(sample.xy.dot(sample.xy)).max(0).mul(steepness ** 2))
+    // From afar a pixel holds whole repeats, whose average is known, and their place is too large a number to look up.
+    const seen = away.div(size).smoothstep(FADING[0], FADING[1]).oneMinus().toVar()
+    slope = slope.add(sample.xy.mul(seen.mul(steepness)))
+    unseen = unseen.add(mix(1, sample.z.sub(sample.xy.dot(sample.xy)).max(0), seen).mul(steepness ** 2))
   })
   const s = slope.toVar()
   const body = select(onX, vec3(0, s.x, s.y), select(onY, vec3(s.x, 0, s.y), vec3(s, 0)))
@@ -150,7 +155,7 @@ export function reflectOnWater(lit: Node<'vec3'>, { water, depth, up, sunDirecti
 
   // Seen along the water, waves face the eye, which dims what they mirror.
   const normal = up.sub(slope).normalize().toVar()
-  const facing = view.dot(normal).max(0).toVar()
+  const facing = view.dot(normal).saturate().toVar()
   const mirrored = facing.oneMinus().pow(5).mul(0.98).div(rough.pow(0.75).mul(22.7).add(1)).add(0.02)
   const upward = normal.mul(facing.mul(2)).sub(view).dot(up).saturate()
   // shortcut: two fixed colours for Earth's sky, read the atmosphere's own when sunsets should show in the water.
@@ -160,7 +165,7 @@ export function reflectOnWater(lit: Node<'vec3'>, { water, depth, up, sunDirecti
   const upright = half.dot(up).max(0.05).toVar()
   const miss = half.div(upright).sub(up).add(slope).toVar()
   const share = exp(miss.dot(miss).div(rough).negate()).div(rough)
-  const mirror = view.dot(half).max(0).oneMinus().pow(5).mul(0.98).add(0.02)
+  const mirror = view.dot(half).saturate().oneMinus().pow(5).mul(0.98).add(0.02)
   const height = up.dot(sunDirection)
   // Seen along the water, waves also hide each other, hence more than the plain cosine of the view.
   const mirroredSun = share.mul(mirror).div(upright.pow(4).mul(view.dot(up).max(0).add(0.4)).mul(4)).toVar()

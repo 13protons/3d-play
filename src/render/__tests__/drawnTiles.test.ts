@@ -106,6 +106,29 @@ describe('DrawnTiles', () => {
     expect(drawn(new Matrix4().makeTranslation(1e6, 0, 0))).toEqual([])
   })
 
+  it('tells the shader how far its ground is stretched, and keeps mountains raised into sight', () => {
+    const { tiles, arrive } = view()
+    const high = () => ({ tiles: [{ ...tile(1), maxHeight: 9000 }], maxErrorRadians: 0.001 })
+    for (let i = 0; i < 2; i++) {
+      tiles.show(high)
+      arrive()
+    }
+    tiles.show(high)
+    const placed = (aside: number, stretch: number) => {
+      const camera = new PerspectiveCamera(50, 1, 1, 1e8)
+      camera.position.set(0, 0, RADIUS + 5000)
+      camera.updateMatrixWorld()
+      tiles.place(new Matrix4().makeTranslation(aside, 0, 0), [0, 0, RADIUS + 5000], new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), stretch, 0.5)
+      const places = [...tiles.relief.places.image.data as Float32Array]
+      const at = places.findIndex((value, i) => i % 8 === 5 && value === 1)
+      return at < 0 ? null : places.slice(at + 1, at + 3)
+    }
+    expect(placed(0, 3)).toEqual([0.5, 3])
+    // 16 km aside is out of sight, unless its 9 km of height is three times as much.
+    expect(placed(16_000, 1)).toBeNull()
+    expect(placed(16_000, 3)).toEqual([0.5, 3])
+  })
+
   it('frees its meshes, and ignores what arrives after', () => {
     const { tiles, arrive, drawn, waiting } = view()
     tiles.show(() => set(range(1, 10)))

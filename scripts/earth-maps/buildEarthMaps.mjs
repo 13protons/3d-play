@@ -1,4 +1,4 @@
-// Turn prepare.py's grids into the layered cube-face chunks that MapLayers reads. Test only.
+// Turn prepare.py's grids into the layered cube-face chunks that MapLayers reads.
 // node buildEarthMaps.mjs <prepare.py's output> <areas.py's tiles folder> <output folder>
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -26,9 +26,9 @@ const RAD = Math.PI / 180
 const smooth = (from, to, x) => { const t = Math.max(0, Math.min(1, (x - from) / (to - from))); return t * t * (3 - 2 * t) }
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
-function bilinear(grid, width, height, x, y, wrap) {
+function bilinear(grid, width, height, x, y) {
   const c = Math.floor(x), r = Math.floor(y)
-  const at = (i, j) => grid[Math.max(0, Math.min(height - 1, j)) * width + (wrap ? (i + width) % width : Math.max(0, Math.min(width - 1, i)))]
+  const at = (i, j) => grid[Math.max(0, Math.min(height - 1, j)) * width + ((i + width) % width)]
   const s = x - c, t = y - r
   return (1 - t) * ((1 - s) * at(c, r) + s * at(c + 1, r)) + t * ((1 - s) * at(c, r + 1) + s * at(c + 1, r + 1))
 }
@@ -37,7 +37,7 @@ const planet = { grid: read('planet'), ...meta.planet }
 function planetHeight([x, y, z]) {
   const u = Math.atan2(-z, x) / (2 * Math.PI) + 0.5
   const v = 0.5 - Math.asin(Math.max(-1, Math.min(1, y))) / Math.PI
-  return bilinear(planet.grid, planet.width, planet.height, u * planet.width - 0.5, v * planet.height - 0.5, true)
+  return bilinear(planet.grid, planet.width, planet.height, u * planet.width - 0.5, v * planet.height - 0.5)
 }
 
 /** Square tiles of points, side by side, some missing. */
@@ -69,7 +69,7 @@ class Tiles {
       }))
     }
     const share = this.floats(`${this.lod}_${key}.share`)
-    found = { levels, share, side: this.lod === 4 ? 32 : 64 }
+    found = { levels, share }
     this.loaded.set(key, found)
     return found
   }

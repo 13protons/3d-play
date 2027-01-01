@@ -58,7 +58,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
         tiles.clear()
         return false
       }
-      const stretch = craft ? 1 : heightStretch(body.radius, Math.hypot(...eye))
+      const stretch = craft ? 1 : heightStretch(body.radius, Math.hypot(...eye), !!body.hasTerrain)
       client.want({
         id,
         bodyId: body.id,

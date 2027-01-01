@@ -9,11 +9,13 @@ import { tileAt } from '../cube'
 import type { Vec3 } from '../cube'
 import { openGround } from '../ground'
 import type { Ground } from '../ground'
+import type { TerrainTile } from '../messages'
 import { openRivers } from '../rivers'
 import type { River } from '../rivers'
-import { buildTile, pointSpacing, TILE_SEGMENTS, TILE_STRIDE } from '../tile'
+import { buildTile, pointSpacing, tilePoint, TILE_SEGMENTS, TILE_STRIDE } from '../tile'
 
 const RADIUS = 6_371_000
+const watersOfEarth = async () => await Promise.all([manifest.terrain.rivers, manifest.terrain.lakes].map(async (path) => new Int16Array(new Uint8Array(await readFile(`public${path}`)).buffer))) as [Int16Array<ArrayBuffer>, Int16Array<ArrayBuffer>]
 /** Degrees of latitude and longitude to a direction. */
 const at = (lat: number, lon: number): Vec3 => {
   const [a, o] = [lat, lon].map((degrees) => (degrees * Math.PI) / 180)
@@ -119,10 +121,12 @@ describe('a lake, and one that a river runs through', () => {
 
 describe.each([['big river', bankMission], ['lake', lakeMission]])('the %s of the invented Earth', (_, mission) => {
   let ground: Ground
+  let files: Awaited<ReturnType<typeof watersOfEarth>>
   const { radius, angularVelocity, axialTilt } = manifest.physics
   const { position } = mission.vehicles[0]
   const bank = toBodyFixed(position.local.map((value) => value / radius) as Vec3, { rotationPhase: mission.bodies.earth.rotationPhase, angularVelocity, axialTilt }, 0)
   beforeAll(async () => {
+    files = await watersOfEarth()
     ground = await openGround('earth', manifest, async (path) => new Uint8Array(await readFile(`public${path}`)).buffer)
   })
 
@@ -143,6 +147,33 @@ describe.each([['big river', bankMission], ['lake', lakeMission]])('the %s of th
     }
   })
 
+  it('counts as an error on tiles too coarse to show it, and so does a shore between points', async () => {
+    const { widths } = openRivers('earth', radius, manifest.terrain.seed, ...files).reaching(tileAt('earth', bank, 8))!
+    const widest = Math.max(...widths.filter(Boolean))
+    let parent: TerrainTile | null = null
+    for (let lod = 0; lod <= 16; lod++) {
+      const id = tileAt('earth', bank, lod)
+      const spacing = pointSpacing(RADIUS, lod)
+      await ground.prepare(id, 2 * spacing)
+      const tile: TerrainTile = buildTile(ground, id, parent)
+      const { beds, heightError } = tile
+      const most = parent?.heightError ?? Infinity
+      parent = tile
+      if (lod < 3) continue
+      if (widest < 1.5 * spacing) expect(heightError).toBeGreaterThanOrEqual(Math.min(most, widest))
+      if (Math.min(...beds!) <= 0 && Math.max(...beds!) > 0) expect(heightError).toBeGreaterThanOrEqual(Math.min(most, spacing / 6))
+    }
+  })
+
+  it('is drawn on tiles and told of in water heights', async () => {
+    const north = [0, 1, 2].map((k) => bank[k] + ((k === 1 ? 1 : 0) - bank[1] * bank[k]) / Math.hypot(bank[0], bank[2]) * 400 / radius) as Vec3
+    await ground.prepare(tileAt('earth', north, 16), 1)
+    const { surface, above } = ground.wet!(north, 1)
+    expect(ground.height(north, 1)).toBe(surface)
+    // The bed lies as far below the water as `above` says.
+    expect(surface + above).toBeLessThan(surface - 3)
+  })
+
   it('lies before the mission on its shore, which starts on dry level ground', async () => {
     await ground.prepare(tileAt('earth', bank, 16), 1)
     const { above, surface } = ground.wet!(bank, 1)
@@ -152,5 +183,41 @@ describe.each([['big river', bankMission], ['lake', lakeMission]])('the %s of th
     const north = [0, 1, 2].map((k) => bank[k] + ((k === 1 ? 1 : 0) - bank[1] * bank[k]) / Math.hypot(bank[0], bank[2]) * 400 / radius) as Vec3
     await ground.prepare(tileAt('earth', north, 16), 1)
     expect(ground.wet!(north, 1).above).toBeLessThan(-3)
+  })
+})
+
+describe('all water of the invented Earth', () => {
+  it('reaches into every cell of its map, also by a corner', () => {
+    const corner = tilePoint(tileAt('earth', at(30, 40), 8), 0, 0)
+    const [lat, lon] = [Math.asin(corner[1]), Math.atan2(-corner[2], corner[0])].map((angle) => angle * 180 / Math.PI)
+    const aside = (north: number, east: number) => at(lat + north / 111_195, lon + east / 111_195 / Math.cos(lat * Math.PI / 180))
+    let reached = 0
+    for (const far of [2000, 2300, 2600, 2900]) {
+      for (let angle = 0; angle < 2 * Math.PI; angle += 0.1) {
+        const middle = aside(far * Math.sin(angle), far * Math.cos(angle))
+        const place = [Math.asin(middle[1]) * 2 / Math.PI, Math.atan2(-middle[2], middle[0]) / Math.PI].map((value) => Math.round(value * 32767))
+        const { carve } = openRivers('earth', RADIUS, 1969, new Int16Array(1), Int16Array.from([...place, 200, 100]))
+        const beds = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([n, e]) => carve(aside(n, e), 1, 100, () => 100)?.bed ?? 100)
+        expect(Math.max(...beds) - Math.min(...beds), `${far} m, ${angle}`).toBeLessThan(1)
+        if (beds[0] < 99) reached++
+      }
+    }
+    expect(reached).toBeGreaterThan(20)
+  })
+
+  it('ends every river in the sea, a lake or another river', async () => {
+    const [rivers, lakes] = await watersOfEarth()
+    const place = (lat: number, lon: number) => at(lat / 32767 * 90, lon / 32767 * 180)
+    const held = Array.from({ length: lakes.length / 4 }, (_, i) => ({ middle: place(lakes[i * 4], lakes[i * 4 + 1]), reach: lakes[i * 4 + 2] * 10 }))
+    let ends = 0
+    for (let i = 1; i < rivers.length;) {
+      const [count, joins] = rivers.subarray(i, i += 3)
+      const [lat, lon, , level] = rivers.subarray((i += 4 * count) - 4, i)
+      if (joins >= 0 || level <= 0) continue
+      const end = place(lat, lon)
+      ends++
+      expect(held.some(({ middle, reach }) => Math.hypot(...middle.map((value, k) => value - end[k])) * RADIUS < reach)).toBe(true)
+    }
+    expect(ends).toBeGreaterThan(0)
   })
 })

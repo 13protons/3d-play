@@ -14,7 +14,7 @@ import { buildTile, pointSpacing } from './tile'
  * first, so selecting after each one would only ever build the path.
  */
 const TURN = 4
-/** Tiles kept to build children on, about 11 KB each. One dropped too early is only built again. */
+/** Tiles kept to build children on, about 16 KB each on a body with water. One dropped too early is only built again. */
 const MAX_BUILT = 4500
 
 interface Body {

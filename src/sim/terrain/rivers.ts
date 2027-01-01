@@ -143,10 +143,12 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     const east = unit(cross(Math.abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up))
     const north = cross(up, east)
     const found = new Set<string>()
-    // The circle that holds it is smaller than a cell, so whatever cell it touches holds one of these.
-    for (const ring of [0, 1.1]) {
-      for (let i = 0; i < (ring ? 8 : 1); i++) {
-        const angle = i * Math.PI / 4
+    // Eight points around the circle that holds it: when all lie in one cell, so does it. Otherwise the corner of
+    // another cell can reach in between them, and it takes more.
+    for (const [ring, points] of [[1.1, 8], [1.1, 32], [0.8, 32], [0.4, 32]]) {
+      if (points > 8 && found.size === 1) break
+      for (let i = 0; i < points; i++) {
+        const angle = i * 2 * Math.PI / points
         const id = tileAt(bodyId, up.map((value, k) => value * radius + ring * water.reach * (Math.cos(angle) * east[k] + Math.sin(angle) * north[k])) as Vec3, CELL_LOD)
         const key = tileKey(id, '')
         if (found.has(key)) continue
@@ -171,11 +173,13 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
   for (let at = 0; at < lakes.length; at += 4) {
     const [lat, lon, tens, halves] = lakes.subarray(at, at + 4)
     const size = tens * 10
+    // Its shore goes by where it is, so that it stays as it is when other lakes come or go.
+    const place = (lat << 16) ^ (lon & 0xffff)
     const waves: number[] = []
     let wander = 0
     for (const [length, height] of SHORE_WAVES) {
       for (let side = 0; side < 3; side++) {
-        const [turn, rise, start] = [0, 1, 2].map((n) => chance(seed + 100 + waves.length + n, at))
+        const [turn, rise, start] = [0, 1, 2].map((n) => chance(seed + 100 + waves.length + n, place))
         const flat = Math.sqrt(1 - (2 * rise - 1) ** 2)
         const swift = 2 * Math.PI / (length * size)
         waves.push(...[Math.cos(2 * Math.PI * turn) * flat, Math.sin(2 * Math.PI * turn) * flat, 2 * rise - 1].map((way) => way * swift), 2 * Math.PI * start, height * Math.min(size, WANDERING))
@@ -265,7 +269,9 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
       let [aside, depth, share] = [Infinity, 0, 0]
       let [sum, rivers, level, riverLevel] = [0, 0, 0, 0]
       for (const one of waters) {
-        const { middle, reach, valley } = one
+        const { middle, reach, valley, width } = one
+        // First, as the line of a river once bent is kept.
+        if (!drawnRiver(width, smallestFeature)) continue
         if ((middle[0] - x) ** 2 + (middle[1] - y) ** 2 + (middle[2] - z) ** 2 > reach ** 2) continue
         const found = nearestOf(one, x, y, z)
         if (found.aside >= valley || !drawnRiver(found.width, smallestFeature)) continue

@@ -1,4 +1,5 @@
-// Places lakes for src/sim/terrain/rivers.ts: the world's own, and smaller ones where rain falls on fairly level ground. Test only.
+// Places lakes for src/sim/terrain/rivers.ts: the world's own, one where a river ends inland, and smaller ones where rain falls on
+// fairly level ground.
 // node scripts/earth-maps/lakes.mjs <world folder> <pad longitude there> <out.bin>
 // Run after rivers.mjs, as lakes keep clear of rivers. The seed is the planet's, so the lakes are always the same.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -43,13 +44,13 @@ const apart = (a, b) => Math.hypot(...a.map((value, k) => value - b[k])) * RADIU
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const [la, lo] = [launchPad.latitude, launchPad.longitude].map((degrees) => (degrees * Math.PI) / 180)
 const pad = [Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo)]
-/** As the file will give it. */
-const written = ([x, y, z]) => {
-  const lat = Math.round((Math.asin(y) / (Math.PI / 2)) * 32767)
-  const lon = Math.round((Math.atan2(-z, x) / Math.PI) * 32767)
+/** The place that the file's numbers stand for. */
+const placed = (lat, lon) => {
   const [a, o] = [(lat / 32767) * (Math.PI / 2), (lon / 32767) * Math.PI]
   return { lat, lon, at: [Math.cos(a) * Math.cos(o), Math.sin(a), -Math.cos(a) * Math.sin(o)] }
 }
+/** As the file will give it. */
+const written = ([x, y, z]) => placed(Math.round((Math.asin(y) / (Math.PI / 2)) * 32767), Math.round((Math.atan2(-z, x) / Math.PI) * 32767))
 
 // The world's cells in boxes of two degrees, to find the one nearest to a place.
 const { bio12: rain, bio1: warmth, at: cellAt } = readWorld(world, padLongitude, ['bio12', 'bio1'])
@@ -84,6 +85,14 @@ async function landAt(at) {
 }
 
 const lakes = mappedLakes(world, padLongitude).map((lake) => ({ ...lake, ...written(unit(lake.at)) }))
+// A river that ends above the sea, and in no lake yet, fills one: wide enough to hold its last bend, wherever that swings.
+const courses = new Int16Array(new Uint8Array(readFileSync(`public${manifest.terrain.rivers}`)).buffer)
+for (let at = 1; at < courses.length;) {
+  const [count, joins] = courses.subarray(at, at += 3)
+  const [lat, lon, width, halves] = courses.subarray((at += 4 * count) - 4, at)
+  const end = placed(lat, lon)
+  if (joins < 0 && halves > 0 && !lakes.some((lake) => apart(lake.at, end.at) < lake.radius)) lakes.push({ ...end, radius: Math.max(2500, 14 * width), level: halves / 2 })
+}
 const mapped = lakes.length
 const spots = new Map()
 const spotOf = (at) => at.map((v) => Math.floor((v * RADIUS) / 30_000))
@@ -139,4 +148,4 @@ const numbers = lakes.flatMap(({ lat, lon, radius, level }) => [lat, lon, Math.r
 if (numbers.some((value) => !(Math.abs(value) <= 32767))) throw new Error('A number does not fit')
 writeFileSync(out, new Uint8Array(Int16Array.from(numbers).buffer))
 const far = lakes.map((lake) => apart(lake.at, pad) / 1000)
-console.log(mapped, 'on the map,', lakes.length, 'in all,', numbers.length * 2, 'bytes; within 60, 300 and 1000 km:', ...[60, 300, 1000].map((km) => far.filter((d) => d < km).length), why)
+console.log(mapped, 'on the map or at the end of a river,', lakes.length, 'in all,', numbers.length * 2, 'bytes; within 60, 300 and 1000 km:', ...[60, 300, 1000].map((km) => far.filter((d) => d < km).length), why)

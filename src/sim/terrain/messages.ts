@@ -1,15 +1,16 @@
 import type { TileId, Vec3 } from './cube'
+import type { LaunchPad } from './launchPad'
 
 /** One square of ground as plain data. The same key always means the same bytes. */
 export interface TerrainTile {
   key: string
   id: TileId
-  /** Metres above the body's reference radius, 35 × 35, row by row, with a one-point border. What craft stand on, a pad's top included. */
+  /** Metres above the body's reference radius, 35 × 35, row by row, with a one-point border. The ground alone, without what is built on it. */
   heights: Float32Array
   /** How far the ground itself is above the nearest water, whose shore runs where this crosses 0; absent on a body without any. */
   beds?: Float32Array
-  /** The heights to draw, where something is built that craft stand on. */
-  bare?: Float32Array
+  /** The launch pad, on the finest tiles it may reach. Craft stand on its concrete, see `standingAt`. */
+  pad?: LaunchPad
   /** The parent tile's drawn triangles at the same points. */
   parentHeights: Float32Array
   /** All 0 until materials exist. */

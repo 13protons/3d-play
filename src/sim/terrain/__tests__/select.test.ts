@@ -163,10 +163,13 @@ describe('tile selection', () => {
     // From 100 m up the bare horizon is 19 km off, and a 5 km top shows from 150 km.
     const eye = above(top, 100)
     const fine = () => ({ heightError: 1000, minHeight: 0, maxHeight: 0 })
-    const cover = (highest: number) => selectTiles(view(eye, { maxErrorRadians: 0.0062, maxTiles: 4000 }), { radius: RADIUS, lowest: 0, highest }, (id) => id.lod < 8 ? fine() : { ...fine(), heightError: 0 }).cover
+    const cover = (highest: number, stretch = 1, maxErrorRadians = 0.0062) => selectTiles(view(eye, { maxErrorRadians, maxTiles: 4000, stretch }), { radius: RADIUS, lowest: 0, highest }, (id) => id.lod < 8 ? fine() : { ...fine(), heightError: 0 }).cover
     expect(levelAt(cover(5000), from(140_000))).toBe(8)
     expect(levelAt(cover(0), from(140_000))).toBeLessThan(8)
     expect(levelAt(cover(5000), from(300_000))).toBeLessThan(8)
+    // Drawn five times as high, it shows from farther away.
+    expect(levelAt(cover(5000, 1, 0.003), from(290_000))).toBeLessThan(8)
+    expect(levelAt(cover(5000, 5, 0.003), from(290_000))).toBe(8)
   })
 
   it('asks for the coarsest tiles, then what the path needs soonest, coarse to fine, then the largest errors', () => {

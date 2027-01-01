@@ -6,7 +6,7 @@ import { TerrainClient } from '../client'
 import { tileAt, tileKey, tileParent } from '../cube'
 import type { TileId, Vec3 } from '../cube'
 import type { Ground } from '../ground'
-import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from '../messages'
+import type { PlacedModel, TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from '../messages'
 import { distanceToTile } from '../select'
 import { TerrainServer } from '../server'
 
@@ -565,6 +565,15 @@ describe('terrain client', () => {
     for (let x = 1198; x < 2500; x++) deliver({ type: 'tile', tile: plain({ lod: 12, x }) })
     expect(client.drawable('view')).toEqual([root])
     client.close()
+  })
+
+  it('hands on the models that stand on a body', () => {
+    const { client, deliver } = byHand()
+    expect(client.models('moon')).toBeUndefined()
+    const models: PlacedModel[] = [{ model: 'launchPad', position: [0, 0, 3], north: [0, 1, 0] }]
+    deliver({ ...ready('moon', 1, null), models } as TerrainReply)
+    expect(client.models('moon')).toEqual(models)
+    expect(client.models('earth')).toBeUndefined()
   })
 
   it('sends an interest at most 5 times a second, and the latest last', () => {

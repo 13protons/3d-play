@@ -32,10 +32,10 @@ import { BodyMaterial } from './BodyMaterial';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
-import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
+import { cameraUpLerpAlpha, turnCameraUp, surfaceCameraPosition } from './cameraSmoothing';
 import { orbitOverGround } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
-import { heightAt } from '../sim/terrain/tile';
+import { standingAt } from '../sim/terrain/tile';
 import { groundUnder } from '../state/terrain';
 import { bodySurfaceOrientationEuler, vehicleBodyTransform } from './rotation';
 import { RENDER_LAYERS } from './renderLayers';
@@ -539,7 +539,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
       // smoothing only matters during the orbital↔surface transition.
       camera.up.copy(targetUpRef.current).normalize();
     } else {
-      camera.up.lerp(targetUpRef.current, cameraUpLerpAlpha(delta)).normalize();
+      turnCameraUp(camera.up, targetUpRef.current, cameraUpLerpAlpha(delta));
     }
     if (frame.mode === 'surface' && !surfaceCameraInitializedRef.current) {
       // Default to a low three-quarter view from the south (north toward screen-top),
@@ -574,7 +574,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
         const drawn = tilesRef.current?.heightUnder(direction);
         if (drawn !== undefined) return parent.radius + drawn;
         const held = groundUnder(parent.id, direction);
-        return parent.radius + (held ? heightAt(held, direction) : 0);
+        return parent.radius + (held ? standingAt(held, direction, parent.radius) : 0);
       }, surfaceState === 'flying');
     }
     if (frame.mode !== 'surface') {

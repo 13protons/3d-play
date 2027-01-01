@@ -1,4 +1,4 @@
-"""Neural Earth output -> plain grids for buildEarthMaps.mjs. Test only.
+"""Neural Earth output -> plain grids for buildEarthMaps.mjs.
 
 prepare.py <world folder> <lat> <lon> <pad x km> <pad y km> <out folder>
 lat, lon: the direction the tiles were made around. pad x, y: the pad from there, east and south.

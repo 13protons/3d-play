@@ -19,9 +19,10 @@ export const UNDER_TILES = 0.99
 /**
  * How many times its height the orbital view draws the ground, or a planet seen whole would look smooth.
  * Always a little, and more as the camera leaves: too much within a few thousand km turns hills into spikes.
- * Small bodies are rougher for their size, and need less.
+ * Small bodies are rougher for their size, and need less, and one without terrain has nothing to stretch.
  */
-export function heightStretch(radius: number, distance: number): number {
+export function heightStretch(radius: number, distance: number, hasTerrain: boolean): number {
+  if (!hasTerrain) return 1
   return Math.max(1, Math.min(radius / 320_000, Math.max(2, (distance - radius) / 500_000)))
 }
 

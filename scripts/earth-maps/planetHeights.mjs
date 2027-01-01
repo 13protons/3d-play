@@ -1,6 +1,7 @@
-// The ground as the game makes it, hills and all, on a grid of the whole planet for planetPicture.py. Test only.
-// node scripts/earth-maps/planetHeights.mjs <out.f32> <width> <first row> <last row>
-// Rows from the north pole, longitude -180 first; a part of the rows at a time, so that several can run at once.
+// The ground as the game makes it, hills and all, on a grid of the whole planet for planetPicture.py.
+// Water is 0 or below: 0 at sea, and inland its surface with a minus sign.
+// node scripts/earth-maps/planetHeights.mjs <out.f32> <width> <first row> <end row, left out>
+// Rows from the north pole, longitude -180 first; a part of the rows at a time, so that several can run at once. planetPicture.py wants width 8192, rows 0 to 4096.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +38,8 @@ for (let row = first; row < last; row++) {
       await ground.prepare({ bodyId: 'earth', face, lod: LEVEL, x, y }, FEATURE)
       ready.add(key)
     }
-    heights[(row - first) * width + column] = ground.height(direction, FEATURE)
+    const { surface, above } = ground.wet(direction, FEATURE)
+    heights[(row - first) * width + column] = above < 0 ? -surface : surface
   }
 }
 writeFileSync(out, heights)

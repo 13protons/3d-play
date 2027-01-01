@@ -1,7 +1,7 @@
-"""The planet's colour and relief as pictures, from the world's layers and planetHeights.mjs. Test only.
+"""The planet's colour and relief as pictures, from the world's layers and planetHeights.mjs.
 
 planetPicture.py <world folder with cover.f32> <pad longitude there> <heights.f32 ...> <textures folder>
-surface.webp: colour of the land everywhere, alpha 127 at sea and 255 on land.
+surface.webp: colour of the land everywhere, alpha 127 in water and 255 on land.
 relief.webp: red and green are the ground's slope to the east and north, blue is how shallow the sea is.
 """
 import json, math, sys
@@ -18,6 +18,7 @@ W, H, RADIUS = 4096, 2048, 6371000
 STEEPER, RANGES_STEEPER = 9, 58
 
 fine = np.concatenate([np.fromfile(p, '<f4') for p in parts]).reshape(2 * H, 2 * W)
+dry, fine = fine > 0, np.abs(fine)
 half = lambda a: a.reshape(H, 2, W, 2).mean((1, 3))
 
 lat = np.pi / 2 - (np.arange(2 * H) + .5) / (2 * H) * np.pi
@@ -25,7 +26,7 @@ step = np.pi * RADIUS / (2 * H)
 east = (np.roll(fine, -1, 1) - np.roll(fine, 1, 1)) / (2 * step * np.maximum(np.cos(lat), .02))[:, None]
 north = -np.gradient(fine, axis=0) / step
 rough = half(np.hypot(east, north))
-east, north, height, land = half(east), half(north), half(fine), half((fine > 0).astype('f4'))
+east, north, height, land = half(east), half(north), half(fine), half(dry.astype('f4'))
 
 g = json.load(open(f'{world}/graph.json'))
 raw, f, i = np.fromfile(f'{world}/fields.f32', '<f4'), {}, 0

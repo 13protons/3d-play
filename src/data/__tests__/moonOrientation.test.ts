@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import earthManifest from '../../../public/data/bodies/earth/manifest.json'
 import moonManifest from '../../../public/data/bodies/moon/manifest.json'
 import sunManifest from '../../../public/data/bodies/sun/manifest.json'
+import lakeShore from '../../../public/data/scenarios/lake-shore.json'
+import mountainValley from '../../../public/data/scenarios/mountain-valley.json'
+import riverBank from '../../../public/data/scenarios/river-bank.json'
 import fullSolarSystem from '../../../public/data/scenarios/full-solar-system.json'
 import innerSolarSystem from '../../../public/data/scenarios/inner-solar-system.json'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
@@ -25,8 +28,11 @@ interface Scenario {
 const scenarios: [string, Scenario][] = [
   ['full-solar-system', fullSolarSystem],
   ['inner-solar-system', innerSolarSystem],
+  ['lake-shore', lakeShore],
   ['moon-landing', moonLanding],
   ['moon-orbit', moonOrbit],
+  ['mountain-valley', mountainValley],
+  ['river-bank', riverBank],
   ['sun-earth-moon', sunEarthMoon],
   ['two-stage-ascent', twoStageAscent],
 ]

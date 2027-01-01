@@ -19,6 +19,7 @@ Aim for good frame times at p90 to p95, not p99.
 
 ## Speed
 
+- [ ] Each Earth view may hold 2,000 tiles, about 170 MB of memory and as much again on the graphics card. Try fewer on small machines.
 - [ ] A new mountain view takes about 12 s to reach full detail. Ask for the tiles in view first, then consider Rust/WASM for the generator.
 - [ ] Time fast low flights again with the 2,000-tile limit.
 
@@ -31,10 +32,12 @@ Aim for good frame times at p90 to p95, not p99.
 
 ## Correctness
 
+- [ ] A craft that flies into the flame trench lands on thin air: the whole deck counts as solid.
 - [ ] Planets other than Earth still spin backwards.
 - [ ] The scene editor's default orbit goes against Earth's spin, and scenes saved before the spin was fixed swap day and night.
 
 ## Upkeep
 
-- [ ] One command that rebuilds the whole planet. Rivers, then lakes, are run by hand today.
+- [ ] One command that rebuilds the whole planet. Every step is run by hand today; see [its README](../public/data/bodies/earth/README.md).
+- [ ] Keep a second copy of the planet's source files (about 420 MB). They are on one machine, outside the repo.
 - [ ] Ship finished maps only, never code from World Orogen (GPL-3.0) or Neural Earth (no overall licence).

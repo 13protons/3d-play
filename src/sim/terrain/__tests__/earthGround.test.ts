@@ -1,8 +1,11 @@
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import manifest from '../../../../public/data/bodies/earth/manifest.json'
 import ascent from '../../../../public/data/scenarios/two-stage-ascent.json'
+import lakeShore from '../../../../public/data/scenarios/lake-shore.json'
+import mountains from '../../../../public/data/scenarios/mountain-valley.json'
+import riverBank from '../../../../public/data/scenarios/river-bank.json'
 import inner from '../../../../public/data/scenarios/inner-solar-system.json'
 import threeBodies from '../../../../public/data/scenarios/sun-earth-moon.json'
 import { fromBodyFixed, toBodyFixed } from '../bodyFrame'
@@ -12,11 +15,13 @@ import { openGround } from '../ground'
 import type { Ground } from '../ground'
 import { BLOCK, SLAB } from '../launchPad'
 import { FINEST_LEVEL } from '../select'
-import { buildTile, heightAt, pointSpacing } from '../tile'
+import { buildTile, heightAt, pointSpacing, standingAt } from '../tile'
+import { meetGround } from '../../vehicle/terrainContact'
+import { HeldGround } from '../contact'
 
 const RADIUS = manifest.physics.radius
 const SPIN = { rotationPhase: ascent.bodies.earth.rotationPhase, angularVelocity: manifest.physics.angularVelocity, axialTilt: manifest.physics.axialTilt }
-// Where every launch scenario stands the craft.
+// Where the scenarios that start on the pad stand the craft.
 const START = ascent.vehicles[0].position.local.map((value) => value / RADIUS) as Vec3
 const PAD = toBodyFixed(START, SPIN, 0)
 
@@ -38,10 +43,10 @@ describe('ground of the invented Earth', () => {
   it('stands the pad on level dry land with the sea to the east', async () => {
     for (const [e, n] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60], [300, 0], [700, 0]]) await ground.prepare(tileAt('earth', near(e, n), 16), 1)
     const { height } = manifest.terrain.launchPad
-    // On the drawn triangles: craft stand on the concrete, and the ground lies level under and around it.
+    // Craft stand on the concrete, and the ground that is drawn lies level under and around it.
     const at = (e: number, n: number) => {
       const tile = buildTile(ground, tileAt('earth', near(e, n), FINEST_LEVEL), null)
-      return { stands: heightAt(tile, near(e, n)), shows: heightAt({ id: tile.id, heights: tile.bare ?? tile.heights }, near(e, n)), most: tile.maxHeight }
+      return { stands: standingAt(tile, near(e, n), RADIUS), shows: heightAt(tile, near(e, n)), most: tile.maxHeight }
     }
     for (const [e, n] of [[0, 0], [2, 0], [-2, 2], [0, -2]]) expect(at(e, n).stands).toBeCloseTo(height + BLOCK.top, 4)
     for (const [e, n] of [[30, 0], [-30, 30], [0, -40]]) expect(at(e, n).stands).toBeCloseTo(height + SLAB.top, 4)
@@ -52,6 +57,43 @@ describe('ground of the invented Earth', () => {
     // The water starts about 500 m away.
     expect(ground.height(near(300, 0), 1)).toBeGreaterThan(0)
     expect(ground.height(near(700, 0), 1)).toBe(0)
+  })
+
+  it('has the concrete just where it is drawn, up to its edges, and lands a craft there', async () => {
+    const { height, latitude, longitude } = manifest.terrain.launchPad
+    const [lat, lon] = [latitude, longitude].map((degrees) => degrees * Math.PI / 180)
+    const up: Vec3 = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)]
+    const east: Vec3 = [-Math.sin(lon), 0, -Math.cos(lon)]
+    const north: Vec3 = [-Math.sin(lat) * Math.cos(lon), Math.cos(lat), Math.sin(lat) * Math.sin(lon)]
+    const over = (e: number, n: number, rise: number) => [0, 1, 2].map((k) => (up[k] + (east[k] * e + north[k] * n) / RADIUS) * (RADIUS + height + rise)) as Vec3
+    const held = new HeldGround('earth', RADIUS, 0, 9000)
+    for (const e of [-90, -45, 0, 45, 90]) {
+      for (const n of [-90, -45, 0, 45, 90]) {
+        const id = tileAt('earth', over(e, n, 0), FINEST_LEVEL)
+        await ground.prepare(id, 1)
+        held.add(buildTile(ground, id, null))
+      }
+    }
+    const relief = { held, radius: RADIUS, spin: { rotationPhase: 0, angularVelocity: 0, axialTilt: 0 } }
+    const fly = (start: Vec3, end: Vec3, seconds: number) => {
+      const velocity = end.map((value, k) => (value - start[k]) / seconds) as Vec3
+      return meetGround(relief, {
+        start: { position: start, velocity }, end: { position: end, velocity }, startTime: 0, endTime: seconds,
+        clearance: 5, thrustProducing: false, footing: null, speedThreshold: 10,
+      })
+    }
+    for (const [e, n, top] of [
+      [15.9, 0, BLOCK.top], [-15.5, 3, BLOCK.top], [0, -12.5, BLOCK.top], [15.9, 15.9, BLOCK.top], [-15.9, 15.9, BLOCK.top],
+      [16.1, 0, SLAB.top], [0, 18, SLAB.top], [-20, -20, SLAB.top], [49.9, 49.9, SLAB.top], [50.1, 0, 0], [0, -53, 0],
+    ]) {
+      expect(held.height(over(e, n, 0))).toBeCloseTo(height + top, 2)
+      const landing = fly(over(e, n, top + 7), over(e, n, top + 3), 1)
+      expect(landing.type, `${e} m east, ${n} m north`).toBe('landed')
+      if (landing.type === 'landed') expect(Math.hypot(...landing.footing.point) - RADIUS).toBeCloseTo(height + top, 2)
+    }
+    // Into the side of the deck, and low over it.
+    expect(fly(over(-40, 0, 9), over(40, 0, 9), 10).type).toBe('crashed')
+    expect(fly(over(-40, 0, BLOCK.top + 6), over(40, 0, BLOCK.top + 6), 10).type).toBe('flying')
   })
 
   it('places the pad under the craft, on the levelled ground', () => {
@@ -74,7 +116,7 @@ describe('ground of the invented Earth', () => {
     beds!.forEach((bed, i) => expect(heights[i]).toBe(Math.max(0, bed)))
   })
 
-  it('starts the craft of each launch scenario moving with the pad', () => {
+  it('starts the craft of each scenario on the pad moving with it', () => {
     const [before, after] = [-1, 1].map((time) => fromBodyFixed(PAD, SPIN, time))
     const pad = after.map((value, i) => (value - before[i]) / 2 * RADIUS)
     for (const { bodies, vehicles } of [ascent, inner, threeBodies]) {
@@ -85,6 +127,32 @@ describe('ground of the invented Earth', () => {
       const over = vehicles[0].velocity.map((value, i) => value - bodies.earth.velocity[i] - pad[i])
       expect(Math.hypot(...over)).toBeLessThan(0.1)
     }
+  })
+
+  it.each([lakeShore, riverBank, mountains])('starts the craft of $id on the ground, moving with it', async ({ bodies, vehicles }) => {
+    const spin = { ...SPIN, rotationPhase: bodies.earth.rotationPhase }
+    const local = vehicles[0].position.local as Vec3
+    const reach = Math.hypot(...local)
+    const up = toBodyFixed(local.map((value) => value / reach) as Vec3, spin, 0)
+    await ground.prepare(tileAt('earth', up, FINEST_LEVEL), 1)
+    // At the reference radius, from where a craft at rest is put on the ground, or on the ground itself.
+    expect(Math.min(Math.abs(reach - RADIUS), Math.abs(reach - RADIUS - ground.height(up, 1)))).toBeLessThan(0.1)
+    const [before, after] = [-1, 1].map((time) => fromBodyFixed(up, spin, time))
+    const over = vehicles[0].velocity.map((value, i) => value - bodies.earth.velocity[i] - (after[i] - before[i]) / 2 * reach)
+    expect(Math.hypot(...over)).toBeLessThan(0.1)
+  })
+
+  it('goes on without rivers when their file is damaged', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // It says it has 500 courses of 1000 points, and ends there.
+    const damaged = await openGround('earth', manifest, async (path) => path === manifest.terrain.rivers
+      ? Int16Array.from([500, 1000, 700, 0]).buffer
+      : new Uint8Array(await readFile(`public${path}`)).buffer)
+    expect(error).toHaveBeenCalledWith('No rivers for earth', expect.anything())
+    error.mockRestore()
+    await damaged.prepare(tileAt('earth', PAD, FINEST_LEVEL), 1)
+    expect(damaged.height(PAD, 1)).toBeCloseTo(manifest.terrain.launchPad.height, 4)
+    expect(damaged.version).not.toBe(ground.version)
   })
 
   it('stays within the stated range of tiles of every size around the pad', async () => {

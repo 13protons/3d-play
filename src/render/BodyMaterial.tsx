@@ -211,18 +211,21 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
 }
 
 /**
- * The map's colour is land everywhere, and its alpha says where the sea is (0.5) and is not (1).
- * Tiles know their height over the nearest water, under it too, which gives a far sharper shore than the map can.
+ * The map's colour is land everywhere, and its alpha says where water is (0.5) and is not (1).
+ * Near by, tiles know their height over the nearest water, under it too, which gives a far sharper shore than the map can.
+ * From `far`, 0 to 1, all water comes from the map, pixel by pixel, or its shores would show the tiles' triangles.
  * Also returns how much of each point is water, 0 to 1, and its depth in metres.
  * shortcut: colours by height and slope alone, replace with a material per point when Earth gets biomes.
  */
-function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>, up: Node<'vec3'>, relief?: Relief) {
+function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>, up: Node<'vec3'>, far: Node<'float'>, relief?: Relief) {
   const texel = texture(map)
   const land = texel.rgb
   const deep = vec3(0.012, 0.05, 0.11)
   const sea = reliefMap ? mix(deep, vec3(0.02, 0.095, 0.15), texture(reliefMap).b.pow(2)) : deep
+  const mapped = texel.a.sub(0.5).mul(2).clamp(0, 1).toVar()
+  // Sharper than the map's large points, but soft enough to keep lakes smaller than one.
+  const dry = mapped.sub(0.5).div(mapped.fwidth().max(0.35)).add(0.5).clamp(0, 1).toVar()
   if (!relief) {
-    const dry = texel.a.sub(0.5).mul(2).clamp(0, 1)
     return { albedo: mix(sea, land, dry), water: dry.oneMinus(), depth: float(1000) }
   }
   const height = attribute<'float'>('overWater', 'float').toVarying()
@@ -232,9 +235,15 @@ function seaAndLand(map: Texture, reliefMap: Texture | null, slope: Node<'vec3'>
   const ground = mix(land, vec3(0.16, 0.13, 0.1), steep)
   const sand = height.smoothstep(1, 3).oneMinus().mul(blur.smoothstep(0.5, 4).oneMinus())
   const beach = vec3(0.42, 0.35, 0.23)
-  const dry = height.div(blur.max(0.05)).add(0.5).clamp(0, 1).toVar()
+  const shore = height.div(blur.max(0.05)).add(0.5).clamp(0, 1)
+  // The map has land where there is sea ice, over water as deep as any: blue is below 1 wherever there is sea.
+  const ice = reliefMap ? mapped.mul(texture(reliefMap).b.smoothstep(0.97, 0.99).oneMinus()) : float(0)
   const depth = height.negate().max(0).toVar()
-  return { albedo: mix(underWater(sea, beach, depth), mix(ground, beach, sand), dry), water: dry.oneMinus(), depth }
+  return {
+    albedo: mix(mix(mix(underWater(sea, beach, depth), land, ice), mix(ground, beach, sand), shore), mix(sea, ground, dry), far),
+    water: mix(shore.oneMinus().mul(ice.oneMinus()), dry.oneMinus(), far),
+    depth: mix(depth, 1000, far),
+  }
 }
 
 /** The slope that a relief picture gives the ground, steepened there for the soft light of a planet seen whole. */
@@ -254,7 +263,8 @@ function picturedSlope(reliefMap: Texture, up: Node<'vec3'>, axis: Node<'vec3'>)
  *  - Atmosphere bodies add an on-surface fresnel rim (blue by day → twilight-orange),
  *    tinted from their own scattering coefficients. The off-surface halo is a separate
  *    shell (AtmosphereGlowMaterial).
- *  - Bodies with terrain get the light curve of airless dust instead, on the slope of the ground.
+ *  - Airless bodies with terrain get the light curve of dust instead, on the slope of the ground.
+ *    With air, slopes only lean the day/night shade.
  *
  * `relief` is for terrain tiles, see terrain/drawnTiles.ts.
  */
@@ -267,7 +277,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   // Single hills are lit as if raised less than they are, or they would cover the ground in black wrinkles.
   const stretched = up.add(own.div(own.dot(up).max(0.05)).sub(up).mul(stretch.min(4))).normalize()
   const slope = reliefMap ? mix(stretched, picturedSlope(reliefMap, up, north), far).normalize() : stretched
-  const wet = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, reliefMap, own, up, relief) : null
+  const wet = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, reliefMap, own, up, far, relief) : null
   const albedo = wet ? wet.albedo : map ? texture(map) : color(body.color)
 
   if (body.emissive) {
@@ -338,7 +348,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
 
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
   if (wet) {
-    const sky = mix(float(body.minimumLight), 1, sunOrientation.smoothstep(-0.25, 0.5))
+    const sky = mix(float(body.minimumLight), 1, sunOrientation.smoothstep(-0.25, 0.5).mul(coverage.oneMinus()))
     lit = reflectOnWater(vec3(lit), { ...wet, up, sunDirection, sunlight, sky, relief })
   }
 

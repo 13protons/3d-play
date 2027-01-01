@@ -2,7 +2,7 @@ import { tileAt, tileKey, tileParent } from './cube'
 import type { TileId, Vec3 } from './cube'
 import type { TerrainTile } from './messages'
 import { distanceToTile, FINEST_LEVEL } from './select'
-import { heightAt, pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
+import { heightAt, pointSpacing, standingAt, TILE_SEGMENTS, tilePoint } from './tile'
 
 /** Metres either side over which the slope is measured. */
 const SLOPE_REACH = 2
@@ -17,6 +17,8 @@ const FOOT_ASIDE = 0.26
 const NUDGE = 0.1
 /** Metres along the path to which a contact is found. */
 const CONTACT_PRECISION = 1e-4
+/** Metres a craft's foot is below the top where it first touches the side of something built, and not ground. */
+const WALL = 1
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: Vec3, b: Vec3): Vec3 =>
@@ -67,23 +69,24 @@ export class HeldGround {
     }
   }
 
-  /** Height of the drawn triangle in the finest tile held there; null without one. */
+  /** Height of the drawn triangle in the finest tile held there, or of what is built on it; null without one. */
   height(direction: Vec3): number | null {
     const tile = this.finest(tileAt(this.bodyId, direction, FINEST_LEVEL))
-    return tile && heightAt(tile, direction)
+    return tile && standingAt(tile, direction, this.radius)
   }
 
-  /** The way straight out of the ground, from its slope over ±2 m; null if a tile it needs is not held. */
+  /** The way straight out of the ground, from its slope over ±2 m; null if a tile it needs is not held. What is built is level, up to its edge. */
   normal(direction: Vec3): Vec3 | null {
     const up = unit(direction)
+    if (this.isBuiltOn(up)) return up
     const a = unit(cross(Math.abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up))
     const b = cross(up, a)
     const ground: Vec3[] = []
     for (const [axis, side] of [[a, 1], [a, -1], [b, 1], [b, -1]] as const) {
       const beside = unit(plus(up, axis, side * SLOPE_REACH / this.radius))
-      const height = this.height(beside)
-      if (height === null) return null
-      ground.push(plus([0, 0, 0], beside, this.radius + height))
+      const tile = this.finest(tileAt(this.bodyId, beside, FINEST_LEVEL))
+      if (!tile) return null
+      ground.push(plus([0, 0, 0], beside, this.radius + heightAt(tile, beside)))
     }
     return unit(cross(plus(ground[0], ground[1], -1), plus(ground[2], ground[3], -1)))
   }
@@ -120,8 +123,9 @@ export class HeldGround {
    * straight down. `t` runs from 0 to 1, and `point` is on the ground. A path that starts that low,
    * or under the ground, answers `t` 0 wherever it heads. Ask `ready` first: this reads whatever
    * tiles are held, passes through where there are none, and calls ground flat if its slope is not held.
+   * Flying into the `wall` of something built, `point` is the craft's foot beside it.
    */
-  sweep(from: Vec3, to: Vec3, clearance: number): { t: number; point: Vec3; normal: Vec3 } | null {
+  sweep(from: Vec3, to: Vec3, clearance: number): { t: number; point: Vec3; normal: Vec3; wall: boolean } | null {
     const length = Math.hypot(...plus(to, from, -1))
     const touches = (t: number) => {
       const point = pointAt(from, to, t)
@@ -144,11 +148,20 @@ export class HeldGround {
           if (touches(middle)) t = middle
           else above = middle
         }
-        const up = unit(pointAt(from, to, t))
-        return { t, point: plus([0, 0, 0], up, this.radius + this.height(up)!), normal: this.normal(up) ?? up }
+        const at = pointAt(from, to, t)
+        const up = unit(at)
+        const [top, foot] = [this.radius + this.height(up)!, Math.hypot(...at) - clearance]
+        const wall = t > 0 && top - foot > WALL && this.isBuiltOn(up)
+        return { t, point: plus([0, 0, 0], up, wall ? foot : top), normal: this.normal(up) ?? up, wall }
       }
     }
     return null
+  }
+
+  /** Whether a craft there stands on something built, and not on the ground. */
+  private isBuiltOn(direction: Vec3): boolean {
+    const tile = this.finest(tileAt(this.bodyId, direction, FINEST_LEVEL))
+    return tile !== null && standingAt(tile, direction, this.radius) > heightAt(tile, direction)
   }
 
   /** The finest tile held over a cell of the finest level. */

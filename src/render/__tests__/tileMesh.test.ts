@@ -115,6 +115,14 @@ describe('terrain tile meshes', () => {
     }
   })
 
+  it('tells how far its ground is over the water, and shows that', async () => {
+    const plain = await build(somewhere(3, 12))
+    expect(tileMeshData(plain, RADIUS).attributes.overWater[40]).toBe(gridHeight(plain.heights, 40 % SIDE, Math.floor(40 / SIDE)))
+    const beds = plain.heights.map((height) => height - 7)
+    const { overWater } = tileMeshData({ ...plain, beds }, RADIUS).attributes
+    for (let vertex = 0; vertex < SURFACE; vertex++) expect(overWater[vertex]).toBe(gridHeight(beds, vertex % SIDE, Math.floor(vertex / SIDE)))
+  })
+
   it('sits on the parent surface when fully blended', async () => {
     for (let n = 0; n < 7; n++) {
       const parent = await build(somewhere(n, 2 + 2 * n))

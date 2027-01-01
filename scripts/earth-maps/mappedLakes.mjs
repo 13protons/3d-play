@@ -1,4 +1,4 @@
-// The lakes that the world itself has, as circles that overlap, for rivers.mjs and lakes.mjs. Test only.
+// The lakes that the world itself has, as circles that overlap, for rivers.mjs and lakes.mjs.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 

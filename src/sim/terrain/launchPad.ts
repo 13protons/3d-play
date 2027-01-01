@@ -47,10 +47,7 @@ export function withPad(pad: LaunchPad, radius: number, natural: (direction: Vec
 }
 
 /** The top of the concrete, which craft stand on; -Infinity beside it. The flame trench and its hole count as covered. */
-export function padTop(pad: LaunchPad, radius: number): (direction: Vec3) => number {
-  const asideAt = asideOf(pad, radius)
-  return (direction) => {
-    const aside = asideAt(direction)
-    return aside <= BLOCK.half ? pad.height + BLOCK.top : aside <= SLAB.half ? pad.height + SLAB.top : -Infinity
-  }
+export function padTop(pad: LaunchPad, radius: number, direction: Vec3): number {
+  const aside = asideOf(pad, radius)(direction)
+  return aside <= BLOCK.half ? pad.height + BLOCK.top : aside <= SLAB.half ? pad.height + SLAB.top : -Infinity
 }

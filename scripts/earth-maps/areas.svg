@@ -13,8 +13,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 40030 20015">
   <g id="map" inkscape:groupmode="layer" inkscape:label="map" sodipodi:insensitive="true">
     <rect width="40030" height="20015" fill="#14325f"/>
-    <image x="-20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.png"/>
-    <image x="20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.png"/>
+    <image x="-20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.webp"/>
+    <image x="20015" width="40030" height="20015" href="../../public/data/bodies/earth/textures/surface.webp"/>
   </g>
   <g id="detail-120m" inkscape:groupmode="layer" inkscape:label="120 m" stroke-linecap="round" stroke-linejoin="round">
     <path id="launch-coast" d="M 19964 8953 C 19985 8975 20005 9000 20012 9030 S 20035 9085 20060 9104 S 20128 9150 20136 9190 S 20118 9270 20115 9316" fill="none" stroke="#ff3fa4" stroke-width="24"/>

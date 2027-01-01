@@ -4,7 +4,7 @@ import { tileAt } from '../../sim/terrain/cube'
 import type { Vec3 } from '../../sim/terrain/cube'
 import type { TerrainTile } from '../../sim/terrain/messages'
 import { distanceToTile } from '../../sim/terrain/select'
-import { heightAt } from '../../sim/terrain/tile'
+import { standingAt } from '../../sim/terrain/tile'
 import { WaterMotion } from '../water'
 import { TILE_INDEX, TILE_LAYOUT, TILE_VERTICES, VERTEX_NUMBERS } from './tileMesh'
 import type { PackedTile } from './tileMesh'
@@ -116,7 +116,7 @@ export class DrawnTiles {
     for (const tile of [...this.drawn.map((built) => built.tile), ...this.goal.tiles]) {
       const { face, x, y } = tileAt(tile.id.bodyId, direction, tile.id.lod)
       if (face !== tile.id.face || x !== tile.id.x || y !== tile.id.y) continue
-      highest = Math.max(highest ?? -Infinity, heightAt(tile, direction))
+      highest = Math.max(highest ?? -Infinity, standingAt(tile, direction, this.radius))
     }
     return highest
   }

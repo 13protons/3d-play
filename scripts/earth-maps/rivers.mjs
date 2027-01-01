@@ -1,4 +1,4 @@
-// Turn the world's river lines into the rough courses that src/sim/terrain/rivers.ts bends and carves. Test only.
+// Turn the world's river lines into the rough courses that src/sim/terrain/rivers.ts bends and carves.
 // node scripts/earth-maps/rivers.mjs <world folder with river_*.f32> <pad longitude there> <out.bin>
 // Needs the built maps in public/data/bodies/earth/terrain, as water runs no higher than the ground they give.
 import { readFileSync, writeFileSync } from 'node:fs'

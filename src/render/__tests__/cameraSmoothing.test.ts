@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cameraUpLerpAlpha, surfaceCameraPosition } from '../cameraSmoothing'
+import { Vector3 } from 'three'
+import { cameraUpLerpAlpha, surfaceCameraPosition, turnCameraUp } from '../cameraSmoothing'
 
 describe('cameraUpLerpAlpha', () => {
   it('returns a partial lerp alpha for a normal frame', () => {
@@ -11,6 +12,16 @@ describe('cameraUpLerpAlpha', () => {
 
   it('clamps large frame gaps to avoid snapping past the target', () => {
     expect(cameraUpLerpAlpha(10)).toBe(1)
+  })
+})
+
+describe('turnCameraUp', () => {
+  it('reaches its target from anywhere, even from upside down', () => {
+    for (const from of [[0, -1, 0], [0.01, -1, 0], [1, 0, 0]]) {
+      const up = new Vector3(...from).normalize()
+      for (let frame = 0; frame < 600; frame++) turnCameraUp(up, new Vector3(0, 1, 0), cameraUpLerpAlpha(1 / 60))
+      expect(up.y).toBeCloseTo(1, 3)
+    }
   })
 })
 

@@ -4,7 +4,7 @@ import { tileAt } from './cube'
 import type { TileId, Vec3 } from './cube'
 import { HILL_SIDES, HILL_SLOPE, openHills, SHARES } from './hills'
 import type { Hills } from './hills'
-import { BLOCK, padFrame, padTop, placePad, withPad } from './launchPad'
+import { BLOCK, padFrame, placePad, withPad } from './launchPad'
 import type { LaunchPad } from './launchPad'
 import { MapLayers } from './mapLayers'
 import type { LoadBytes } from './mapLayers'
@@ -15,8 +15,11 @@ import type { Rivers } from './rivers'
 import { FINEST_LEVEL } from './select'
 import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
 
-/** Raise whenever the same maps and seed would give different heights. */
-const GENERATOR_VERSION = 5
+/**
+ * Raise whenever the same maps and seed would give different heights. The stored lakes and pictures are made from
+ * those heights: rebuild them too, from `lakes.mjs` on, as public/data/bodies/earth/README.md says.
+ */
+const GENERATOR_VERSION = 6
 /** No ground is farther than 1/√2 of the spacing from a tile's nearest point; the rest is room. */
 export const SAMPLE_REACH = 0.75
 /** Metres a rim is rounded either side, for each of the smallest feature: the spacing of a tile's points. */
@@ -77,8 +80,8 @@ export interface Ground {
    * water (`above`), negative under it; far from rivers that is its height over the sea at 0.
    */
   wet?(direction: Vec3, smallestFeature: number): { surface: number; above: number }
-  /** The top of whatever is built there, which craft stand on but the ground does not show; -Infinity where nothing is. */
-  built?(direction: Vec3): number
+  /** The launch pad, if the tile may hold some of it. */
+  padOn?(id: TileId): LaunchPad | undefined
   /** Most that detail finer than smallestFeature can add or remove. */
   detailBound(smallestFeature: number): number
   /** Most that map layers left out at this detail can change the ground inside the tile. */
@@ -98,12 +101,12 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
   const roughness: { size: number; height: (point: Vec3) => number }[] = []
   if (terrain) {
     maps = await insist(() => MapLayers.open(terrain.maps, load)).catch((error: unknown) => {
-      console.error(`No height maps for ${bodyId}, using craters alone`, error)
+      console.error(`No height maps for ${bodyId}, going on without`, error)
       return null
     })
     if (terrain.hills && maps) hills = openHills(radius, terrain.seed, maps.index, (direction) => maps!.height(direction, Infinity))
     if (terrain.rivers && maps) {
-      rivers = await insist(() => Promise.all([terrain.rivers, terrain.lakes].map(async (path) => path ? new Int16Array(await load(path)) : new Int16Array()))).then(([courses, lakes]) => openRivers(bodyId, radius, terrain.seed, courses, lakes), (error: unknown) => {
+      rivers = await insist(() => Promise.all([terrain.rivers, terrain.lakes].map(async (path) => path ? new Int16Array(await load(path)) : new Int16Array()))).then(([courses, lakes]) => openRivers(bodyId, radius, terrain.seed, courses, lakes)).catch((error: unknown) => {
         console.error(`No rivers for ${bodyId}`, error)
         return null
       })
@@ -178,7 +181,7 @@ export async function openGround(bodyId: string, manifest: BodyManifest, load: L
     fetch: async (path) => maps?.fetch(path),
     height: (direction, smallestFeature) => terrain?.sea ? wet(direction, smallestFeature).surface : land(direction, smallestFeature),
     wet: terrain?.sea ? wet : undefined,
-    built: pad && padTop(pad, radius),
+    padOn: (id) => mayHoldPad(id) ? pad : undefined,
     detailBound(smallestFeature) {
       // Rims already drawn still sharpen.
       const rims = CRATER_ROUNDING * BLUR * smallestFeature * craters.filter(({ size }) => drawn(size, smallestFeature)).length

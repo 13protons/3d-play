@@ -172,7 +172,7 @@ export function Body({ bodyId }: BodyProps) {
         }),
       )
       const tiled = !!tilesRef.current?.update(spinGroup)
-      mesh.scale.setScalar(tiled ? 1 - (1 - UNDER_TILES) * heightStretch(body.radius, distanceToCamera) : 1)
+      mesh.scale.setScalar(tiled ? 1 - (1 - UNDER_TILES) * heightStretch(body.radius, distanceToCamera, !!body.hasTerrain) : 1)
       // From afar both round to about the same depth, and then the sphere would show through. So it is set
       // back a few of the smallest steps, yet still hides what is behind it where tiles are missing.
       const material = mesh.material as Material
