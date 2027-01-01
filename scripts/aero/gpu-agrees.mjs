@@ -43,15 +43,19 @@ try {
   }
   const socket = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve) => { socket.onopen = resolve })
+  const evaluate = async (expression) => {
+    const reply = new Promise((resolve) => { socket.onmessage = ({ data }) => resolve(JSON.parse(data)) })
+    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))
+    return (await reply).result
+  }
   let answer
   // Vite reloads the page when it first prepares a library, which loses the question.
-  while (!answer?.result) {
-    const reply = new Promise((resolve) => { socket.onmessage = ({ data }) => resolve(JSON.parse(data)) })
-    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(${compare})()`, awaitPromise: true, returnByValue: true } }))
-    answer = await reply
-    if (answer.error) await new Promise((resolve) => setTimeout(resolve, 500))
+  while (!answer) {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const loaded = await evaluate(`document.readyState === 'complete' && location.origin === '${new URL(url).origin}'`)
+    if (loaded?.result.value) answer = await evaluate(`(${compare})()`)
   }
-  const { result, exceptionDetails } = answer.result
+  const { result, exceptionDetails } = answer
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
   for (const [kind, off] of result.value) console.log(`${kind}: ${(off * 100).toFixed(2)}% apart at most`)
   if (!result.value.every(([, off]) => off < 0.02)) process.exitCode = 1
