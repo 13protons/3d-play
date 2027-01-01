@@ -16,10 +16,11 @@ export interface Heard {
   delay: number
 }
 
-/** What is left of a sound after crossing the air between it and the listener. */
-export function heard(distance: number, sourceHeight: number, listenerHeight: number): Heard {
-  // The thinner end limits what gets across.
-  const air = Math.min(airAt(sourceHeight), airAt(listenerHeight))
+/**
+ * What is left of a sound after crossing the air between it and the listener.
+ * @param air density where it is thinnest, as a fraction of that at the ground
+ */
+export function heard(distance: number, air: number): Heard {
   return {
     gain: air < 0.001 ? 0 : Math.sqrt(air),
     // shortcut: a curve that matches how far-off rockets sound (a 20 km launch is
@@ -36,10 +37,9 @@ export function engineMix(throttle: number): { deep: number; body: number; near:
   return { deep: Math.sqrt(throttle), body: throttle, near: throttle ** 2 }
 }
 
-/** Loudness of air rushing past, from its density and the craft's speed (m/s). */
-export function airRush(height: number, speed: number): number {
-  const pressure = 0.5 * 1.225 * airAt(height) * speed ** 2
-  return Math.min(1, pressure / 35000)
+/** Loudness of air rushing past, from its dynamic pressure in Pa. */
+export function airRush(dynamicPressure: number): number {
+  return Math.min(1, dynamicPressure / 35000)
 }
 
 /**

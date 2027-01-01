@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGraphicsStore } from '../state/graphics';
@@ -591,7 +591,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
   );
 }
 
-export function VehicleScene() {
+export function VehicleScene({ children }: { children?: ReactNode }) {
   const active = useModeStore((s) => s.activeView === 'vehicle');
   const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
 
@@ -624,6 +624,7 @@ export function VehicleScene() {
         <FrameDriver active={active} />
         <PerfLogger view='vehicle' />
         <VehicleSceneContent />
+        {children}
       </Canvas>
     </div>
   );

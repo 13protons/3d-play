@@ -18,7 +18,7 @@ A rough version of each comes before more depth on any one, and all of them shar
 - [x] **Water that looks like water:** sun, ripples, movement, depth.
 - [x] **Aerodynamics.** Forces measured from the craft's shape, and fins (`src/sim/aero`)
 - [ ] **Live aerodynamics of craft that players design from parts.**
-- [ ] **Audio:** spatial sound effects, and music. The sounds can be tried in the Listening Room (`/_spike/audio`); next is choosing them by ear and wiring them into flight.
+- [ ] **Audio:** spatial sound effects, and music. Flight has effects, heard part by part (`src/audio/craftSound.ts`); sounds and music can be tried in the Listening Room (`/_spike/audio`). Left: music in flight, interface clicks, a sonic boom, a credits screen.
 - [ ] **Menu and mission UI refactor.**
 - Parked until then: [`Earth terrain`](earth-terrain-followups-2026-12-31.md)
 
@@ -28,6 +28,7 @@ A rough version of each comes before more depth on any one, and all of them shar
 - [ ] Throttle up automatically at burn start. Cutoff is already automatic.
 - [ ] Derive part mass, inertia and tank capacity from size. Resizing a part changes only stacking, clearance and drag. (`src/sim/vehicle/partSizing.ts`)
 - [ ] A craft that can fly the whole trip from the launch pad: needs about 15 km/s, the lifter has about 11.5.
+- [ ] Parts that break or detach when hit too hard, as in KSP. Landing is then just hitting softly enough that nothing breaks, replacing the 10 m/s rule (`LANDING_SPEED_THRESHOLD`). Heating can use the same idea. The crash and decoupling sounds already take a list of parts.
 - [ ] Reentry heating.
 - [ ] Run `npm run check` and `npm run build` on pull requests. GitHub has no checks today.
 - [ ] Browsers without WebGPU get a black daytime sky. The atmosphere shaders are WebGPU-only. (`src/render/sky/atmosphere.ts`)

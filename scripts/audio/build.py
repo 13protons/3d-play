@@ -150,6 +150,13 @@ def sounds():
     write('staging-clamp', mix(3, (faster(hit['anvil'], .4), 0, .7), (faster(hit['anvil'], .55), .09, .4), (fade_out(steam, .8), .1, .45)), 96)
     write('staging-heavy', mix(5, (faster(cannon, .5), 0, .85), (faster(hit['gong'], .5), .02, .2), (fade_out(steam, .7), .1, .25)), 96)
     write('crash', mix(9, (faster(cannon, .6), 0, .6), (thunder, .05, .7), (faster(hit['anvil'], .3), .12, .25), (faster(hit['gong'], .4), .2, .2)), 96)
+    write('break-1', mix(2, (faster(hit['anvil'], .5), 0, .55), (faster(cannon, .9), .01, .5), (faster(hit['scrape'], .6), .05, .2)), 96)
+    write('break-2', mix(2, (faster(hit['gong'], .8), 0, .4), (faster(cannon, 1.2), .01, .55), (faster(hit['anvil'], .7), .07, .3)), 96)
+    write('break-3', mix(2, (faster(cannon, .75), 0, .6), (faster(hit['anvil'], .35), .02, .4), (faster(hit['anvil'], .9), .16, .2)), 96)
+    # Pieces landing: fewer and softer as they settle.
+    chance = np.random.default_rng(5)
+    falls = np.sort(3.5 * chance.random(22) ** 1.7)
+    write('debris', mix(5, *((faster(hit['anvil'], chance.uniform(.45, 1.5)), t, .5 * np.exp(-t / 1.5) * chance.uniform(.3, 1)) for t in falls)), 96)
     write('touchdown', mix(2.5, (faster(cannon, .4), 0, .6), (faster(hit['anvil'], .35), .03, .22), (fade_out(steam, .4), .1, .1)), 96)
     write('hull-creak', mix(4, (faster(hit['scrape'], .35), 0, .6)), 96)
     write('click', mix(.5, (hit['click'], 0, .5)), 96)

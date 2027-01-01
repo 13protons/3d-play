@@ -1,8 +1,8 @@
 import { heard, nextDelay } from './hearing'
 
-type Vec3 = readonly [number, number, number]
+export type Vec3 = readonly [number, number, number]
 
-/** Longest time a sound may take to arrive, in seconds (about 20 km). */
+/** Longest time a sound may take to arrive unless told otherwise, in seconds (about 20 km). */
 const LONGEST_DELAY = 60
 /** A delay this far out is a cut to another view, not motion. */
 const CUT = 0.5
@@ -72,7 +72,7 @@ export class Mixer {
 
   /**
    * A recording that repeats without a seam, silent until its gain is raised.
-   * @param offset seconds to start in, less than the recording lasts
+   * @param offset seconds to start in; goes round if the recording is shorter
    */
   loop(buffer: AudioBuffer, into: AudioNode, offset = 0): { gain: GainNode; source: AudioBufferSourceNode; stop: () => void } {
     const gain = this.context.createGain()
@@ -83,7 +83,7 @@ export class Mixer {
     source.loopStart = LOOP_MARGIN
     source.loopEnd = buffer.duration - LOOP_MARGIN
     source.connect(gain).connect(into)
-    source.start(0, LOOP_MARGIN + offset)
+    source.start(0, LOOP_MARGIN + (offset % (buffer.duration - 2 * LOOP_MARGIN)))
     return {
       gain,
       source,
@@ -113,19 +113,24 @@ export class PlacedSound {
   private readonly air: GainNode
   private readonly panner: PannerNode
   private readonly mixer: Mixer
+  private readonly longestDelay: number
   private at: Vec3 | null = null
   private delay = 0
   private cutUntil = 0
 
-  /** @param reach distance in metres at which the sound plays at its own level */
-  constructor(mixer: Mixer, reach: number) {
+  /**
+   * @param reach distance in metres at which the sound plays at its own level
+   * @param longestDelay seconds; each one costs memory
+   */
+  constructor(mixer: Mixer, reach: number, longestDelay = LONGEST_DELAY) {
     this.mixer = mixer
+    this.longestDelay = longestDelay
     const { context } = mixer
     this.input = context.createGain()
     this.filter = context.createBiquadFilter()
     this.filter.type = 'lowpass'
     this.filter.Q.value = 0
-    this.lag = context.createDelay(LONGEST_DELAY)
+    this.lag = context.createDelay(longestDelay)
     this.air = context.createGain()
     this.air.gain.value = 0
     this.panner = context.createPanner()
@@ -141,15 +146,17 @@ export class PlacedSound {
   }
 
   /**
-   * Call every frame, in metres with y as the height above the ground.
-   * @param carried the ears ride along with the source, so its motion shifts no pitch
+   * Call every frame, in metres.
+   * @param air density between the two, as a fraction of that at the ground
+   * @param carried the ears ride along with the source: its motion shifts no pitch,
+   *   and it is heard at once, so a craft answers its controls however far the view is
    */
-  update(at: Vec3, ears: Vec3, dt: number, carried = false) {
+  update(at: Vec3, ears: Vec3, air: number, dt: number, carried = false) {
     const { mixer } = this
     const now = mixer.context.currentTime
     const away = distance(at, ears)
-    const { gain, cutoff, delay } = heard(away, at[1], ears[1])
-    const actual = Math.min(delay, LONGEST_DELAY)
+    const { gain, cutoff, delay } = heard(away, air)
+    const actual = carried ? 0 : Math.min(delay, this.longestDelay)
     if (!this.at || (Math.abs(actual - this.delay) > CUT && now > this.cutUntil)) {
       // A cut: go quiet, move, and come back, instead of sweeping the pitch.
       this.delay = actual
@@ -157,7 +164,7 @@ export class PlacedSound {
       mixer.glide(this.air.gain, 0, 0.01)
       this.lag.delayTime.setValueAtTime(actual, now + 0.06)
     } else if (now >= this.cutUntil) {
-      this.delay = Math.min(LONGEST_DELAY, nextDelay(this.delay, actual, carried ? 0 : away - distance(this.at, ears), dt))
+      this.delay = Math.min(this.longestDelay, carried ? 0 : nextDelay(this.delay, actual, away - distance(this.at, ears), dt))
       mixer.glide(this.lag.delayTime, this.delay)
       mixer.glide(this.air.gain, gain)
     }

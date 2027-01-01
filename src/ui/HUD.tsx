@@ -4,6 +4,7 @@ import { useCameraStore } from '../state/camera'
 import { useFlybyStore } from '../state/flyby'
 import { useManeuverStore } from '../state/maneuver'
 import { useGraphicsStore } from '../state/graphics'
+import { useSoundStore } from '../state/sound'
 import { useModeStore } from '../state/mode'
 import { useAutopilotStore } from '../state/autopilot'
 import { useInputStore } from '../state/input'
@@ -107,6 +108,7 @@ export function HUD() {
 
       <div style={{ marginTop: 12 }}>
         <DebugMenu />
+        <VolumeButton />
       </div>
 
       {showKeyboardShortcuts && (
@@ -189,6 +191,16 @@ function controlStyle(active: boolean): CSSProperties {
  * diag, perf log) behind a single menu. The toggles are store-backed, so they
  * keep their state across opens.
  */
+function VolumeButton() {
+  const volume = useSoundStore((s) => s.volume)
+  const cycleVolume = useSoundStore((s) => s.cycleVolume)
+  return (
+    <button onClick={cycleVolume} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
+      Sound: {volume === 0 ? 'Off' : `${volume * 100}%`}
+    </button>
+  )
+}
+
 function DebugMenu() {
   const [open, setOpen] = useState(false)
   const bodies = useTrajectoriesStore((s) => s.bodies)

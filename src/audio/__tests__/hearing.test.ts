@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { airRush, engineMix, heard, nextDelay, voiceLevel } from '../hearing'
+import { airAt, airRush, engineMix, heard, nextDelay, voiceLevel } from '../hearing'
 
 describe('hearing', () => {
   it('arrives late and dull from far away', () => {
-    const near = heard(20, 0, 0)
-    const far = heard(20000, 0, 0)
+    const near = heard(20, 1)
+    const far = heard(20000, 1)
     expect(far.delay).toBeCloseTo(58.8, 1)
     expect(near.cutoff).toBeGreaterThan(15000)
     expect(far.cutoff).toBeLessThan(300)
   })
 
-  it('is silent when either end is in space', () => {
-    expect(heard(100, 90000, 90000).gain).toBe(0)
-    expect(heard(90000, 90000, 0).gain).toBe(0)
-    expect(heard(100, 0, 0).gain).toBe(1)
+  it('is silent in space', () => {
+    expect(heard(100, airAt(90000)).gain).toBe(0)
+    expect(heard(100, 0).gain).toBe(0)
+    expect(heard(100, 1).gain).toBe(1)
   })
 
   it('brings the crackle in last', () => {
@@ -24,10 +24,10 @@ describe('hearing', () => {
     expect(engineMix(1)).toEqual({ deep: 1, body: 1, near: 1 })
   })
 
-  it('hears no wind standing still or in space', () => {
-    expect(airRush(0, 0)).toBe(0)
-    expect(airRush(90000, 7000)).toBeLessThan(0.02)
-    expect(airRush(10000, 450)).toBeGreaterThan(0.5)
+  it('hears wind by the pressure of the air, up to a limit', () => {
+    expect(airRush(0)).toBe(0)
+    expect(airRush(20000)).toBeGreaterThan(0.5)
+    expect(airRush(500000)).toBe(1)
   })
 
   it('always plays the first voice, and all of them at full intensity', () => {

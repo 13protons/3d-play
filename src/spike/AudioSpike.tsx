@@ -7,16 +7,17 @@ import type { OrbitControls as Orbit } from 'three-stdlib'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { Mixer, PlacedSound } from '../audio/mixer'
 import { Orchestra, VOICES, type Voice } from '../audio/orchestra'
-import { airAt, airRush, engineMix } from '../audio/hearing'
+import { crash, decouple, type SoundPart } from '../audio/breakup'
+import { CraftSound } from '../audio/craftSound'
+import { airAt, airRush } from '../audio/hearing'
 
 const ENGINES = { 'Artemis II, at the pad': 'engine-near-artemis', 'Space Shuttle': 'engine-near-shuttle' }
 const AIRS = { 'Steam vent, open': 'air-vent', 'Steam vents, small': 'air-fumaroles', 'Falcon 9 pad after launch': 'air-pad' }
 const STAGINGS = ['staging-bolts', 'staging-clamp', 'staging-heavy']
 const PLACEABLE = ['thruster', 'air-vent', 'air-fumaroles', 'air-pad', 'engine-near-artemis', 'engine-near-shuttle', 'engine-deep']
-/** Beyond this distance the recording made 20 km from a launch takes over, in metres. */
-const FAR = 6000
 const ENGINE_Y = 2
-const JOINT_Y = 14
+/** How far out a cluster's engines sit, in metres: wide, to make them easy to tell apart. */
+const ENGINE_SPREAD = 6
 
 interface Placed {
   id: number
@@ -35,6 +36,7 @@ type Motion = 'parked' | 'launch' | 'flyby'
 /** Settings the panel edits and the frame loop reads. */
 const DEFAULTS = {
   throttle: 0,
+  engines: 3,
   height: 0,
   speed: 0,
   ride: false,
@@ -46,6 +48,8 @@ const DEFAULTS = {
   intensity: 0.3,
 }
 type Settings = typeof DEFAULTS
+
+const pressureOf = ({ height, speed }: Settings) => 0.5 * 1.225 * airAt(height) * speed ** 2
 
 /** The pretend flight: a climb or a pass, and the settings that describe it. */
 class Flight {
@@ -70,7 +74,7 @@ class Flight {
     if (this.kind === 'flyby' && this.seconds > 16) this.begin('parked', false)
     if (s.follow) {
       // Calm while parked or coasting, full under thrust.
-      const wanted = Math.max(0.1, s.throttle * 0.7 + airRush(s.height, s.speed) * 0.3)
+      const wanted = Math.max(0.1, s.throttle * 0.7 + airRush(pressureOf(s)) * 0.3)
       s.intensity += (wanted - s.intensity) * Math.min(1, dt * 0.4)
     }
     return this.kind === 'flyby' ? [-2000 + 250 * this.seconds, 120, -60] : [0, s.height, 0]
@@ -87,76 +91,70 @@ class Flight {
   }
 }
 
+/** The pretend rocket's parts, its engines spread in a ring. */
+function partsWith(engines: number): SoundPart[] {
+  const body = (id: string, y: number, mass: number, drag: number): SoundPart => ({ id, at: [0, y, 0], mass, thrust: 0, drag })
+  return [
+    body('booster', 8, 6000, 1),
+    body('upper', 18, 2000, 1),
+    body('capsule', 24, 1200, 3),
+    ...Array.from({ length: engines }, (_, i): SoundPart => {
+      const angle = (2 * Math.PI * i) / engines
+      const out = engines > 1 ? ENGINE_SPREAD : 0
+      return { id: `engine-${i}`, at: [out * Math.cos(angle), ENGINE_Y, out * Math.sin(angle)], mass: 800, thrust: 1, drag: 0 }
+    }),
+  ]
+}
+
 /** Everything that makes sound, built once the first click allows it. */
 class Stage {
   readonly mixer: Mixer
   readonly orchestra: Orchestra
-  readonly engine: PlacedSound
-  readonly joint: PlacedSound
-  readonly placed = new Map<number, PlacedSound>()
-  private readonly loops: Record<string, ReturnType<Mixer['loop']>>
-  private readonly hull: GainNode
+  private readonly craft: CraftSound
+  private readonly placed = new Map<number, PlacedSound>()
+  private engineCount = 0
 
-  private constructor(mixer: Mixer, orchestra: Orchestra, buffers: Record<string, AudioBuffer>) {
+  private constructor(mixer: Mixer, orchestra: Orchestra, craft: CraftSound) {
     this.mixer = mixer
     this.orchestra = orchestra
-    this.engine = new PlacedSound(mixer, 60)
-    this.joint = new PlacedSound(mixer, 40)
-    const { context } = mixer
-    // What reaches the cabin through the metal: no direction, no delay, all rumble.
-    this.hull = context.createGain()
-    this.hull.gain.value = 0
-    const metal = context.createBiquadFilter()
-    metal.type = 'lowpass'
-    metal.frequency.value = 160
-    metal.connect(this.hull).connect(mixer.effects)
-    // Air passes on both sides, so each ear gets its own part of the recording.
-    const sides = [-0.8, 0.8].map((pan) => {
-      const side = context.createStereoPanner()
-      side.pan.value = pan
-      side.connect(mixer.effects)
-      return side
-    })
-    this.loops = {}
-    for (const [name, buffer] of Object.entries(buffers)) {
-      if (name.startsWith('air-')) sides.forEach((side, i) => (this.loops[`${name}/${i}`] = mixer.loop(buffer, side, i * 7)))
-      else this.loops[name] = mixer.loop(buffer, this.engine.input)
-    }
-    this.loops['engine-deep'].gain.connect(metal)
-    this.loops['engine-body'].gain.connect(metal)
+    this.craft = craft
   }
 
   static async open(mixer: Mixer): Promise<Stage> {
-    const names = [...Object.values(ENGINES), 'engine-body', 'engine-deep', 'engine-far', ...Object.values(AIRS)]
-    const [orchestra, ...buffers] = await Promise.all([Orchestra.load(mixer), ...names.map((n) => mixer.load(n))])
-    return new Stage(mixer, orchestra, Object.fromEntries(names.map((n, i) => [n, buffers[i]])))
+    const [orchestra, craft] = await Promise.all([
+      Orchestra.load(mixer),
+      CraftSound.load(mixer, { engines: Object.values(ENGINES), airs: Object.values(AIRS), longestDelay: 60 }),
+    ])
+    return new Stage(mixer, orchestra, craft)
   }
 
-  /** Call every frame with where everything is. */
-  update(s: Settings, at: { engine: Vec3; joint: Vec3; ears: Vec3; placed: (id: number) => Vec3 | undefined }, dt: number) {
-    this.engine.update(at.engine, at.ears, dt, s.ride)
-    this.joint.update(at.joint, at.ears, dt, s.ride)
-    this.engine.falloff = s.falloff
-    this.joint.falloff = s.falloff
+  /** Call every frame with where everything is; y is the height above the ground. */
+  update(s: Settings, at: { centre: Vec3; turn: THREE.Quaternion; ears: Vec3; placed: (id: number) => Vec3 | undefined }, dt: number) {
+    const around = airAt(at.ears[1])
+    if (s.engines !== this.engineCount) {
+      this.engineCount = s.engines
+      this.craft.setParts(partsWith(s.engines))
+    }
+    this.craft.update(
+      {
+        power: s.throttle,
+        air: Math.min(around, airAt(at.centre[1])),
+        rush: s.ride ? airRush(pressureOf(s)) : 0,
+        carried: s.ride,
+        hull: s.hull,
+        engine: s.engine,
+        airSound: s.air,
+      },
+      at,
+      dt,
+    )
+    this.craft.falloff = s.falloff
     for (const [id, spot] of this.placed) {
       const where = at.placed(id)
-      if (where) spot.update(where, at.ears, dt)
+      if (where) spot.update(where, at.ears, around, dt)
       spot.falloff = s.falloff
     }
     this.orchestra.setIntensity(s.intensity)
-    const away = Math.hypot(...at.engine.map((v, i) => v - at.ears[i]))
-    const { deep, body, near } = engineMix(s.throttle)
-    const far = THREE.MathUtils.smoothstep(away, FAR * 0.5, FAR * 1.5)
-    const close = 1 - far
-    const level = (name: string, value: number) => this.mixer.glide(this.loops[name].gain.gain, value, 0.08)
-    for (const name of Object.values(ENGINES)) level(name, name === s.engine ? near * close : 0)
-    level('engine-body', body * close)
-    level('engine-deep', deep)
-    level('engine-far', body * far)
-    for (const name of ['engine-body', s.engine]) this.mixer.glide(this.loops[name].source.playbackRate, 0.85 + 0.15 * s.throttle, 0.2)
-    this.mixer.glide(this.hull.gain, s.ride ? s.hull : 0, 0.1)
-    const rush = s.ride ? airRush(s.height, s.speed) : 0
-    for (const name of Object.values(AIRS)) for (const i of [0, 1]) level(`${name}/${i}`, name === s.air ? rush : 0)
   }
 
   place(id: number, file: string) {
@@ -172,8 +170,11 @@ class Stage {
     this.placed.delete(id)
   }
 
-  at(where: 'engine' | 'joint', file: string) {
-    void this.mixer.load(file).then((buffer) => this.mixer.once(buffer, this[where].input))
+  moment(file: string) {
+    const parts = partsWith(this.engineCount)
+    if (file === 'crash') this.craft.strike(crash(parts, [0, 1, 0]))
+    else if (STAGINGS.includes(file)) this.craft.strike(decouple(parts.filter((p) => p.id !== 'upper' && p.id !== 'capsule'), Math.random, file))
+    else this.craft.strike([{ file, at: [0, ENGINE_Y, 0], after: 0, rate: 1, volume: 1 }])
   }
 }
 
@@ -246,9 +247,8 @@ function Scene({ stage, flight, onReadout, placed, chosen, onChoose, onMoved }: 
     const forward = camera.getWorldDirection(new THREE.Vector3())
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion)
     stage.mixer.listen(ears, forward.toArray(), up.toArray())
-    const joint = body.localToWorld(new THREE.Vector3(0, JOINT_Y, 0))
     const placedAt = (id: number) => spots.current.get(id)?.position.toArray()
-    stage.update(s, { engine: nozzle.toArray(), joint: joint.toArray(), ears, placed: placedAt }, dt)
+    stage.update(s, { centre: body.position.toArray(), turn: body.quaternion, ears, placed: placedAt }, dt)
   })
 
   return (
@@ -351,6 +351,7 @@ export function AudioSpikePage() {
     gui.add(volume, 'music', 0, 1).onChange(setVolumes)
     const controls = gui.addFolder('Flight')
     controls.add(s, 'throttle', 0, 1).listen()
+    controls.add(s, 'engines', 1, 9, 1)
     controls.add(s, 'height', 0, 120000, 10).name('height, m').listen()
     controls.add(s, 'speed', 0, 3000, 1).name('speed, m/s').listen()
     controls.add(s, 'ride').name('ride along').listen()
@@ -450,7 +451,7 @@ export function AudioSpikePage() {
             <strong>Moments</strong>
             <div style={row}>
               {[...STAGINGS, 'touchdown', 'crash', 'hull-creak'].map((file) => (
-                <button key={file} style={button} onClick={() => stage.at(file === 'touchdown' || file === 'crash' ? 'engine' : 'joint', file)}>
+                <button key={file} style={button} onClick={() => stage.moment(file)}>
                   {file.replace('-', ': ')}
                 </button>
               ))}
