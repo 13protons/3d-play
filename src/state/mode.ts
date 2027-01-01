@@ -26,7 +26,7 @@ export const useModeStore = create<ModeState>((set) => ({
   showAttitudeDiagnostics: false,
   perfLogging: false,
   showKeyboardShortcuts: false,
-  enterFlight: (scenarioId) => set({ view: 'flight', scenarioId, activeView: 'orbital' }),
+  enterFlight: (scenarioId) => set({ view: 'flight', scenarioId, activeView: 'vehicle' }),
   enterMenu: () => set({ view: 'menu', scenarioId: null, activeView: 'orbital', showRotationAxes: false }),
   setActiveView: (activeView) => set({ activeView }),
   toggleView: () => set((state) => ({ activeView: state.activeView === 'orbital' ? 'vehicle' : 'orbital' })),

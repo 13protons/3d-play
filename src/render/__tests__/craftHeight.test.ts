@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Box3, Group, Quaternion } from 'three'
+import { Box3, BoxGeometry, Group, Mesh, Quaternion } from 'three'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
 import ascent from '../../../public/data/scenarios/two-stage-ascent.json'
 import { PART_SPECS } from '../../parts/builders/assemblies'
@@ -14,7 +14,9 @@ function drawnDepth(parts: PartInstance[], defs: Map<string, PartDefinition>, ce
   const craft = new Group()
   const transforms = resolvePartTransforms(parts)
   for (const part of parts.filter((p) => p.active)) {
-    const { build, defaults } = PART_SPECS[defs.get(part.defId)!.meshId as PartId] as PartSpec<object>
+    const { meshId, modules } = defs.get(part.defId)!
+    const fin = modules.find((module) => module.kind === 'fin')
+    const { build, defaults } = (fin ? { build: () => new Mesh(new BoxGeometry(fin.span, 0.1, fin.chord)), defaults: {} } : PART_SPECS[meshId as PartId]) as PartSpec<object>
     const mesh = build(defaults)
     mesh.position.set(...transforms.get(part.instanceId)!.position)
     craft.add(mesh)

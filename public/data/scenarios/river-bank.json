@@ -28,7 +28,7 @@
       "velocity": [-254.34, 110.27, 29415.97],
       "mesh": "cylinder",
       "resources": {
-        "dryMass": 8000,
+        "dryMass": 8200,
         "fuelMass": 120000
       },
       "aero": {
@@ -73,6 +73,50 @@
           "localRotation": [0, 0, 0, 1],
           "stage": 2,
           "active": true
+        },
+        {
+          "instanceId": "strake-1",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [1.591, 1.591, -3.5],
+          "localRotation": [0, 0, 0.382683, 0.92388],
+          "stage": 0,
+          "active": true
+        },
+        {
+          "instanceId": "strake-2",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [-1.591, 1.591, -3.5],
+          "localRotation": [0, 0, 0.92388, 0.382683],
+          "stage": 0,
+          "active": true
+        },
+        {
+          "instanceId": "strake-3",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [-1.591, -1.591, -3.5],
+          "localRotation": [0, 0, 0.92388, -0.382683],
+          "stage": 0,
+          "active": true
+        },
+        {
+          "instanceId": "strake-4",
+          "defId": "strake",
+          "parentInstanceId": "booster",
+          "parentAttachPointId": "side",
+          "myAttachPointId": "root",
+          "localPosition": [1.591, -1.591, -3.5],
+          "localRotation": [0, 0, 0.382683, -0.92388],
+          "stage": 0,
+          "active": true
         }
       ],
       "partDefs": [
@@ -110,6 +154,15 @@
             { "kind": "reactionWheel", "torque": [10000, 10000, 5000] }
           ],
           "render": { "shape": "cone", "radius": 1.6, "length": 4, "color": "#e8b060" }
+        }],
+        ["strake", {
+          "id": "strake",
+          "dryMass": 50,
+          "inertia": [100, 0, 0, 0, 100, 0, 0, 0, 2],
+          "modules": [
+            { "kind": "fin", "span": 0.5, "chord": 5 }
+          ],
+          "render": { "shape": "box", "radius": 0.25, "length": 5, "color": "#b8bcc4" }
         }]
       ]
     }

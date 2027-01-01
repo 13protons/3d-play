@@ -162,7 +162,9 @@ const altitude = () => Math.hypot(...craftAt()) - RADIUS
 interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; stretch?: number; up?: Vec3; along?: Vec3 }
 /** Starts a craft at the Moon, `height` over the reference sphere. */
 function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, stretch = 1, up = UP, along = ALONG }: Start) {
-  const { parts, partDefs, resources } = structuredClone(ascent.vehicles[0])
+  const { parts: all, partDefs, resources } = structuredClone(ascent.vehicles[0])
+  // The heights asked for below are worked out for the rocket without its strakes.
+  const parts = all.filter(({ defId }) => defId !== 'strake')
   for (const part of parts) part.localPosition[2] *= stretch
   for (const [, def] of partDefs as [string, { render: { length: number } }][]) def.render.length *= stretch
   return startSimWithScenario({

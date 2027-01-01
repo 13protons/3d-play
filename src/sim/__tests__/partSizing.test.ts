@@ -14,9 +14,9 @@ describe('applyPartSizes', () => {
     expect(sized).toEqual({ parts, partDefs })
   })
 
-  it('moves the part above so a longer booster still meets it', () => {
+  it('moves the part above so a longer booster still meets it, and the strakes with its tail', () => {
     const sized = applyPartSizes(parts, partDefs, { booster: { radius: 2, length: 16 } })
-    expect(sized.parts.map((p) => p.localPosition[2])).toEqual([0, 12, 6])
+    expect(sized.parts.map((p) => p.localPosition[2])).toEqual([0, 12, 6, -5.5, -5.5, -5.5, -5.5])
     expect(new Map(sized.partDefs).get('booster')!.render!.length).toBe(16)
   })
 

@@ -22,7 +22,7 @@ const partDefs = craft.partDefs as unknown as [string, PartDefinition][]
 describe('the two-stage rocket in the air', () => {
   let tables: Map<number, Float32Array>
   beforeAll(async () => {
-    const shapes = new Map(await Promise.all(partDefs.map(async ([id, { meshId }]) => {
+    const shapes = new Map(await Promise.all(partDefs.filter(([, { meshId }]) => meshId).map(async ([id, { meshId }]) => {
       const file = new Uint8Array(await readFile(`public/models/parts/${meshId}.glb`))
       return [id, trianglesOf((await new GLTFLoader().parseAsync(file.buffer, '')).scene)] as const
     })))
@@ -38,7 +38,7 @@ describe('the two-stage rocket in the air', () => {
   }
 
   /** Puts the rocket on the ground at full power, in a physics worker of its own. `controlLevel` is that of its engines. */
-  async function board(measured = true, controlLevel = 1) {
+  async function board(measured = true, controlLevel = 1, strakes = true) {
     const now: { controls?: Controls; curve?: TrajectoryCurve } = {}
     vi.resetModules()
     vi.stubGlobal('onmessage', null)
@@ -55,7 +55,7 @@ describe('the two-stage rocket in the air', () => {
       bodyCurves: [earth],
       bodyGMs: [['earth', GM]],
       bodySurfaces: [['earth', RADIUS, 7.292e-5, 0, { loadRadiusMultiplier: 1.25, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
-      resources, engine, attitude, aero, parts: structuredClone(parts).map((part) => ({ ...part, controlLevel })), partDefs,
+      resources, engine, attitude, aero, parts: structuredClone(parts).filter(({ defId }) => strakes || defId !== 'strake').map((part) => ({ ...part, controlLevel })), partDefs,
     })
     if (measured) for (const [stage, table] of tables) send({ type: 'air-table', stage, table })
     send({ type: 'set-throttle', value: 1 })
@@ -63,8 +63,8 @@ describe('the two-stage rocket in the air', () => {
   }
 
   /** Climbs straight up until near the speed of sound, then turns. Returns the largest angle to the wind in the next 15 s. */
-  async function turn(degrees: number, controlLevel = 1) {
-    const { now, send } = await board(true, controlLevel)
+  async function turn(degrees: number, controlLevel = 1, strakes = true) {
+    const { now, send } = await board(true, controlLevel, strakes)
     let most = 0
     for (let step = 1; step < 60 * 60; step++) {
       const lean = step < 45 * 60 ? 0 : degrees * Math.PI / 180
@@ -137,9 +137,9 @@ describe('the two-stage rocket in the air', () => {
   }, 30_000)
 
   // Losing it is part of the game: keep both, and do not make the controller cleverer to pass the second.
-  it('is easy to turn gently near the speed of sound, and easy to lose in a hard turn', async () => {
-    expect(await turn(5)).toBeLessThan(10)
-    expect(await turn(60)).toBeGreaterThan(60)
+  it('without its strakes is easy to turn gently near the speed of sound, and easy to lose in a hard turn', async () => {
+    expect(await turn(5, 1, false)).toBeLessThan(10)
+    expect(await turn(60, 1, false)).toBeGreaterThan(60)
   }, 30_000)
 
   it('holds where the keys leave it, on SAS', async () => {
@@ -165,8 +165,12 @@ describe('the two-stage rocket in the air', () => {
     expect(most).toBeLessThan(2)
   }, 30_000)
 
-  it('is lost sooner with its engines at a low control level', async () => {
-    expect(await turn(5, 0.25)).toBeLessThan(10)
-    expect(await turn(15, 0.25)).toBeGreaterThan(60)
+  it('survives that hard turn with its strakes', async () => {
+    expect(await turn(60)).toBeLessThan(55)
+  }, 30_000)
+
+  it('without its strakes is lost sooner with its engines at a low control level', async () => {
+    expect(await turn(5, 0.25, false)).toBeLessThan(10)
+    expect(await turn(15, 0.25, false)).toBeGreaterThan(60)
   }, 30_000)
 })

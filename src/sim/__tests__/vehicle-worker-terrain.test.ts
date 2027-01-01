@@ -63,7 +63,8 @@ function launchFromEarth(): unknown[] {
     bodySurfaces: [['earth', 6_371_000, 7.292e-5, 23.44, { loadRadiusMultiplier: 1, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
     aero: craft.aero as VehicleAero,
     resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
-    parts: craft.parts as unknown as PartInstance[],
+    // Nor were there strakes.
+    parts: (craft.parts as unknown as PartInstance[]).filter(({ defId }) => defId !== 'strake'),
     // Without the meshes there are no engine bells, which the clearance did not count then.
     partDefs: (craft.partDefs as unknown as [string, PartDefinition][]).map(([id, def]) => [id, { ...def, meshId: undefined }]),
   })
