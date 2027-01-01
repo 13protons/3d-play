@@ -11,6 +11,17 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 - [ ] **Landing legs, and tipping over.**
 - [ ] **Vehicle builder.**
 
+## First pass on every feature
+
+A rough version of each comes before more depth on any one, and all of them share one frame budget.
+
+- [x] **Water that looks like water:** sun, ripples, movement, depth.
+- [ ] **Aerodynamics.** An idea to start from: [`wind shadow`](wind-shadow-aero-2026-06-17.md)
+- [ ] **Live aerodynamics of craft that players design from parts.**
+- [ ] **Audio:** spatial sound effects, and music.
+- [ ] **Menu and mission UI refactor.**
+- Parked until then: [`Earth terrain`](earth-terrain-followups-2026-12-31.md)
+
 ## Smaller
 
 - [ ] Show the closest approach to more than the current body's moons (returning to Earth, other planets). It also looks only 30 days ahead. (`src/state/transferPlan.ts`)
@@ -19,7 +30,6 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 - [ ] A craft that can fly the whole trip from the launch pad: needs about 15 km/s, the lifter has about 11.5.
 - [ ] Reentry heating.
 - [ ] Run `npm run check` and `npm run build` on pull requests. GitHub has no checks today.
-- [ ] Earth launches run against every orbit's direction; settle in stage 2.
 - [ ] Browsers without WebGPU get a black daytime sky. The atmosphere shaders are WebGPU-only. (`src/render/sky/atmosphere.ts`)
 - [ ] The haze treats the ground as a smooth sphere. Use the real distance once terrain has relief. (`src/render/sky/atmosphere.ts`)
 - [ ] Only the planet you are at gets the full atmosphere; others keep the simple rim glow.

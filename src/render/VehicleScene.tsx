@@ -14,7 +14,7 @@ import { allFinite } from './finite';
 import type { BodyMeta } from '../state/trajectories';
 import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
-import { computeFlightReferenceFrame, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
+import { computeFlightReferenceFrame, northAlongY, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
 import {
   VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
@@ -29,12 +29,13 @@ import {
 } from './lighting';
 import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
 import { BodyMaterial } from './BodyMaterial';
+import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
-import { cameraUpLerpAlpha, surfaceCameraPosition } from './cameraSmoothing';
+import { cameraUpLerpAlpha, turnCameraUp, surfaceCameraPosition } from './cameraSmoothing';
 import { orbitOverGround } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
-import { heightAt } from '../sim/terrain/tile';
+import { standingAt } from '../sim/terrain/tile';
 import { groundUnder } from '../state/terrain';
 import { bodySurfaceOrientationEuler, vehicleBodyTransform } from './rotation';
 import { RENDER_LAYERS } from './renderLayers';
@@ -237,6 +238,7 @@ function VehicleBody({
         >
           <BodyMaterial body={body} rim={isParent ? 'none' : 'limb'} />
         </mesh>
+        {isParent && !body.emissive && <PlacedModels body={body} />}
       </group>
       {isParent && !body.emissive && <PlanetTerrainTiles ref={tilesRef} body={body} craft />}
     </group>
@@ -529,7 +531,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
     const targetUp =
       frame.mode === 'surface' ?
         ([frame.radialOut[0], frame.radialOut[1], frame.radialOut[2]] as const)
-      : ([0, 1, 0] as const);
+      : ([0, northAlongY(parent.axialTilt), 0] as const);
     targetUpRef.current.set(targetUp[0], targetUp[1], targetUp[2]);
     if (surfaceState !== 'flying') {
       // Wall-clock-paced lerp can't keep up with sim-time-paced radialOut
@@ -537,7 +539,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
       // smoothing only matters during the orbital↔surface transition.
       camera.up.copy(targetUpRef.current).normalize();
     } else {
-      camera.up.lerp(targetUpRef.current, cameraUpLerpAlpha(delta)).normalize();
+      turnCameraUp(camera.up, targetUpRef.current, cameraUpLerpAlpha(delta));
     }
     if (frame.mode === 'surface' && !surfaceCameraInitializedRef.current) {
       // Default to a low three-quarter view from the south (north toward screen-top),
@@ -572,7 +574,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
         const drawn = tilesRef.current?.heightUnder(direction);
         if (drawn !== undefined) return parent.radius + drawn;
         const held = groundUnder(parent.id, direction);
-        return parent.radius + (held ? heightAt(held, direction) : 0);
+        return parent.radius + (held ? standingAt(held, direction, parent.radius) : 0);
       }, surfaceState === 'flying');
     }
     if (frame.mode !== 'surface') {

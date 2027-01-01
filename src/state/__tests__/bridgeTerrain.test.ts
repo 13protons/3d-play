@@ -26,6 +26,8 @@ type Vec3 = [number, number, number]
 type Message = { type: string; [key: string]: unknown }
 
 const RADIUS = moon.physics.radius
+/** Earth as a body without ground. */
+const smoothEarth = { ...earth, terrain: undefined }
 const GROUND = -1000
 const FRAME = 1000 / 60
 /** Milliseconds a message to or from the terrain worker takes, and a tile takes to build. */
@@ -40,7 +42,7 @@ vi.mock('../../sim/terrain/ground', async (original) => {
     openGround: async (...args: Parameters<typeof openGround>): Promise<Ground> => real.ground ? openGround(...args) : {
       bodyId: args[0], version: 'level', radius: RADIUS, lowest: Math.min(-3000, real.level), highest: Math.max(4000, real.level),
       height: () => real.level, range: () => ({ min: real.level, max: real.level }),
-      prepare: async () => {}, missing: () => [], fetch: async () => {}, detailBound: () => 0, largestOmitted: () => 0,
+      prepare: async () => {}, missing: () => [], fetch: async () => {}, models: [], detailBound: () => 0, largestOmitted: () => 0,
     },
   }
 })
@@ -212,7 +214,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (callback: (time: number) => void) => setTimeout(() => callback(performance.now()), frame))
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
   vi.stubGlobal('fetch', async (url: string) => {
-    const body = ({ earth, moon } as Record<string, object>)[/bodies\/(\w+)\/manifest/.exec(url)?.[1] ?? '']
+    const body = ({ earth: smoothEarth, moon } as Record<string, object>)[/bodies\/(\w+)\/manifest/.exec(url)?.[1] ?? '']
     return { ok: !!body, headers: new Headers({ 'content-type': 'application/json' }), json: async () => structuredClone(body) }
   })
 })
@@ -392,7 +394,7 @@ describe('waiting for ground', () => {
     expect(waiting()).toBe(false)
   })
 
-  it('does not wait on Earth, though the terrain worker never answers', async () => {
+  it('does not wait at a body without ground, though the terrain worker never answers', async () => {
     // Loads the modules, which takes made-up time too.
     await started({ height: 100_000, across: 1650 })
     stopSim()

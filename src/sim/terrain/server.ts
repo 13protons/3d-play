@@ -14,8 +14,8 @@ import { buildTile, pointSpacing } from './tile'
  * first, so selecting after each one would only ever build the path.
  */
 const TURN = 4
-/** Tiles kept to build children on, about 11 KB each. One dropped too early is only built again. */
-const MAX_BUILT = 1000
+/** Tiles kept to build children on, about 16 KB each on a body with water. One dropped too early is only built again. */
+const MAX_BUILT = 4500
 
 interface Body {
   /** Null while it opens. */
@@ -115,9 +115,9 @@ export class TerrainServer {
     return body
   }
 
-  private describe({ files }: Body, { bodyId, version, radius, lowest, highest }: Ground): void {
+  private describe({ files }: Body, { bodyId, version, radius, lowest, highest, models }: Ground): void {
     const trouble = [...files.values()].find((reason) => reason !== null) ?? null
-    this.reply({ type: 'body', bodyId, sequence: ++this.sequence, version, radius, lowest, highest, trouble })
+    this.reply({ type: 'body', bodyId, sequence: ++this.sequence, version, radius, lowest, highest, models, trouble })
   }
 
   /** Tries until the file is here or no longer wanted. */

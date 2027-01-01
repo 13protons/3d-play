@@ -6,7 +6,7 @@ import { TerrainClient } from '../client'
 import { tileAt, tileKey, tileParent } from '../cube'
 import type { TileId, Vec3 } from '../cube'
 import type { Ground } from '../ground'
-import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from '../messages'
+import type { PlacedModel, TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from '../messages'
 import { distanceToTile } from '../select'
 import { TerrainServer } from '../server'
 
@@ -33,6 +33,8 @@ vi.mock('../ground', async (original) => {
 const RADIUS = moon.physics.radius
 const PIXEL = 7.47e-4
 const BUILD_MS = 4
+/** Tiles a client keeps here. */
+const HELD = 1200
 const HTML = new TextEncoder().encode('<!doctype html><title>Vite</title>').buffer
 
 /** The Moon's maps with few craters, which are most of the work, and a smooth ball. */
@@ -162,7 +164,7 @@ function byHand() {
   let lose = () => {}
   const client = new TerrainClient(() => ({
     post: (request) => posted.push(request), onReply: (handler) => { deliver = handler }, onLost: (handler) => { lose = handler }, close: () => {},
-  }))
+  }), HELD)
   return { client, posted, deliver: (reply: TerrainReply) => deliver(reply), lose: () => lose() }
 }
 const plain = (id: Partial<TileId>, version = 'v'): TerrainTile => {
@@ -175,7 +177,7 @@ const plain = (id: Partial<TileId>, version = 'v'): TerrainTile => {
 const cover = (sequence: number, revision: number, tiles: TerrainTile[], id = 'view'): TerrainReply =>
   ({ type: 'cover', id, revision, sequence, tiles: tiles.map(({ key }) => key), maxErrorRadians: sequence })
 const ready = (bodyId: string, sequence: number, trouble: string | null): TerrainReply =>
-  ({ type: 'body', bodyId, version: 'v', radius: 3, lowest: 1, highest: 2, trouble, sequence })
+  ({ type: 'body', bodyId, version: 'v', radius: 3, lowest: 1, highest: 2, models: [], trouble, sequence })
 
 /** A server with a hand-held line, worked until it has nothing left to do. */
 function serverByHand() {
@@ -198,7 +200,7 @@ const ask = (interest: Interest, revision: number): TerrainRequest => ({ type: '
 
 let clients: TerrainClient[]
 const connected = (network: Network) => {
-  const client = new TerrainClient(network.connect)
+  const client = new TerrainClient(network.connect, HELD)
   clients.push(client)
   return client
 }
@@ -219,7 +221,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     const client = connected(new Network())
     const eye = above(HERE, GROUND + 100)
     client.want(contact(eye, [{ position: above(HERE, GROUND), secondsAhead: 5 }]))
-    client.want(view(eye, { path: [{ position: above(HERE, GROUND), secondsAhead: 5 }], maxTiles: 240 }))
+    client.want(view(eye, { path: [{ position: above(HERE, GROUND), secondsAhead: 5 }], maxTiles: 400 }))
     await pass(4000)
     expect(client.under('moon', HERE)?.id.lod).toBe(16)
     const drawn = client.drawable('view')
@@ -263,7 +265,7 @@ describe('server and client over a slow line that mixes up the order', () => {
       expectWhole(client.drawable('view'), eye, 50_000)
     }
     expect(network.tiles().length).toBeGreaterThan(1300)
-    expect(most).toBe(1200)
+    expect(most).toBe(HELD)
   })
 
   it('keeps drawing and recovers when the worker dies', async () => {
@@ -278,7 +280,7 @@ describe('server and client over a slow line that mixes up the order', () => {
     expect(client.error).not.toBeNull()
     expect(client.drawable('view')).toEqual(before)
     const next = along(20, GROUND + 100)
-    client.want(view(next, { path: [{ position: along(20, GROUND), secondsAhead: 2 }], maxTiles: 240 }))
+    client.want(view(next, { path: [{ position: along(20, GROUND), secondsAhead: 2 }], maxTiles: 400 }))
     await pass(5000, () => expect(client.drawable('view').length).toBeGreaterThan(0))
     expect(network.connections).toBe(2)
     expect(client.error).toBeNull()
@@ -437,16 +439,13 @@ describe('terrain server', () => {
     expect(firstView).toBeGreaterThan(lastContact)
   })
 
-  it('builds the coarsest tiles first after a long jump', async () => {
+  it('builds the whole body coarse before anything finer, so that a long jump finds no hole', async () => {
     const { server, finish, tiles } = serverByHand()
-    server.receive(ask(view(above(HERE, 100_000), { maxTiles: 96 }), 1))
+    server.receive(ask(view(above(HERE, 100_000), { maxTiles: 200 }), 1))
     await finish()
-    const { length } = tiles()
-    server.receive(ask(view(along(RADIUS, 100_000), { maxTiles: 96 }), 2))
-    await finish()
-    const levels = tiles().slice(length).map(({ id }) => id.lod)
-    expect(levels.filter((lod) => lod === 2).length).toBeGreaterThan(5)
-    expect(levels.slice(0, levels.lastIndexOf(2)).filter((lod) => lod > 2)).toEqual([])
+    const levels = tiles().map(({ id }) => id.lod)
+    expect(levels.length).toBeGreaterThan(96)
+    expect(levels.map((lod) => lod === 2)).toEqual(levels.map((_, i) => i < 96))
   })
 
   it('is not misled by requests that arrive late', async () => {
@@ -566,6 +565,15 @@ describe('terrain client', () => {
     for (let x = 1198; x < 2500; x++) deliver({ type: 'tile', tile: plain({ lod: 12, x }) })
     expect(client.drawable('view')).toEqual([root])
     client.close()
+  })
+
+  it('hands on the models that stand on a body', () => {
+    const { client, deliver } = byHand()
+    expect(client.models('moon')).toBeUndefined()
+    const models: PlacedModel[] = [{ model: 'launchPad', position: [0, 0, 3], north: [0, 1, 0] }]
+    deliver({ ...ready('moon', 1, null), models } as TerrainReply)
+    expect(client.models('moon')).toEqual(models)
+    expect(client.models('earth')).toBeUndefined()
   })
 
   it('sends an interest at most 5 times a second, and the latest last', () => {

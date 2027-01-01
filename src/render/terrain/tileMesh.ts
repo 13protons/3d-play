@@ -4,7 +4,8 @@ import { pointSpacing, TILE_SEGMENTS, TILE_STRIDE, tilePoint } from '../../sim/t
 import { equirectangularUv } from './generatedTileSource'
 
 const SIDE = TILE_SEGMENTS + 1
-const SURFACE = SIDE ** 2
+/** Vertices of the ground itself; the rest are the skirt's. */
+export const SURFACE = SIDE ** 2
 /** The edge vertices in order, counter-clockwise seen from above. */
 const RIM = [
   ...Array.from({ length: TILE_SEGMENTS }, (_, i) => i * SIDE),
@@ -94,7 +95,7 @@ function textureCoordinates(directions: Float64Array): Float64Array {
 
 /** A tile's vertices. `origin` is body-fixed; `position` is measured from it, to keep its precision. */
 export function tileMeshData(
-  { id, heights, parentHeights, parentError }: TerrainTile,
+  { id, heights, beds, parentHeights, parentError }: TerrainTile,
   radius: number,
 ): { origin: Vec3; attributes: Record<string, Float32Array> } {
   const directions = new Float64Array(TILE_STRIDE ** 2 * 3)
@@ -119,6 +120,8 @@ export function tileMeshData(
   const normal = new Float32Array(TILE_VERTICES * 3)
   const parentNormal = new Float32Array(TILE_VERTICES * 3)
   const uv = new Float32Array(TILE_VERTICES * 2)
+  const height = new Float32Array(TILE_VERTICES)
+  const overWater = new Float32Array(TILE_VERTICES)
   for (let vertex = 0; vertex < TILE_VERTICES; vertex++) {
     const source = vertex < SURFACE ? vertex : RIM[vertex - SURFACE]
     const i = STORED[vertex]
@@ -127,6 +130,8 @@ export function tileMeshData(
     // along the same line its triangles are cut, which these steps lead to.
     const step = (Math.floor(source / SIDE) % 2) * SIDE - ((source % SIDE) % 2)
     parentDrop[vertex] = heights[i] - parentHeights[i]
+    height[vertex] = heights[i]
+    overWater[vertex] = (beds ?? heights)[i]
     for (let axis = 0; axis < 3; axis++) {
       const to = vertex * 3 + axis
       const from = source * 3 + axis
@@ -138,12 +143,12 @@ export function tileMeshData(
     uv[vertex * 2] = uvs[source * 2]
     uv[vertex * 2 + 1] = uvs[source * 2 + 1]
   }
-  return { origin, attributes: { position, up, parentDrop, normal, parentNormal, uv } }
+  return { origin, attributes: { position, up, parentDrop, normal, parentNormal, uv, height, overWater } }
 }
 
 /** Numbers per vertex of each attribute, in the order `packTile` lays them out. */
-export const TILE_LAYOUT = { position: 3, parentDrop: 1, up: 3, slot: 1, normal: 3, parentNormal: 3, uv: 2 }
-export const VERTEX_NUMBERS = 16
+export const TILE_LAYOUT = { position: 3, parentDrop: 1, up: 3, slot: 1, normal: 3, parentNormal: 3, uv: 2, height: 1, overWater: 1 }
+export const VERTEX_NUMBERS = 18
 
 export interface PackedTile {
   origin: Vec3

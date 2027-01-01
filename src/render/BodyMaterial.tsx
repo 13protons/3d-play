@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
-import { BackSide, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three'
+import { BackSide, NoColorSpace, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three'
 import type { Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import type { Node } from 'three/webgpu'
@@ -15,6 +15,7 @@ import {
   int,
   ivec2,
   mix,
+  modelWorldMatrix,
   normalWorldGeometry,
   positionGeometry,
   positionWorld,
@@ -24,6 +25,7 @@ import {
   uniform,
   vec3,
   vec4,
+  vertexIndex,
 } from 'three/tsl'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
@@ -32,6 +34,8 @@ import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
 import { LOW_SUN_LIFT } from './lighting'
 import type { Relief } from './terrain/drawnTiles'
+import { SURFACE, TILE_VERTICES } from './terrain/tileMesh'
+import { reflectOnWater, underWater } from './water'
 
 /**
  * Atmosphere fresnel treatment for the surface material:
@@ -49,6 +53,8 @@ interface BodyMaterialProps {
   rim?: RimMode
   /** For terrain tiles, see `buildPlanetMaterial`. */
   relief?: Relief
+  /** For things standing on the ground: the way up there, in the scene, kept up to date by its owner. */
+  standing?: Vector3
 }
 
 // Twilight rim colour (warm) the day-side rim blends toward at the terminator.
@@ -66,8 +72,9 @@ const SUN_HDR_GAIN = 40
 // U so the longitude seam (UVs running past 1) doesn't smear. V stays clamped at the
 // poles. Done on load so we don't mutate the shared cached texture during render.
 function configureSurfaceTexture(loaded: Texture | Texture[]): void {
-  for (const t of Array.isArray(loaded) ? loaded : [loaded]) {
-    t.colorSpace = SRGBColorSpace
+  // The second is a relief picture, which holds numbers.
+  for (const [i, t] of (Array.isArray(loaded) ? loaded : [loaded]).entries()) {
+    t.colorSpace = i ? NoColorSpace : SRGBColorSpace
     t.wrapS = RepeatWrapping
     t.needsUpdate = true
   }
@@ -187,13 +194,63 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
   if (finestWithin) blend = blend.mul(own.length().smoothstep(finestWithin, finestWithin * 1.12))
   blend = blend.toVar()
   const up = attribute<'vec3'>('up', 'vec3')
+  const drop = attribute<'float'>('parentDrop', 'float').mul(blend)
+  // Neighbours of another level differ by up to about 2 km, and stretching widens the gaps that the skirt covers.
+  const skirt = step(SURFACE, vertexIndex.toInt().mod(TILE_VERTICES).toFloat()).mul(2000)
+  const height = attribute<'float'>('height', 'float').sub(drop).sub(skirt)
   // A slot that is not to be drawn shrinks to a point.
-  material.positionNode = place.xyz.add(turned(positionGeometry.sub(up.mul(attribute<'float'>('parentDrop', 'float')).mul(blend)).mul(factor.y)))
+  material.positionNode = place.xyz.add(turned(positionGeometry.add(up.mul(height.mul(factor.w.sub(1)).sub(drop))).mul(factor.y)))
   const direction = (vector: Node<'vec3'>) => turned(vector).toVarying().normalize()
   return {
     slope: direction(mix(attribute<'vec3'>('normal', 'vec3'), attribute<'vec3'>('parentNormal', 'vec3'), blend)),
     up: direction(up),
+    north: turned(vec3(0, 1, 0)),
+    far: factor.z.toVarying(),
+    stretch: factor.w.toVarying(),
   }
+}
+
+/**
+ * The map's colour is land everywhere, and its alpha says where water is (0.5) and is not (1).
+ * Near by, tiles know their height over the nearest water, under it too, which gives a far sharper shore than the map can.
+ * From `far`, 0 to 1, all water comes from the map, pixel by pixel, or its shores would show the tiles' triangles.
+ * Also returns how much of each point is water, 0 to 1, and its depth in metres.
+ * shortcut: colours by height and slope alone, replace with a material per point when Earth gets biomes.
+ */
+function seaAndLand(map: Texture, shallow: Node<'float'> | null, slope: Node<'vec3'>, up: Node<'vec3'>, far: Node<'float'>, relief?: Relief) {
+  const texel = texture(map)
+  const land = texel.rgb
+  const deep = vec3(0.012, 0.05, 0.11)
+  const sea = shallow ? mix(deep, vec3(0.02, 0.095, 0.15), shallow.pow(2)) : deep
+  // Not sharpened, as a lake smaller than the map's points only dims one.
+  const dry = texel.a.sub(0.5).mul(2).clamp(0, 1).toVar()
+  if (!relief) {
+    return { albedo: mix(sea, land, dry), water: dry.oneMinus(), depth: float(1000) }
+  }
+  const height = attribute<'float'>('overWater', 'float').toVarying()
+  // How much of a pixel's height range each band must cover, or thin beaches sparkle from afar.
+  const blur = height.fwidth()
+  const steep = slope.dot(up).oneMinus().smoothstep(0.04, 0.16)
+  const ground = mix(land, vec3(0.16, 0.13, 0.1), steep)
+  const sand = height.smoothstep(1, 3).oneMinus().mul(blur.smoothstep(0.5, 4).oneMinus())
+  const beach = vec3(0.42, 0.35, 0.23)
+  const shore = height.div(blur.max(0.05)).add(0.5).clamp(0, 1)
+  // The map has land where there is sea ice, but the relief's blue keeps its sea. Where land and sea blend, blue is never the lower.
+  const ice = shallow ? dry.sub(shallow).smoothstep(0.01, 0.03) : float(0)
+  const depth = height.negate().max(0).toVar()
+  return {
+    albedo: mix(mix(mix(underWater(sea, beach, depth), land, ice), mix(ground, beach, sand), shore), mix(sea, ground, dry), far),
+    water: mix(shore.oneMinus().mul(ice.oneMinus()), dry.oneMinus(), far),
+    depth: mix(depth, 1000, far),
+  }
+}
+
+/** The slope that a relief picture gives the ground, steepened there for the soft light of a planet seen whole. */
+function picturedSlope(relief: Node<'vec4'>, up: Node<'vec3'>, axis: Node<'vec3'>) {
+  const packed = relief.rg.mul(2).sub(1)
+  const slopes = packed.mul(packed.abs()).mul(2)
+  const east = cross(axis, up).normalize()
+  return up.sub(east.mul(slopes.x)).sub(cross(up, east).mul(slopes.y)).normalize()
 }
 
 /**
@@ -205,15 +262,23 @@ function placeTiles(material: MeshBasicNodeMaterial, { places, turn, finestWithi
  *  - Atmosphere bodies add an on-surface fresnel rim (blue by day → twilight-orange),
  *    tinted from their own scattering coefficients. The off-surface halo is a separate
  *    shell (AtmosphereGlowMaterial).
- *  - Bodies with terrain get the light curve of airless dust instead, on the slope of the ground.
+ *  - Airless bodies with terrain get the light curve of dust instead, on the slope of the ground.
+ *    With air, slopes only lean the day/night shade.
  *
  * `relief` is for terrain tiles, see terrain/drawnTiles.ts.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief): MeshBasicNodeMaterial {
+export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief, standing?: Vector3, reliefMap: Texture | null = null): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
-  const { slope, up } = relief ? placeTiles(material, relief) : { slope: normalWorldGeometry, up: normalWorldGeometry }
-  const albedo = map ? texture(map) : color(body.color)
+  const { slope: own, up, north, far, stretch } = relief
+    ? placeTiles(material, relief)
+    : { slope: normalWorldGeometry, up: standing ? uniform(standing) : normalWorldGeometry, north: modelWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, far: float(1), stretch: float(1) }
+  // Single hills are lit as if raised less than they are, or they would cover the ground in black wrinkles.
+  const stretched = up.add(own.div(own.dot(up).max(0.05)).sub(up).mul(stretch.min(4))).normalize()
+  const pictured = reliefMap && texture(reliefMap).toVar()
+  const slope = pictured ? mix(stretched, picturedSlope(pictured, up, north), far).normalize() : stretched
+  const wet = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, pictured && pictured.b, own, up, far, relief) : null
+  const albedo = wet ? wet.albedo : map ? texture(map) : color(body.color)
 
   if (body.emissive) {
     material.colorNode = albedo.mul(SUN_HDR_GAIN)
@@ -224,7 +289,10 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   material.userData.sunDirection = sunDirection
   const sunOrientation = up.dot(sunDirection)
   let dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
-  if (body.hasTerrain) {
+  if (body.hasTerrain && body.atmosphereRender) {
+    // Air spreads the light, so slopes only lean it: brighter toward the sun, dimmer away.
+    dayStrength = dayStrength.mul(slope.dot(sunDirection).sub(sunOrientation).mul(1.2).add(1).clamp(0.25, 1.4))
+  } else if (body.hasTerrain) {
     // As airlessBrightness, dark where the sun is below the horizon however the ground is tilted.
     const sun = slope.dot(sunDirection).saturate()
     const view = slope.dot(cameraPosition.sub(positionWorld).normalize()).saturate()
@@ -271,7 +339,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   // Invert for coverage.
   const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide)
   let sunlight: Node<'float'> = coverage.oneMinus()
-  if (relief?.finestWithin) {
+  if (relief?.finestWithin || standing) {
     const craft = craftUniforms()
     material.userData.craft = craft
     // Fades as the sun sets, when the ground may still be lit by the sky.
@@ -279,6 +347,10 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   }
 
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
+  if (wet) {
+    const sky = mix(float(body.minimumLight), 1, sunOrientation.smoothstep(-0.25, 0.5).mul(coverage.oneMinus()))
+    lit = reflectOnWater(vec3(lit), { ...wet, up, sunDirection, sunlight, sky, relief })
+  }
 
   const atmosphere = body.atmosphereRender
   if (atmosphere && rim !== 'none') {
@@ -306,9 +378,9 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   return material
 }
 
-function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Texture | null; rim: RimMode; relief?: Relief }) {
+function PlanetMaterial({ body, map, reliefMap, rim, relief, standing }: { body: BodyMeta; map: Texture | null; reliefMap?: Texture; rim: RimMode; relief?: Relief; standing?: Vector3 }) {
   const materialRef = useRef<MeshBasicNodeMaterial>(null)
-  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief), [body, map, rim, relief])
+  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief, standing, reliefMap), [body, map, reliefMap, rim, relief, standing])
   useEffect(() => () => material.dispose(), [material])
   useSunDirectionUniform(body.id, materialRef)
   // For its shadow on the ground of its own view.
@@ -319,16 +391,16 @@ function PlanetMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Textu
   return <primitive object={material} attach="material" ref={materialRef} />
 }
 
-export function BodyMaterial({ body, rim = 'limb', relief }: BodyMaterialProps) {
+export function BodyMaterial({ body, rim = 'limb', relief, standing }: BodyMaterialProps) {
   if (body.texture) {
     return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} relief={relief} />
   }
-  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} />
+  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} standing={standing} />
 }
 
 function TexturedBodyMaterial({ body, texture: textureUrl, rim, relief }: BodyMaterialProps & { texture: string; rim: RimMode }) {
-  const map = useTexture(textureUrl, configureSurfaceTexture)
-  return <PlanetMaterial body={body} map={map} rim={rim} relief={relief} />
+  const [map, reliefMap] = useTexture(body.reliefTexture ? [textureUrl, body.reliefTexture] : [textureUrl], configureSurfaceTexture)
+  return <PlanetMaterial body={body} map={map} reliefMap={reliefMap} rim={rim} relief={relief} />
 }
 
 /**

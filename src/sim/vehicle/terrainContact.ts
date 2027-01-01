@@ -1,6 +1,6 @@
 import { evaluateCurve, evaluateCurveVelocity } from '../curves'
 import { fromBodyFixed, toBodyFixed, type BodySpin } from '../terrain/bodyFrame'
-import type { HeldGround } from '../terrain/contact'
+import { WALL, type HeldGround } from '../terrain/contact'
 import type { TrajectoryCurve } from '../types'
 import { type Vec3, vec3Add, vec3Cross, vec3Dot, vec3Scale, vec3Sub } from './mat3'
 import type { SurfaceState } from './surfaceContact'
@@ -135,11 +135,16 @@ export function meetGround(
     footing = stance.footing
     // Ground that arrived over a craft on its way up: no impact.
     if (touch.inside && vec3Dot(touch.velocity, footing.normal) > 0) return heldUp(footing, end.velocity, clearance)
-    const crashed = tooFast(touch.velocity, footing.normal, speedThreshold) || stance.steep
+    const crashed = touch.wall || tooFast(touch.velocity, footing.normal, speedThreshold) || stance.steep
     // Straight above where it hit, as this contact was found; square to a steep slope it would jump aside.
     if (crashed) return { type: 'crashed', footing: upright(touch.point), time: touch.time }
     if (!thrustProducing) return { type: 'landed', footing, time: touch.time }
     if (touch.inside) return heldUp(footing, end.velocity, clearance)
+  }
+  // A path that starts on the ground can still run into the side of something built, which would lift the craft onto it.
+  const beneath = groundBelow(relief, end.position)
+  if (beneath && length(beneath) - Math.max(length(start.position), length(end.position)) + clearance > WALL && relief.held.isBuiltOn(beneath)) {
+    return { type: 'crashed', footing: upright(liftOver(end.position, -clearance)), time: endTime }
   }
   // Straight down, a sweep finds a slope only once the craft's foot is in it, and settling would lift the craft.
   if (!footing && isNear(relief, end.position, clearance)) footing = findFooting(relief, end.position, clearance)
@@ -179,7 +184,7 @@ function firstTouch(
   startTime: number,
   endTime: number,
   clearance: number,
-): (GroundState & { point: Vec3; time: number; inside: boolean }) | null {
+): (GroundState & { point: Vec3; time: number; inside: boolean; wall: boolean }) | null {
   const { held } = relief
   const seconds = endTime - startTime
   const mean = vec3Scale(vec3Sub(end.position, start.position), 1 / seconds)
@@ -206,7 +211,7 @@ function firstTouch(
       // A path that starts on the ground and leaves it is a lift-off, unless the craft is right inside.
       const inside = hit.t === 0 && length(from) - length(hit.point) < -DEEPEST_LIFT_OFF
       if (hit.t > 0 || inside || vec3Dot(velocity, hit.normal) < 0) {
-        return { position: liftOver(hit.point, clearance), velocity, point: hit.point, time: startTime + time, inside }
+        return { position: liftOver(hit.point, clearance), velocity, point: hit.point, time: startTime + time, inside, wall: hit.wall }
       }
       const pieceLength = length(vec3Sub(to, from))
       if (pieceLength <= stride) break

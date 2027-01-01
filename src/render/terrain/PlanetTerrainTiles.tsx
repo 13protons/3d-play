@@ -5,15 +5,16 @@ import { Frustum, Matrix4, Vector3 } from 'three'
 import type { Object3D, PerspectiveCamera } from 'three'
 import { useModeStore } from '../../state/mode'
 import { cancelGround, terrain } from '../../state/terrain'
+import { useTrajectoriesStore } from '../../state/trajectories'
 import type { BodyMeta } from '../../state/trajectories'
 import { BodyMaterial } from '../BodyMaterial'
 import { RENDER_LAYERS } from '../renderLayers'
 import { buildInWorker } from './buildInWorker'
 import { DrawnTiles } from './drawnTiles'
-import { showsTerrainTiles } from './terrainLodPolicy'
+import { heightStretch, picturedShare, showsTerrainTiles } from './terrainLodPolicy'
 
 const FINEST_WITHIN = 150
-const MAX_TILES = 600
+const MAX_TILES = 2000
 const MAX_ERROR_PIXELS = 1.5
 
 const point = new Vector3()
@@ -57,21 +58,25 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
         tiles.clear()
         return false
       }
+      const stretch = craft ? 1 : heightStretch(body.radius, Math.hypot(...eye), !!body.hasTerrain)
       client.want({
         id,
         bodyId: body.id,
         eye,
         path: craft ? [{ position: group.worldToLocal(point.set(0, 0, 0)).toArray(), secondsAhead: 0 }] : [],
-        maxErrorRadians: MAX_ERROR_PIXELS * 2 * halfHeight / (size.height * dpr),
+        // Stretched ground shows its errors more, though for all of it there are not tiles enough.
+        maxErrorRadians: MAX_ERROR_PIXELS * 2 * halfHeight / (size.height * dpr) / Math.sqrt(stretch),
         finestWithin: FINEST_WITHIN,
         maxTiles: MAX_TILES,
         cullBeyondHorizon: true,
+        stretch,
       })
       if (!tiles.show(() => ({ tiles: client.drawable(id), maxErrorRadians: client.maxErrorRadians(id) }))) return false
       camera.updateMatrixWorld()
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       frustum.setFromProjectionMatrix(projection, camera.coordinateSystem, camera.reversedDepth)
-      tiles.place(group.matrixWorld, eye, frustum)
+      tiles.relief.water.follow(eye, useTrajectoriesStore.getState().getSimTime())
+      tiles.place(group.matrixWorld, eye, frustum, stretch, picturedShare(body.radius, Math.hypot(...eye)))
       return true
     },
     heightUnder: (direction) => tiles.heightUnder(direction),

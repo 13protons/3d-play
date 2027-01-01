@@ -120,7 +120,7 @@ describe('on ground with relief', () => {
     const ground: Ground = {
       bodyId: 'moon', version: 'made', radius: RADIUS, lowest: LOWEST, highest: HIGHEST, height,
       prepare: async () => {}, missing: () => [], fetch: async () => {},
-      detailBound: () => 0, largestOmitted: () => 0, range: () => ({ min: LOWEST, max: HIGHEST }),
+      models: [], detailBound: () => 0, largestOmitted: () => 0, range: () => ({ min: LOWEST, max: HIGHEST }),
     }
     const built = new Map<string, TerrainTile>()
     const build = (id: TileId): TerrainTile => {

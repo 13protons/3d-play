@@ -11,7 +11,7 @@
     "earth": {
       "position": { "sector": [149600, 0, 0], "local": [0, 0, 0] },
       "velocity": [0, 0, 29783],
-      "rotationPhase": 0
+      "rotationPhase": 1.9280518
     },
     "moon": {
       "position": { "sector": [149932, 0, 192], "local": [900165, 0, 200000] },
@@ -24,8 +24,8 @@
       "id": "vehicle-1",
       "name": "Orbiter",
       "parentId": "earth",
-      "position": { "sector": [149600, 0, 0], "local": [-6371000, 0, 0] },
-      "velocity": [0, 0, 29783],
+      "position": { "sector": [149600, 0, 0], "local": [-2400921.21, 0, 5901289.55] },
+      "velocity": [-394.81, 171.18, 29622.37],
       "mesh": "cylinder",
       "resources": {
         "dryMass": 9000,

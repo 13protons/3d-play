@@ -9,6 +9,9 @@ import { OrbitalMarker } from './OrbitalMarker'
 import { spriteWorldSize } from './lod'
 
 const VEHICLE_MARKER_SIZE_PX = 14
+/** The marker is drawn nearer than its craft by this share of the distance, at most so many metres: out of the ground, which `heightStretch` raises. */
+const NEARER = 0.1
+const MOST_NEARER = 300_000
 
 interface VehicleMarkerProps {
   vehicleId: string
@@ -51,7 +54,9 @@ export function VehicleMarker({ vehicleId }: VehicleMarkerProps) {
       distanceToCamera,
       pixelsPerRadian,
     )
-    marker.scale.set(markerSize, markerSize, 1)
+    const nearer = Math.min(NEARER, MOST_NEARER / distanceToCamera)
+    marker.position.lerp(camera.position, nearer)
+    marker.scale.set(markerSize * (1 - nearer), markerSize * (1 - nearer), 1)
   })
 
   return <OrbitalMarker ref={markerRef} color="#00ff88" shape="triangle" />

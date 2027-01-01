@@ -43,7 +43,7 @@ const HEADINGS: Vec3[] = [[1, 0.3, 0.2], [-0.2, 1, 0.4], [0.3, -0.2, 1], [-1, -0
 const shaped = (lowest: number, highest: number, height: (direction: Vec3) => number): Ground => ({
   bodyId: 'moon', version: 'shaped', radius: RADIUS, lowest, highest, height,
   prepare: async () => {}, missing: () => [], fetch: async () => {},
-  detailBound: () => 0, largestOmitted: () => 0, range: () => ({ min: lowest, max: highest }),
+  models: [], detailBound: () => 0, largestOmitted: () => 0, range: () => ({ min: lowest, max: highest }),
 })
 
 /** Builds tiles the way the server will: chunks first, parents before children. */

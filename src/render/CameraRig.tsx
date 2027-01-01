@@ -5,12 +5,11 @@ import { useCameraStore } from '../state/camera'
 import { useModeStore } from '../state/mode'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
+import { northAlongY } from '../sim/vehicle/referenceFrame'
 import { clampOutsideSphere } from './cameraClamp'
+import { SURFACE_CLEARANCE } from './terrain/terrainLodPolicy'
 import { registerCameraControl } from './cameraControl'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-
-// Keep the camera this far above a surface when it's pushed out of a body.
-const SURFACE_CLEARANCE = 1.02
 
 export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null)
@@ -24,6 +23,19 @@ export function CameraRig() {
     const body = s.bodies[followTargetId]
     return body ? Math.max(body.radius * SURFACE_CLEARANCE, 2000) : 1e5
   })
+
+  // Which way along Y is north, as in the vehicle view. Null while nothing is loaded.
+  const north = useTrajectoriesStore((s) => {
+    const body = s.bodies[s.vehicles[followTargetId]?.parentId ?? followTargetId]
+    return body ? northAlongY(body.axialTilt) : null
+  })
+  useEffect(() => {
+    if (north === null || camera.up.y === north) return
+    camera.up.set(0, north, 0)
+    // Keeps looking from the north side.
+    camera.position.setY(-camera.position.y)
+    controlsRef.current?.update()
+  }, [camera, north])
 
   // After the controls move the camera, push it back out of any body it has entered.
   // minDistance only constrains distance from the *followed* target, so orbiting a
@@ -84,7 +96,7 @@ export function CameraRig() {
       if (!body || !controlsRef.current) return
 
       const distance = body.radius * 4
-      camera.position.set(0, distance * 0.4, distance)
+      camera.position.set(0, distance * 0.4 * camera.up.y, distance)
       controlsRef.current.target.set(0, 0, 0)
       controlsRef.current.update()
     })

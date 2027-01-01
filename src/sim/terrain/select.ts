@@ -9,7 +9,7 @@ export type HeldTile = Pick<TerrainTile, 'heightError' | 'minHeight' | 'maxHeigh
 type HeightRange = Pick<HeldTile, 'minHeight' | 'maxHeight'>
 
 export interface Selection {
-  /** Every tile wanted, held or not: one over each spot the interest can see. */
+  /** Every tile wanted, held or not: one over each spot of the body, so that a camera on its way out never sees a hole. */
   cover: TileId[]
   /**
    * The part of the cover not held yet, most urgent first. Tiles for the path and for the rest take
@@ -22,6 +22,8 @@ export interface Selection {
 
 interface Candidate {
   id: TileId
+  /** Counts candidates as they are added. */
+  order: number
   tile: HeldTile | undefined
   /** Seconds until the path comes within `finestWithin`; Infinity if it never does. */
   neededIn: number
@@ -92,18 +94,58 @@ export function distanceToTile(point: Vec3, id: TileId, radius: number, { minHei
   return Math.hypot(local[0] - nearest[0] * reach, local[1] - nearest[1] * reach, local[2] - nearest[2] * reach)
 }
 
+/** Gives back what it holds in order, the first first. */
+class Heap<T> {
+  private readonly items: T[] = []
+  private readonly compare: (a: T, b: T) => number
+
+  constructor(compare: (a: T, b: T) => number) {
+    this.compare = compare
+  }
+
+  push(item: T): void {
+    const { items, compare } = this
+    let at = items.length
+    while (at > 0) {
+      const above = (at - 1) >> 1
+      if (compare(item, items[above]) >= 0) break
+      items[at] = items[above]
+      at = above
+    }
+    items[at] = item
+  }
+
+  pop(): T | undefined {
+    const { items, compare } = this
+    const first = items[0]
+    const last = items.pop()
+    if (!items.length || last === undefined) return first
+    let at = 0
+    for (;;) {
+      let below = 2 * at + 1
+      if (below >= items.length) break
+      if (below + 1 < items.length && compare(items[below + 1], items[below]) < 0) below++
+      if (compare(last, items[below]) <= 0) break
+      items[at] = items[below]
+      at = below
+    }
+    items[at] = last
+    return first
+  }
+}
+
 /** Which tiles answer an interest, given those held. Run it again when missing ones arrive. */
 export function selectTiles(
-  { bodyId, eye, path: ahead, maxErrorRadians, finestWithin, maxTiles, cullBeyondHorizon }: TerrainInterest,
+  { bodyId, eye, path: ahead, maxErrorRadians, finestWithin, maxTiles, cullBeyondHorizon, stretch = 1 }: TerrainInterest,
   { radius, lowest, highest }: { radius: number; lowest: number; highest: number },
   held: (id: TileId) => HeldTile | undefined,
 ): Selection {
   const track = [{ position: eye, secondsAhead: 0 }, ...ahead]
   // Room that ends the walk below in few steps when the path only grazes the limit.
   const margin = Math.max(1, finestWithin / 8)
-  const globe = radius + lowest
+  const globe = radius + lowest * stretch
   // How far round the body the highest ground can still show over the lowest, and a hair for rounding.
-  const horizon = Math.acos(Math.min(1, globe / Math.hypot(...eye))) + Math.acos(globe / (radius + highest)) + 1e-6
+  const horizon = Math.acos(Math.min(1, globe / Math.hypot(...eye))) + Math.acos(globe / (radius + highest * stretch)) + 1e-6
   const farthest = Math.cos(horizon) * Math.hypot(...eye)
 
   const inSight = (id: TileId) => {
@@ -139,7 +181,8 @@ export function selectTiles(
 
   const cover: TileId[] = []
   const missing: Candidate[] = []
-  const open: Candidate[] = []
+  const open = new Set<Candidate>()
+  let added = 0
   const wholeBody: HeldTile = { heightError: highest - lowest, minHeight: lowest, maxHeight: highest }
   const add = (id: TileId, step: number, parent?: Candidate) => {
     const tile = held(id)
@@ -148,6 +191,7 @@ export function selectTiles(
     const needed = parent?.neededIn === Infinity ? Infinity : neededIn(id, known)
     const candidate: Candidate = {
       id,
+      order: added++,
       tile,
       neededIn: needed,
       // Under a metre away counts as a metre, so that the error stays a number to compare.
@@ -156,30 +200,32 @@ export function selectTiles(
       step: parent && needed === Infinity ? Math.max(step, STEP.error) : step,
     }
     if (!tile) missing.push(candidate)
-    if (tile && id.lod < FINEST_LEVEL && (onPath(candidate) || tooCoarse(candidate))) open.push(candidate)
+    if (tile && id.lod < FINEST_LEVEL && (onPath(candidate) || tooCoarse(candidate)) && inSight(id)) open.add(candidate)
     else cover.push(id)
+    return candidate
   }
 
   const count = 2 ** COARSEST_LEVEL
   for (const face of CUBE_FACES) {
     for (let y = 0; y < count; y++) {
       for (let x = 0; x < count; x++) {
-        const id = { bodyId, face, lod: COARSEST_LEVEL, x, y }
-        if (inSight(id)) add(id, STEP.coarsest)
+        add({ bodyId, face, lod: COARSEST_LEVEL, x, y }, STEP.coarsest)
       }
     }
   }
 
   // Ties go to the one added first, which depends on nothing but the arguments.
-  // shortcut: looks through every open tile for each split, use a heap past about 2000 tiles
   const split = (step: number, limit: number, wanted: (one: Candidate) => boolean, urgency: (a: Candidate, b: Candidate) => number) => {
-    for (;;) {
-      const parent = open.reduce<Candidate | null>((first, one) => wanted(one) && (!first || urgency(one, first) < 0) ? one : first, null)
-      if (!parent) return
-      const children = tileChildren(parent.id).filter(inSight)
-      if (cover.length + open.length - 1 + children.length > limit) return
-      open.splice(open.indexOf(parent), 1)
-      for (const child of children) add(child, step, parent)
+    const queue = new Heap<Candidate>((a, b) => urgency(a, b) || a.order - b.order)
+    for (const one of open) if (wanted(one)) queue.push(one)
+    for (let parent = queue.pop(); parent; parent = queue.pop()) {
+      const children = tileChildren(parent.id)
+      if (cover.length + open.size - 1 + children.length > limit) return
+      open.delete(parent)
+      for (const child of children) {
+        const candidate = add(child, step, parent)
+        if (open.has(candidate) && wanted(candidate)) queue.push(candidate)
+      }
     }
   }
   const pathFirst = (a: Candidate, b: Candidate) => bySoonest(a, b) || byError(a, b)
@@ -196,8 +242,8 @@ export function selectTiles(
   // One of each, as a low, fast path alone can need more tiles than can be built.
   const inTurn = Array.from({ length: Math.max(path.length, beside.length) }, (_, i) => [...path.slice(i, i + 1), ...beside.slice(i, i + 1)]).flat()
   return {
-    cover: [...cover, ...open.map(({ id }) => id)],
+    cover: [...cover, ...[...open].map(({ id }) => id)],
     missing: [...askedFor(STEP.coarsest), ...inTurn, ...askedFor(STEP.restOfPath)].map(({ id }) => id),
-    maxErrorRadians: open.reduce((most, { error }) => Math.max(most, error), maxErrorRadians),
+    maxErrorRadians: [...open].reduce((most, { error }) => Math.max(most, error), maxErrorRadians),
   }
 }

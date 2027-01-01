@@ -1,6 +1,15 @@
+import type { Vector3 } from 'three'
+
 export function cameraUpLerpAlpha(deltaSeconds: number, settleSeconds = 1.25): number {
   if (deltaSeconds <= 0 || settleSeconds <= 0) return 0
   return Math.min(1, deltaSeconds / settleSeconds)
+}
+
+/** Turns a camera's up towards another, a share `alpha` of the way. */
+export function turnCameraUp(up: Vector3, target: Vector3, alpha: number): void {
+  // Between exact opposites a lerp goes nowhere.
+  if (up.dot(target) < -0.999) up.copy(target)
+  up.lerp(target, alpha).normalize()
 }
 
 type Vec3 = [number, number, number]

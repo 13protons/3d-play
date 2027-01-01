@@ -1,10 +1,11 @@
 import { parentKey, tileAt, tileKey } from './cube'
 import type { Vec3 } from './cube'
 import { retryDelay } from './messages'
-import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from './messages'
+import type { PlacedModel, TerrainInterest, TerrainReply, TerrainRequest, TerrainTile, TerrainTransport } from './messages'
 import { FINEST_LEVEL } from './select'
 
-const MAX_TILES = 1200
+/** Two full views, about 16 KB each on a body with water, so that ground seen before is still here when the camera comes back. */
+const MAX_TILES = 4500
 /** Least time between two sends of one interest. */
 const SEND_MS = 200
 
@@ -35,6 +36,7 @@ interface Question { answer: Promise<BodyBounds>; resolve: (body: BodyBounds) =>
 /** Asks a terrain server for ground, and holds what it sends. */
 export class TerrainClient {
   private readonly connect: () => TerrainTransport
+  private readonly maxTiles: number
   private transport: TerrainTransport | null = null
   private closed = false
   private losses = 0
@@ -44,13 +46,15 @@ export class TerrainClient {
   /** Least recently covered first. */
   private readonly tiles = new Map<string, TerrainTile>()
   private readonly versions = new Map<string, string>()
+  private readonly placed = new Map<string, PlacedModel[]>()
   private readonly questions = new Map<string, Question>()
   /** Why each body's ground is late, or null, and the reply that said so. */
   private readonly troubles = new Map<string, { sequence: number; message: string | null }>()
   private readonly listeners = new Set<(tile: TerrainTile) => void>()
 
-  constructor(connect: () => TerrainTransport) {
+  constructor(connect: () => TerrainTransport, maxTiles = MAX_TILES) {
     this.connect = connect
+    this.maxTiles = maxTiles
     this.open()
   }
 
@@ -131,6 +135,11 @@ export class TerrainClient {
     return undefined
   }
 
+  /** The models that stand on a body, once the server has opened it. */
+  models(bodyId: string): PlacedModel[] | undefined {
+    return this.placed.get(bodyId)
+  }
+
   onTile(listener: (tile: TerrainTile) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
@@ -186,8 +195,9 @@ export class TerrainClient {
     else if (reply.type === 'cover') this.cover(reply)
     else if (reply.type === 'error') this.hear(reply.bodyId, reply.sequence, reply.message)
     else {
-      const { bodyId, sequence, version, radius, lowest, highest, trouble } = reply
+      const { bodyId, sequence, version, radius, lowest, highest, models, trouble } = reply
       this.versions.set(bodyId, version)
+      this.placed.set(bodyId, models)
       this.hear(bodyId, sequence, trouble)
       this.questions.get(bodyId)?.resolve({ radius, lowest, highest })
       this.questions.delete(bodyId)
@@ -230,11 +240,11 @@ export class TerrainClient {
 
   /** Drops tiles past the limit, but never one that a cover in use may draw. */
   private trim(): void {
-    if (this.tiles.size <= MAX_TILES) return
+    if (this.tiles.size <= this.maxTiles) return
     const covers = [...this.wants.values()].flatMap(({ latest, drawn }) => [latest, drawn])
     const keys: string[] = []
     for (const key of this.tiles.keys()) {
-      if (this.tiles.size <= MAX_TILES) break
+      if (this.tiles.size <= this.maxTiles) break
       if (covers.some((cover) => cover?.parents.has(key))) continue
       this.tiles.delete(key)
       keys.push(key)

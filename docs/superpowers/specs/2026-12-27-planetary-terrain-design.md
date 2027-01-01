@@ -213,7 +213,7 @@ Measured on an Apple M2 at the user's normal window size, with today's numbers r
 Each is playable and gets its own implementation plan.
 
 1. **Moon ground.** Server and boundary, Moon map layers with generated craters, matching colour map, tile drawing with blending, slope lighting, contact, navigation altitude and height over ground, and look-ahead for both contact and view. Also turn the Moon's spin the right way: every orbit in the game runs about −Y while every planet spins about +Y, so a real map would not keep the near side facing Earth. Stage 1 turns the Moon over (axial tilt 178.46°).
-2. **Materials and Earth.** Material table, water glint, Earth elevation and coastline, flattened launch site, barometric altimeter, haze distance. Settle Earth's spin against its orbit; this changes which way you launch.
+2. **Materials and Earth.** Material table, water glint, Earth elevation and coastline, flattened launch site, barometric altimeter, haze distance. Earth's spin already matches its orbit (axial tilt 156.56°). Each scenario's `rotationPhase` for Earth and its craft's position together put the craft at its launch site.
 3. **Detail and regions.** Sharper region maps, including the Moon's poles, close-up ground shading, hill shadows, remaining bodies.
 4. **Landing for real.** Legs, footpads, sliding, tipping.
 5. **Biomes.** Plants and rocks. Needs its own design.

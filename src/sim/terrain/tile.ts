@@ -2,11 +2,17 @@ import { CRATER_DEPTH } from './craters'
 import { directionToFace, gridToDirection, tileEdgeMeters, tileKey } from './cube'
 import type { TileId, Vec3 } from './cube'
 import type { Ground } from './ground'
+import { padTop } from './launchPad'
 import type { TerrainTile } from './messages'
+import { FINEST_LEVEL } from './select'
 
 export const TILE_SEGMENTS = 32
 /** Points in a row: one more than the segments, and a border point at each end. */
 export const TILE_STRIDE = 35
+
+// How far a shore may lie from its place, for each metre of ground height off by as much. The step
+// from sea to land shows from afar, though the ground there is nearly level.
+const SHORE_ERROR = 1 / 6
 
 /** Metres between a tile's points, at most. */
 export function pointSpacing(radius: number, lod: number): number {
@@ -45,16 +51,27 @@ export function heightAt({ id, heights }: Pick<TerrainTile, 'id' | 'heights'>, d
   return gridHeight(heights, across(u, id.x), across(v, id.y))
 }
 
+/** Height of what a craft stands on there: the ground, or the concrete built on it. */
+export function standingAt(tile: TerrainTile, direction: Vec3, radius: number): number {
+  const ground = heightAt(tile, direction)
+  return tile.pad ? Math.max(ground, padTop(tile.pad, radius, direction)) : ground
+}
+
 /** The tile's map chunks must be prepared. Only level 0 has no parent. */
 export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null): TerrainTile {
   const spacing = pointSpacing(ground.radius, id.lod)
   const heights = new Float32Array(TILE_STRIDE ** 2)
+  const beds = ground.wet && new Float32Array(TILE_STRIDE ** 2)
   const parentHeights = new Float32Array(TILE_STRIDE ** 2)
   let change = 0
   for (let i = 0; i < heights.length; i++) {
     const column = (i % TILE_STRIDE) - 1
     const row = Math.floor(i / TILE_STRIDE) - 1
-    heights[i] = ground.height(tilePoint(id, column, row), 2 * spacing)
+    if (beds) {
+      const { surface, above } = ground.wet!(tilePoint(id, column, row), 2 * spacing)
+      heights[i] = surface
+      beds[i] = above
+    } else heights[i] = ground.height(tilePoint(id, column, row), 2 * spacing)
     parentHeights[i] = parent
       ? gridHeight(parent.heights, ((id.x % 2) * TILE_SEGMENTS + column) / 2, ((id.y % 2) * TILE_SEGMENTS + row) / 2)
       : heights[i]
@@ -62,8 +79,9 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
   }
   // How far the sphere rises over the middle of a cell's diagonal.
   const curve = spacing ** 2 / (4 * ground.radius)
+  const shore = beds?.some((bed) => bed <= 0) && beds.some((bed) => bed > 0) ? SHORE_ERROR * spacing : 0
   // Half the deepest crater still to come, which the change from the parent says nothing about.
-  const hidden = CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing)
+  const hidden = Math.max(CRATER_DEPTH / 2 * ground.largestOmitted(2 * spacing), (ground.hidden?.(id, 2 * spacing) ?? 0) / 4, shore)
   // The parent's caps it, so a tile blends out just where selection merges it; `hidden` only shrinks, so still fits.
   const heightError = parent
     ? Math.min(parent.heightError, Math.max(change / 2 + curve, hidden))
@@ -73,6 +91,8 @@ export function buildTile(ground: Ground, id: TileId, parent: TerrainTile | null
     key: tileKey(id, ground.version),
     id,
     heights,
+    beds,
+    pad: id.lod === FINEST_LEVEL ? ground.padOn?.(id) : undefined,
     parentHeights,
     materials: new Uint8Array(TILE_STRIDE ** 2),
     // Rounded as the heights are. A flat triangle also dips below its corners, by less than the

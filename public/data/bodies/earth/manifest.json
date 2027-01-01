@@ -6,13 +6,14 @@
     "mass": 5.972e24,
     "gm": 3.98600435436e14,
     "radius": 6371000,
-    "axialTilt": 23.44,
+    "axialTilt": 156.56,
     "angularVelocity": 7.292e-5,
     "soiRadius": 929000000
   },
   "render": {
     "color": "#4169E1",
-    "texture": "/data/bodies/earth/textures/surface.png",
+    "texture": "/data/bodies/earth/textures/surface.webp",
+    "reliefTexture": "/data/bodies/earth/textures/relief.webp",
     "emissive": false,
     "minimumLight": 0.04,
     "atmosphere": "/data/bodies/earth/atmosphere.json"
@@ -23,5 +24,15 @@
     "surfaceDensity": 1.225,
     "scaleHeight": 7200,
     "maxAltitude": 120000
+  },
+  "terrain": {
+    "seed": 1969,
+    "maps": "/data/bodies/earth/terrain",
+    "largestRoughness": 30,
+    "sea": true,
+    "hills": true,
+    "rivers": "/data/bodies/earth/rivers.bin",
+    "lakes": "/data/bodies/earth/lakes.bin",
+    "launchPad": { "latitude": 8.6215495, "longitude": 180, "height": 23 }
   }
 }
