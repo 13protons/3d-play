@@ -15,7 +15,7 @@ import { useVehicleStore, type VehicleModel } from '../state/vehicle'
 const FASTEST_HEARD_WARP = 4
 
 /** A craft without parts is heard as one point. */
-const ONE_BODY: SoundPart[] = [{ id: 'body', at: [0, 0, 0], mass: 1000, thrust: 1, drag: 1 }]
+const ONE_BODY: SoundPart[] = [{ id: 'body', at: [0, 0, 0], mass: 1000, thrust: 1, drag: 1, radius: 1 }]
 
 /** How hard the air, by the forces measured from the craft's shape, pushes across its nose. */
 function strainOn({ aeroForceWorld, mass }: VehicleControlMeta, turn: Quaternion) {
@@ -37,7 +37,7 @@ function soundParts(model: VehicleModel | undefined, controls: VehicleControlMet
     const [x, y, z] = transform.position
     const at: Vec3 = [x - cx, y - cy, z - cz]
     const thrust = part.stage === controls.currentStage ? def.modules.reduce((sum, m) => sum + (m.kind === 'engine' ? m.maxThrust : 0), 0) : 0
-    return [{ id: part.instanceId, at, mass: def.dryMass, thrust, drag: def.dragArea ?? 0 }]
+    return [{ id: part.instanceId, at, mass: def.dryMass, thrust, drag: def.dragArea ?? 0, radius: def.render?.radius ?? 1, parent: part.parentInstanceId ?? undefined }]
   })
 }
 
@@ -88,7 +88,8 @@ export function FlightSound({ paused }: { paused: boolean }) {
       const model = useVehicleStore.getState().models[vehicle.id]
       if (!before || model?.parts !== knownParts || before.currentStage !== controls.currentStage) {
         const left = soundParts(model, controls)
-        if (before) craft.strike(decouple(sounding.filter((old) => !left.some((part) => part.id === old.id))))
+        const staying = new Set(left.map((part) => part.id))
+        if (before) craft.strike(decouple(sounding, new Set(sounding.map((part) => part.id).filter((id) => !staying.has(id)))))
         craft.setParts(left)
         sounding = left
         knownParts = model?.parts

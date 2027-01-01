@@ -14,7 +14,7 @@ const ENGINE_REACH = 300
 const AIR_REACH = 60
 const HIT_REACH = 120
 /** Played the moment they are needed, so fetched ahead. */
-const HITS = ['staging-bolts', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
+const HITS = ['staging-bolts', 'staging-clamp', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
 /** Air thinner than this carries no boom worth hearing. */
 const THINNEST_BOOM = 0.01
 
@@ -201,7 +201,7 @@ export class CraftSound {
   /** Plays many noises, each from its own part. */
   strike(hits: readonly Hit[]) {
     const { context, effects } = this.mixer
-    for (const { file, at, after, rate, volume } of hits) {
+    for (const { file, at, after, rate, volume, length } of hits) {
       const buffer = this.buffers.get(file)
       if (!buffer) continue
       const place = this.place(at)
@@ -233,7 +233,12 @@ export class CraftSound {
         level.disconnect()
         panner.disconnect()
       }
-      source.start(context.currentTime + after + (this.carried ? 0 : delay))
+      const start = context.currentTime + after + (this.carried ? 0 : delay)
+      source.start(start)
+      if (length !== undefined) {
+        level.gain.setTargetAtTime(0, start + length * 0.25, length * 0.2)
+        source.stop(start + length * 1.25)
+      }
     }
   }
 

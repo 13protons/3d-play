@@ -7,13 +7,14 @@ import type { OrbitControls as Orbit } from 'three-stdlib'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { Mixer, PlacedSound } from '../audio/mixer'
 import { Orchestra, VOICES, type Voice } from '../audio/orchestra'
-import { crash, decouple, type SoundPart } from '../audio/breakup'
+import { crash, separate, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
 import { airAt, airRush, SOUND_SPEED } from '../audio/hearing'
 
 const ENGINES = { 'Artemis II, at the pad': 'engine-near-artemis', 'Space Shuttle': 'engine-near-shuttle' }
 const AIRS = { 'Steam vent, open': 'air-vent', 'Steam vents, small': 'air-fumaroles', 'Falcon 9 pad after launch': 'air-pad' }
-const STAGINGS = ['staging-bolts', 'staging-clamp', 'staging-heavy']
+/** Joint radii to compare, in metres. */
+const STAGINGS = { 'staging: small, 0.5 m': 0.5, 'staging: lifter, 1.6 m': 1.6, 'staging: heavy, 5 m': 5 }
 const PLACEABLE = ['thruster', 'air-vent', 'air-fumaroles', 'air-pad', 'engine-near-artemis', 'engine-near-shuttle', 'engine-deep']
 const ENGINE_Y = 2
 /** How far out a cluster's engines sit, in metres: wide, to make them easy to tell apart. */
@@ -96,7 +97,7 @@ class Flight {
 
 /** The pretend rocket's parts, its engines spread in a ring. */
 function partsWith(engines: number): SoundPart[] {
-  const body = (id: string, y: number, mass: number, drag: number): SoundPart => ({ id, at: [0, y, 0], mass, thrust: 0, drag })
+  const body = (id: string, y: number, mass: number, drag: number): SoundPart => ({ id, at: [0, y, 0], mass, thrust: 0, drag, radius: 1.6 })
   return [
     body('booster', 8, 6000, 1),
     body('upper', 18, 2000, 1),
@@ -104,7 +105,7 @@ function partsWith(engines: number): SoundPart[] {
     ...Array.from({ length: engines }, (_, i): SoundPart => {
       const angle = (2 * Math.PI * i) / engines
       const out = engines > 1 ? ENGINE_SPREAD : 0
-      return { id: `engine-${i}`, at: [out * Math.cos(angle), ENGINE_Y, out * Math.sin(angle)], mass: 800, thrust: 1, drag: 0 }
+      return { id: `engine-${i}`, at: [out * Math.cos(angle), ENGINE_Y, out * Math.sin(angle)], mass: 800, thrust: 1, drag: 0, radius: 0.6 }
     }),
   ]
 }
@@ -176,10 +177,14 @@ class Stage {
     this.placed.delete(id)
   }
 
+  /** The booster drops off at a joint this wide. */
+  separate(radius: number) {
+    this.craft.strike(separate({ at: [0, 14, 0], axis: [0, 1, 0], radius }))
+  }
+
   moment(file: string) {
     const parts = partsWith(this.engineCount)
     if (file === 'crash') this.craft.strike(crash(parts, [0, 1, 0]))
-    else if (STAGINGS.includes(file)) this.craft.strike(decouple(parts.filter((p) => p.id !== 'upper' && p.id !== 'capsule'), Math.random, file))
     else this.craft.strike([{ file, at: [0, ENGINE_Y, 0], after: 0, rate: 1, volume: 1 }])
   }
 }
@@ -458,7 +463,14 @@ export function AudioSpikePage() {
             </div>
             <strong>Moments</strong>
             <div style={row}>
-              {[...STAGINGS, 'touchdown', 'crash', 'hull-creak'].map((file) => (
+              {Object.entries(STAGINGS).map(([name, radius]) => (
+                <button key={name} style={button} onClick={() => stage.separate(radius)}>{name}</button>
+              ))}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                any size
+                <input type="range" min={0.2} max={8} step={0.1} defaultValue={3} onPointerUp={(event) => stage.separate(Number(event.currentTarget.value))} onKeyUp={(event) => stage.separate(Number(event.currentTarget.value))} />
+              </label>
+              {['touchdown', 'crash', 'hull-creak'].map((file) => (
                 <button key={file} style={button} onClick={() => stage.moment(file)}>
                   {file.replace('-', ': ')}
                 </button>
