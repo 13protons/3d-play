@@ -222,6 +222,13 @@ export type VehicleWorkerOutbound =
       torqueBody?: [number, number, number]
       /** Ambient pressure ratio (0 = vacuum, 1 = sea level) — debug. */
       pressureRatio?: number
+      /** Pa. */
+      dynamicPressure?: number
+      mach?: number
+      /** Radians between the nose and the way the craft moves through the air. */
+      windAngle?: number
+      /** Radians each fin is turned by, by part. */
+      finAngles?: [instanceId: string, angle: number][]
       /** Center of pressure (body frame) — debug, for the stability arm. */
       centerOfPressure?: [number, number, number]
     }

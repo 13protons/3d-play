@@ -467,6 +467,10 @@ export async function startSimWithScenario(scenario: {
           torqueBody: msg.torqueBody,
           pressureRatio: msg.pressureRatio,
           centerOfPressure: msg.centerOfPressure,
+          dynamicPressure: msg.dynamicPressure,
+          mach: msg.mach,
+          windAngle: msg.windAngle,
+          finAngles: msg.finAngles,
         }
         vehicleControl = control
         useTrajectoriesStore.getState().setVehicleControl(msg.id, control)

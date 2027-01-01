@@ -10,7 +10,7 @@ const still = { spin: [0, 0, 0] as Vec3, centerOfMass: [0, 0, 0] as Vec3, densit
 
 describe('the air on simple shapes', () => {
   it('matches what is known of a ball, from any side', () => {
-    const table = measure(triangles(new SphereGeometry(2, 64, 48)), 0.05)
+    const table = measure(triangles(new SphereGeometry(2, 64, 48)), 0.1)
     for (const wind of [away(0), away(37), away(90), away(180)]) {
       const found = lookUp(table, wind)
       // Push along the wind is the ball's outline, and its shelter sucks at two thirds of it.

@@ -66,7 +66,9 @@ export function stageShapes(parts: PartInstance[], shapes: Map<string, number[]>
 export function measureCraft(parts: PartInstance[], partDefs: [string, PartDefinition][], onTable: (stage: number, table: Float32Array<ArrayBuffer>) => void): () => void {
   let stopped = false
   let worker: Worker | null = null
-  void Promise.all(partDefs.map(async ([id, def]) => [id, await shapeOf(def)] as const)).then((shapes) => {
+  // Fins are worked out as they fly (see aero/fins.ts), and would count twice.
+  const seen = partDefs.filter(([, { modules }]) => !modules.some(({ kind }) => kind === 'fin'))
+  void Promise.all(seen.map(async ([id, def]) => [id, await shapeOf(def)] as const)).then((shapes) => {
     if (stopped) return
     const stages = stageShapes(parts, new Map(shapes)).filter(({ triangles }) => triangles.length > 0)
     let left = stages.length

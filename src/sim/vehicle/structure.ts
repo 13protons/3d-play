@@ -27,6 +27,7 @@ import {
   solveGimbalForTorque,
 } from './aggregation'
 import { nozzleExitZ } from './nozzle'
+import type { Fin } from '../aero/fins'
 import type { PartDefinition } from './parts'
 import type { PartInstance, StageSummary } from '../types'
 import type { Vec3 } from './mat3'
@@ -136,6 +137,10 @@ export class VehicleStructure {
   /** Tanks feeding the firing engines (current stage). */
   private get firingTanks() {
     return this.skeleton.tanks.filter((t) => t.stage === this.currentStage)
+  }
+
+  get fins(): Fin[] {
+    return this.skeleton.fins
   }
 
   /** Summed reaction-wheel torque per body axis. */

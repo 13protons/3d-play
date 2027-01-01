@@ -52,11 +52,22 @@ export interface ReactionWheelModule {
   torque: Vec3
 }
 
+/** A flat fin: `span` along the part's local +X, outwards, `chord` along its +Z, and the part's origin in its middle. */
+export interface FinModule {
+  kind: 'fin'
+  /** Metres. */
+  span: number
+  chord: number
+  /** Degrees it can turn either way to steer. 0/undefined = fixed fin. */
+  steerRange?: number
+}
+
 export type PartModule =
   | TankModule
   | EngineModule
   | DecouplerModule
   | ReactionWheelModule
+  | FinModule
 
 /** Render hint for the part (ignored by physics; consumed by Vessel.tsx). */
 export interface PartRender {

@@ -32,7 +32,7 @@ import {
   type Vec3,
 } from './controls'
 import { vehicleDerivatives, type VehicleAero, type VehicleEngine, type VehicleResources } from './dynamics'
-import { exponentialAtmosphereDensity } from './aero'
+import { exponentialAtmosphereDensity, type AeroForceOutput } from './aero'
 import { fuelBurned, fuelLimitedThrottle } from './thrust'
 import { surfaceFrame } from './referenceFrame'
 import { VehicleStructure } from './structure'
@@ -128,9 +128,8 @@ let footing: Footing | null = null
 let squareAt = 0
 /** Whether the ground stopped a craft under power in the last step. */
 let heldUp = false
-let aeroForceWorld: Vec3 = [0, 0, 0]
-/** About the centre of mass; only from a measured table. */
-let aeroTorqueWorld: Vec3 = [0, 0, 0]
+/** What the air did in the last step; null where there is none. */
+let airLoads: AeroForceOutput | null = null
 
 const LANDING_SPEED_THRESHOLD = 10
 /** Seconds a craft takes to stand square to its ground after touchdown. */
@@ -164,7 +163,8 @@ function emitControls(): void {
         ? structure.totalMaxThrust(lastPressureRatio) * throttle
         : 0
       : undefined,
-    aeroForceWorld: shouldEmitAeroForce(aeroForceWorld) ? aeroForceWorld : undefined,
+    aeroForceWorld: airLoads && shouldEmitAeroForce(airLoads.forceWorld) ? airLoads.forceWorld : undefined,
+    ...(airLoads && airReadings(airLoads)),
     currentStage: structure?.currentStage,
     canStage: structure?.canStage(),
     stages: structure?.stageSummaries(),
@@ -174,8 +174,31 @@ function emitControls(): void {
     thrustBody: structure ? thrustForceBody : undefined,
     torqueBody: structure ? thrustTorqueBody : undefined,
     pressureRatio: structure ? lastPressureRatio : undefined,
-    centerOfPressure: structure && structure.dragArea > 0 ? structure.centerOfPressure : undefined,
+    centerOfPressure: centerOfPressure(),
   })
+}
+
+function airReadings({ finAngles, diagnostics: { dynamicPressure, mach, speed, relativeAirVelocityWorld } }: AeroForceOutput) {
+  const nose = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
+  return {
+    dynamicPressure,
+    mach,
+    windAngle: speed > 0 ? Math.acos(Math.max(-1, Math.min(1, vec3Dot(nose, relativeAirVelocityWorld) / speed))) : 0,
+    finAngles: structure?.fins.map(({ instanceId }, i): [string, number] => [instanceId, finAngles[i] ?? 0]),
+  }
+}
+
+/** Where along the craft the air pushes it aside, for the debug overlay. */
+function centerOfPressure(): Vec3 | undefined {
+  if (!structure) return undefined
+  if (airLoads?.diagnostics.model !== 'measured') return structure.dragArea > 0 ? structure.centerOfPressure : undefined
+  const toBody = mat3Transpose(mat3FromQuaternion(orientation))
+  const [x, y, z] = mat3MulVec(toBody, airLoads.forceWorld)
+  const [turnX, turnY] = mat3MulVec(toBody, airLoads.torqueWorld)
+  const aside = x * x + y * y
+  // Flying straight into the wind, nothing pushes aside.
+  if (aside < 1e-4 * z * z || aside === 0) return undefined
+  return [0, 0, lastCenterOfMass[2] + (turnY * x - turnX * y) / aside]
 }
 
 function emitCurves(prevTime: number, prevState: Float64Array, burnDeltaV?: number): void {
@@ -270,8 +293,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     landedAt = 0
     footing = null
     squareAt = 0
-    aeroForceWorld = [0, 0, 0]
-    aeroTorqueWorld = [0, 0, 0]
+    airLoads = null
     reliefs = new Map()
     setBodyGround(msg.bodyGround ?? [])
     holdGround(msg.groundTiles ?? [])
@@ -431,8 +453,7 @@ function advanceSlice(
   const prevState = new Float64Array(stateVec)
   const elapsedSeconds = targetTime - simTime
   manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
-  aeroForceWorld = [0, 0, 0]
-  aeroTorqueWorld = [0, 0, 0]
+  airLoads = null
   heldUp = false
 
   if (surfaceContact.type === 'flying') {
@@ -590,6 +611,10 @@ function advanceSlice(
     : aero
 
   const table = structure && airTables.get(structure.currentStage)
+  // The fins do what the engines leave. Nothing steers under warp.
+  const finTorque = shouldStabilizeAngularVelocityForWarp(warpRate) || !attitude
+    ? [0, 0, 0] as Vec3
+    : vec3Sub(desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity]), thrustTorqueBody)
 
   const deriv = vehicleDerivatives({
     gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
@@ -599,14 +624,13 @@ function advanceSlice(
     resources,
     engine,
     aero: stepAero,
-    air: table && structure ? { table, centerOfMass: structure.aggregate().centerOfMass } : undefined,
+    air: table && structure ? { table, centerOfMass: lastCenterOfMass, fins: structure.fins, wanted: finTorque } : undefined,
     orientation,
     angularVelocity,
     throttle: effectiveThrottle,
     simTime,
-    onAeroForce: (force, torque) => {
-      aeroForceWorld = force
-      aeroTorqueWorld = torque
+    onAeroForce: (loads) => {
+      airLoads = loads
     },
     // Spine path: net thrust force + current mass from the structure.
     thrustBodyForce: structure ? thrustForceBody : undefined,
@@ -806,18 +830,18 @@ function squareUp({ spin }: Relief, { normal }: Footing, share: number): void {
 }
 
 /**
- * Aerodynamic torque in the body frame: drag (a world-frame force) acting at the
+ * Aerodynamic torque in the body frame. Once the craft is measured, its loads say; until then, drag (a world-frame force) acting at the
  * center of pressure produces (CoP − CoM) × F about the CoM. Zero without a
  * structural aero model. The drag force was captured during the last derivative
  * evaluation; rotate it into the body frame for the (body-frame) attitude step.
  */
 function aeroTorqueBody(): Vec3 {
-  if (!structure) return [0, 0, 0]
+  if (!structure || !airLoads) return [0, 0, 0]
   const toBody = mat3Transpose(mat3FromQuaternion(orientation))
-  if (airTables.has(structure.currentStage)) return mat3MulVec(toBody, aeroTorqueWorld)
+  if (airLoads.diagnostics.model === 'measured') return mat3MulVec(toBody, airLoads.torqueWorld)
   if (structure.dragArea <= 0) return [0, 0, 0]
   const arm = vec3Sub(structure.centerOfPressure, lastCenterOfMass)
-  const forceBody = mat3MulVec(toBody, aeroForceWorld)
+  const forceBody = mat3MulVec(toBody, airLoads.forceWorld)
   return vec3Cross(arm, forceBody)
 }
 

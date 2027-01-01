@@ -585,6 +585,9 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
     { label: 'TORQUE', value: `${thousands(mag(control.torqueBody))} N·m` },
     { label: 'ω', value: `${(mag(control.angularVelocity) * 180 / Math.PI).toFixed(2)} °/s` },
     { label: 'DRAG', value: `${thousands(mag(control.aeroForceWorld))} N` },
+    { label: 'AIR', value: control.dynamicPressure !== undefined ? `${(control.dynamicPressure / 1000).toFixed(1)} kPa` : '—' },
+    { label: 'MACH', value: control.mach !== undefined ? control.mach.toFixed(2) : '—' },
+    { label: 'TO WIND', value: control.windAngle !== undefined ? `${(control.windAngle * 180 / Math.PI).toFixed(1)}°` : '—' },
     { label: 'CoM', value: com ? `${com[2].toFixed(2)} m` : '—' },
     { label: 'STAGE', value: `${control.currentStage ?? 0}` },
   ]

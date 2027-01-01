@@ -66,15 +66,27 @@ export function measure(triangles: Float32Array, pixel = PIXEL): Float32Array {
     const { right, up, left, bottom, width } = frame
     const [facing, behind] = [view * COLUMNS, OPPOSITE[view] * COLUMNS + 6]
     const area = pixel * pixel
+    // Reused, as there are millions of pixels.
+    const way = new Float64Array(6)
     for (let i = 0; i < ids.length; i++) {
       if (!ids[i]) continue
       const from = (ids[i] - 1) * 3
-      let [x, y, z] = [normals[from], normals[from + 1], normals[from + 2]]
-      let cos = x * wind[0] + y * wind[1] + z * wind[2]
-      if (cos < 0) [x, y, z, cos] = [-x, -y, -z, -cos]
-      const [across, along] = [(left + (i % width) + 0.5) * pixel, (bottom + Math.floor(i / width) + 0.5) * pixel]
-      const [rx, ry, rz] = [0, 1, 2].map((k) => right[k] * across + up[k] * along + wind[k] * depths[i])
-      const way = [x, y, z, ry * z - rz * y, rz * x - rx * z, rx * y - ry * x]
+      const side = Math.sign(normals[from] * wind[0] + normals[from + 1] * wind[1] + normals[from + 2] * wind[2])
+      const x = side * normals[from]
+      const y = side * normals[from + 1]
+      const z = side * normals[from + 2]
+      const cos = x * wind[0] + y * wind[1] + z * wind[2]
+      const across = (left + (i % width) + 0.5) * pixel
+      const along = (bottom + Math.floor(i / width) + 0.5) * pixel
+      const rx = right[0] * across + up[0] * along + wind[0] * depths[i]
+      const ry = right[1] * across + up[1] * along + wind[1] * depths[i]
+      const rz = right[2] * across + up[2] * along + wind[2] * depths[i]
+      way[0] = x
+      way[1] = y
+      way[2] = z
+      way[3] = ry * z - rz * y
+      way[4] = rz * x - rx * z
+      way[5] = rx * y - ry * x
       for (let k = 0; k < 6; k++) {
         // Pressure goes with cos², and a pixel covers 1/cos of its area on the craft.
         table[facing + k] -= 2 * area * cos * way[k]

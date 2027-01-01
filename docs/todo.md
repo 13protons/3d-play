@@ -16,7 +16,7 @@ editor and rendering work have their own `*-followups*.md` files in this folder.
 A rough version of each comes before more depth on any one, and all of them share one frame budget.
 
 - [x] **Water that looks like water:** sun, ripples, movement, depth.
-- [ ] **Aerodynamics.** An idea to start from: [`wind shadow`](wind-shadow-aero-2026-06-17.md)
+- [x] **Aerodynamics.** Forces measured from the craft's shape, and fins (`src/sim/aero`)
 - [ ] **Live aerodynamics of craft that players design from parts.**
 - [ ] **Audio:** spatial sound effects, and music.
 - [ ] **Menu and mission UI refactor.**

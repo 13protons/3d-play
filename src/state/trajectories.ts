@@ -32,6 +32,13 @@ export interface VehicleControlMeta {
   torqueBody?: [number, number, number]
   pressureRatio?: number
   centerOfPressure?: [number, number, number]
+  /** Pa. */
+  dynamicPressure?: number
+  mach?: number
+  /** Radians between the nose and the way the craft moves through the air. */
+  windAngle?: number
+  /** Radians each fin is turned by, by part. */
+  finAngles?: [instanceId: string, angle: number][]
 }
 
 /**

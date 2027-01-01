@@ -87,7 +87,8 @@ export function Flight() {
       const firstVehicle = Object.values(useTrajectoriesStore.getState().vehicles)[0]
       if (firstVehicle) {
         const controls = useTrajectoriesStore.getState().vehicleControls[firstVehicle.id]
-        if (controls?.reactionWheelTorque) reactionWheelTorqueRef.current = controls.reactionWheelTorque
+        // The worker only needs the way to turn where engines or fins steer a craft without wheels.
+        if (controls?.reactionWheelTorque) reactionWheelTorqueRef.current = controls.reactionWheelTorque.map((torque) => torque || 1) as [number, number, number]
       }
       const [pitch, yaw, roll] = reactionWheelTorqueForKeys(reactionWheelKeysRef.current, reactionWheelTorqueRef.current)
       useInputStore.getState().push({

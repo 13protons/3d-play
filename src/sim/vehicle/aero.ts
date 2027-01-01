@@ -1,6 +1,7 @@
+import { allFins, steerFins, type Fin } from '../aero/fins'
 import { airLoads } from '../aero/table'
 import type { Quaternion, Vec3 } from './controls'
-import { mat3FromQuaternion, mat3MulVec, mat3Transpose } from './mat3'
+import { mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add } from './mat3'
 
 /** m/s. shortcut: the same at any height, upgrade when atmospheres have temperatures */
 const SPEED_OF_SOUND = 320
@@ -11,6 +12,14 @@ export interface InlineAtmosphere {
   surfaceDensity: number
   scaleHeight: number
   maxAltitude: number
+}
+
+export interface MeasuredAir {
+  table: Float32Array
+  centerOfMass: Vec3
+  fins: Fin[]
+  /** Body-frame twist (N m) for the fins to steer with. */
+  wanted: Vec3
 }
 
 export interface AeroForceInput {
@@ -32,7 +41,7 @@ export interface AeroForceInput {
     centerOfPressureBody?: Vec3
   }
   /** Measured from the craft's shape; replaces `aero`. */
-  air?: { table: Float32Array; centerOfMass: Vec3 }
+  air?: MeasuredAir
   parent: {
     id: string
     radius: number
@@ -48,9 +57,12 @@ export interface AeroForceOutput {
   forceWorld: Vec3
   /** About the centre of mass. */
   torqueWorld: Vec3
+  /** Radians each of the fins is turned by. */
+  finAngles: number[]
   diagnostics: {
     density: number
     dynamicPressure: number
+    mach: number
     altitude: number
     speed: number
     atmosphereVelocityWorld: Vec3
@@ -80,9 +92,11 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   const zero = (density = 0, dynamicPressure = 0): AeroForceOutput => ({
     forceWorld: [0, 0, 0],
     torqueWorld: [0, 0, 0],
+    finAngles: [],
     diagnostics: {
       density,
       dynamicPressure,
+      mach: speed / SPEED_OF_SOUND,
       altitude,
       speed,
       atmosphereVelocityWorld,
@@ -101,17 +115,22 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   const dynamicPressure = 0.5 * density * speed * speed
   let forceWorld: Vec3
   let torqueWorld: Vec3 = [0, 0, 0]
+  let finAngles: number[] = []
   if (input.air) {
     const toWorld = mat3FromQuaternion(input.vehicle.orientation)
-    const { force, torque } = airLoads(input.air.table, {
+    const { table, centerOfMass, fins, wanted } = input.air
+    const flow = {
       velocity: mat3MulVec(mat3Transpose(toWorld), relativeAirVelocityWorld),
       spin: input.vehicle.angularVelocity,
-      centerOfMass: input.air.centerOfMass,
+      centerOfMass,
       density,
       speedOfSound: SPEED_OF_SOUND,
-    })
-    forceWorld = mat3MulVec(toWorld, force)
-    torqueWorld = mat3MulVec(toWorld, torque)
+    }
+    const body = airLoads(table, flow)
+    finAngles = steerFins(fins, wanted, flow)
+    const finned = allFins(fins, finAngles, flow)
+    forceWorld = mat3MulVec(toWorld, vec3Add(body.force, finned.force))
+    torqueWorld = mat3MulVec(toWorld, vec3Add(body.torque, finned.torque))
   } else {
     const { dragCoefficient, referenceArea } = input.aero!
     forceWorld = scale(relativeAirVelocityWorld, -dynamicPressure * dragCoefficient * referenceArea / speed)
@@ -122,9 +141,11 @@ export function computeAeroForce(input: AeroForceInput): AeroForceOutput {
   return {
     forceWorld,
     torqueWorld,
+    finAngles,
     diagnostics: {
       density,
       dynamicPressure,
+      mach: speed / SPEED_OF_SOUND,
       altitude,
       speed,
       atmosphereVelocityWorld,

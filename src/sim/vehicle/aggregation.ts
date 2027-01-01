@@ -16,6 +16,7 @@
  * frame; the worker rotates net force into the world by the craft orientation.
  */
 
+import type { Fin } from '../aero/fins'
 import type { PartDefinition } from './parts'
 import type { PartInstance } from '../types'
 import {
@@ -85,6 +86,7 @@ export interface DrySkeleton {
   dryInertiaOrigin: Mat3
   tanks: TankTerm[]
   engines: EngineTerm[]
+  fins: Fin[]
   /** Sum of reaction-wheel torque per body axis. */
   reactionWheelTorque: Vec3
   /** Total drag reference area of the active parts (m²). */
@@ -192,6 +194,7 @@ export function buildSkeleton(
   let areaFirstMoment: Vec3 = [0, 0, 0]
   const tanks: TankTerm[] = []
   const engines: EngineTerm[] = []
+  const fins: Fin[] = []
 
   for (const part of parts) {
     if (!part.active) continue
@@ -230,6 +233,17 @@ export function buildSkeleton(
           stage: part.stage,
           gimbalRange: mod.gimbalRange !== undefined ? (mod.gimbalRange * Math.PI) / 180 : 0,
         })
+      } else if (mod.kind === 'fin') {
+        fins.push({
+          instanceId: part.instanceId,
+          position,
+          out: mat3MulVec(rotation, [1, 0, 0]),
+          normal: mat3MulVec(rotation, [0, 1, 0]),
+          forward: mat3MulVec(rotation, [0, 0, 1]),
+          span: mod.span,
+          chord: mod.chord,
+          steerRange: ((mod.steerRange ?? 0) * Math.PI) / 180,
+        })
       } else if (mod.kind === 'reactionWheel') {
         reactionWheelTorque = vec3Add(reactionWheelTorque, mod.torque)
       }
@@ -237,7 +251,7 @@ export function buildSkeleton(
   }
 
   const centerOfPressure: Vec3 = dragArea > 0 ? vec3Scale(areaFirstMoment, 1 / dragArea) : [0, 0, 0]
-  return { dryMass, dryFirstMoment, dryInertiaOrigin, tanks, engines, reactionWheelTorque, dragArea, centerOfPressure }
+  return { dryMass, dryFirstMoment, dryInertiaOrigin, tanks, engines, fins, reactionWheelTorque, dragArea, centerOfPressure }
 }
 
 /**

@@ -1,7 +1,8 @@
 import type { DerivFn } from '../integrator/adaptive'
 import type { TrajectoryCurve } from '../types'
 import { evaluateCurve, evaluateCurveVelocity } from '../curves'
-import { computeAeroForce, type InlineAtmosphere } from './aero'
+import { computeAeroForce, type AeroForceOutput, type MeasuredAir } from './aero'
+import type { InlineAtmosphere } from './aero'
 import {
   thrustAccelerationForElapsedRotation,
   thrustAccelerationFromBodyForce,
@@ -44,13 +45,12 @@ export interface VehicleDerivativeOptions {
   resources?: VehicleResources
   engine?: VehicleEngine
   aero?: VehicleAero
-  /** See AeroForceInput. */
-  air?: { table: Float32Array; centerOfMass: Vec3 }
+  air?: MeasuredAir
   orientation: Quaternion
   angularVelocity: Vec3
   throttle: number
   simTime: number
-  onAeroForce?: (force: Vec3, torque: Vec3) => void
+  onAeroForce?: (loads: AeroForceOutput) => void
   /**
    * Net thrust force in the body frame (the aggregation spine's summed engines).
    * When supplied it replaces the single-engine `engine`/`throttle` model;
@@ -93,7 +93,7 @@ export function vehicleDerivatives(options: VehicleDerivativeOptions): DerivFn {
 
     const parentPosition = evaluateCurve(parentCurve, t)
     const parentVelocity = evaluateCurveVelocity(parentCurve, t)
-    const { forceWorld: force, torqueWorld } = computeAeroForce({
+    const loads = computeAeroForce({
       vehicle: {
         vehicleId: 'vehicle',
         parentId: options.parentId,
@@ -116,7 +116,8 @@ export function vehicleDerivatives(options: VehicleDerivativeOptions): DerivFn {
         atmosphere: parentSurface.atmosphere,
       },
     })
-    options.onAeroForce?.(force, torqueWorld)
+    options.onAeroForce?.(loads)
+    const force = loads.forceWorld
 
     dydt[3] += force[0] / options.resources.mass
     dydt[4] += force[1] / options.resources.mass

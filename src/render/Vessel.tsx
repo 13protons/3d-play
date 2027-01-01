@@ -19,7 +19,7 @@ import { useVehicleStore } from '../state/vehicle'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
-import type { PartDefinition, PartRender } from '../sim/vehicle/parts'
+import type { FinModule, PartDefinition, PartRender } from '../sim/vehicle/parts'
 import { type Mat3, type Vec3, mat3MulVec } from '../sim/vehicle/mat3'
 import { RENDER_LAYERS } from './renderLayers'
 import { countRender } from './perfCounters'
@@ -32,6 +32,9 @@ import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './par
 import { nozzleExitRadius, nozzleExitZ } from '../sim/vehicle/nozzle'
 
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
+
+/** Metres. */
+const FIN_THICKNESS = 0.1
 
 const PLUME_TEXTURE = createPlumeTexture()
 
@@ -50,6 +53,7 @@ interface PlacedPart {
   meshId?: string
   /** Engine geometry when this part has an engine module. */
   engine?: { direction: Vec3, stage: number, nozzleZ: number }
+  fin?: FinModule
 }
 
 export function Vessel({ vehicleId }: { vehicleId: string }) {
@@ -57,6 +61,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   const groupRef = useRef<Group>(null)
   const comRef = useRef<Group>(null)
   const flames = useRef<Map<string, { mesh: Mesh, stage: number }>>(new Map())
+  const fins = useRef(new Map<string, Mesh>())
   const model = useVehicleStore((s) => s.models[vehicleId])
   const showDebug = useModeStore((s) => s.showRotationAxes)
   const parts = model?.parts
@@ -80,6 +85,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           quaternion: quaternionFromMat3(t.rotation),
           render,
           meshId: def.meshId,
+          fin: def.modules.find((m) => m.kind === 'fin'),
           engine: engineMod && engineMod.kind === 'engine'
             ? {
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
@@ -120,6 +126,10 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     // gap between stages (the old shared-ref bug).
     const stage = controls.currentStage ?? 0
     const lit = controls.throttle > 0
+    for (const [id, angle] of controls.finAngles ?? []) {
+      const fin = fins.current.get(id)
+      if (fin) fin.rotation.x = angle
+    }
     for (const f of flames.current.values()) {
       f.mesh.visible = lit && f.stage === stage
       f.mesh.layers.set(RENDER_LAYERS.plume)
@@ -137,7 +147,17 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             position={[p.position[0], p.position[1], p.position[2]]}
             quaternion={[p.quaternion[0], p.quaternion[1], p.quaternion[2], p.quaternion[3]]}
           >
-            {usesBakedMesh(p) ? (
+            {p.fin ? (
+              <mesh
+                ref={(m) => {
+                  if (m) fins.current.set(p.instanceId, m)
+                  else fins.current.delete(p.instanceId)
+                }}
+              >
+                <boxGeometry args={[p.fin.span, FIN_THICKNESS, p.fin.chord]} />
+                <meshStandardMaterial color={p.render.color ?? '#cccccc'} />
+              </mesh>
+            ) : usesBakedMesh(p) ? (
               <BakedPart meshId={p.meshId!} render={p.render} />
             ) : (
               <PartShape render={p.render} />
