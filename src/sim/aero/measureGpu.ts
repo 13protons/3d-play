@@ -9,7 +9,7 @@ const MOST_TRIANGLES = 2_000_000
 /** Milliseconds to leave the card to the game between two sheets. */
 const REST = 4
 
-/** `back` holds the 6 numbers of the sheltered side, for wind from the other side. */
+/** `back` holds the 8 numbers of the sheltered side, for wind from the other side. */
 const SHADERS = /* wgsl */`
 struct View { right: vec3f, x: u32, up: vec3f, y: u32, wind: vec3f, width: u32, left: i32, bottom: i32, height: u32, unused: u32 }
 struct Params { pixel: f32, reach: f32, sheet: f32 }
@@ -29,7 +29,7 @@ struct Drawn { @builtin(position) at: vec4f, @location(0) @interpolate(flat) id:
 }
 @fragment fn paint(@location(0) @interpolate(flat) id: u32) -> @location(0) u32 { return id; }
 
-struct Sums { front: array<f32, 26>, back: array<f32, 6> }
+struct Sums { front: array<f32, 26>, back: array<f32, 8> }
 @group(0) @binding(3) var<storage, read_write> sums: array<Sums>;
 @group(0) @binding(4) var ids: texture_2d<u32>;
 @group(0) @binding(5) var depths: texture_depth_2d;
@@ -59,6 +59,8 @@ var<workgroup> shares: array<Sums, 64>;
     }
     own.front[24] -= 2 * area * facing * place.y * normal.z;
     own.front[25] += 2 * area * facing * place.x * normal.z;
+    own.back[6] += area * place.y * normal.z;
+    own.back[7] -= area * place.x * normal.z;
   }
   shares[me] = own;
   workgroupBarrier();
@@ -66,7 +68,7 @@ var<workgroup> shares: array<Sums, 64>;
     var all: Sums;
     for (var i = 0u; i < 64; i++) {
       for (var k = 0u; k < 26; k++) { all.front[k] += shares[i].front[k]; }
-      for (var k = 0u; k < 6; k++) { all.back[k] += shares[i].back[k]; }
+      for (var k = 0u; k < 8; k++) { all.back[k] += shares[i].back[k]; }
     }
     sums[group.x] = all;
   }
@@ -185,6 +187,7 @@ export async function measureGpu(device: GPUDevice, triangles: Float32Array<Arra
         table.set(found.subarray(from + 6, from + 24), view * COLUMNS + 12)
         table.set(found.subarray(from + 24, from + 26), view * COLUMNS + 30)
         table.set(found.subarray(from + 26, from + 32), OPPOSITE[view] * COLUMNS + 6)
+        table.set(found.subarray(from + 32, from + 34), OPPOSITE[view] * COLUMNS + 32)
       })
       answer.unmap()
       await new Promise((resolve) => setTimeout(resolve, REST))

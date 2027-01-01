@@ -34,6 +34,12 @@ describe('applyPartSizes', () => {
     expect(nozzle(sized.partDefs)).toBeCloseTo(nozzle(partDefs) - 2, 6)
   })
 
+  it('leaves parts stacked on the end of a wider booster where they are', () => {
+    const nudged = parts.map((part) => (part.defId === 'strake' ? { ...part, localPosition: [0.4, 0, -7] as [number, number, number] } : part))
+    const sized = applyPartSizes(nudged, partDefs, { booster: { radius: 1.5, length: 12 } })
+    expect(sized.parts.find(({ defId }) => defId === 'strake')!.localPosition).toEqual([0.4, 0, -7])
+  })
+
   it('ignores unusable sizes', () => {
     expect(applyPartSizes(parts, partDefs, { booster: { radius: 0, length: NaN } })).toEqual({ parts, partDefs })
   })

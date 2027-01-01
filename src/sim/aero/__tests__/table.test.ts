@@ -87,6 +87,17 @@ describe('a craft in the air', () => {
     }
   })
 
+  it.each([0, 5, 90, 175, 180])('has the same loads with its origin to one side, at %i° to the wind', (degrees) => {
+    const shape = new CylinderGeometry(1.6, 1.6, 8, 24).rotateX(Math.PI / 2)
+    const [here, there] = [measure(triangles(shape), 0.1), measure(triangles(shape.clone().translate(3, 2, 0)), 0.1)]
+    const flying = { ...still, velocity: away(degrees).map((value) => value * 300) as Vec3, spin: [0.3, -0.2, 0.1] as Vec3 }
+    const a = airLoads(here, flying)
+    const b = airLoads(there, { ...flying, centerOfMass: [3, 2, 0] })
+    const size = Math.hypot(...a.force)
+    // Metres: how far from its place the push seems to be.
+    for (const k of [0, 1, 2]) expect(Math.abs(a.torque[k] - b.torque[k]) / size, `axis ${k}`).toBeLessThan(0.05)
+  })
+
   it('does nothing without wind', () => {
     expect(airLoads(table, { ...still, velocity: [0, 0, 0] })).toEqual({ force: [0, 0, 0], torque: [0, 0, 0] })
   })

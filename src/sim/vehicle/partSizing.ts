@@ -21,14 +21,14 @@ export function applyPartSizes(
   sizes: Record<string, Partial<PartSize>>,
 ): { parts: PartInstance[]; partDefs: [string, PartDefinition][] } {
   const growth = new Map<string, number>()
-  const widening = new Map<string, number>()
+  const skins = new Map<string, [authored: number, sized: number]>()
   const sizedDefs = partDefs.map(([id, def]): [string, PartDefinition] => {
     const saved = def.meshId ? sizes[def.meshId] : undefined
     if (!saved || !def.render) return [id, def]
     const radius = usable(saved.radius) ?? def.render.radius
     const length = usable(saved.length) ?? def.render.length
     growth.set(id, (length ?? 0) - (def.render.length ?? 0))
-    widening.set(id, (radius ?? 0) - (def.render.radius ?? 0))
+    if (radius && def.render.radius) skins.set(id, [def.render.radius, radius])
     const areaScale = radius && def.render.radius ? (radius / def.render.radius) ** 2 : 1
     return [id, {
       ...def,
@@ -49,7 +49,9 @@ export function applyPartSizes(
     const shift = ((growth.get(part.defId) ?? 0) + (growth.get(defOf.get(part.parentInstanceId) ?? '') ?? 0)) / 2
     const [x, y, z] = part.localPosition
     const aside = Math.hypot(x, y)
-    const wider = aside > 0 ? 1 + (widening.get(defOf.get(part.parentInstanceId) ?? '') ?? 0) / aside : 1
+    // Only what sits on the parent's skin moves out with it, not what is stacked on its end.
+    const [authored, sized] = skins.get(defOf.get(part.parentInstanceId) ?? '') ?? [Infinity, 0]
+    const wider = aside >= authored - 0.01 ? 1 + (sized - authored) / aside : 1
     if (shift === 0 && wider === 1) return part
     return { ...part, localPosition: [x * wider, y * wider, z + Math.sign(z) * shift] as [number, number, number] }
   })

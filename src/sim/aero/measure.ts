@@ -97,6 +97,8 @@ export function measure(triangles: Float32Array, pixel = PIXEL): Float32Array<Ar
       }
       table[facing + 30] -= 2 * area * cos * ry * z
       table[facing + 31] += 2 * area * cos * rx * z
+      table[behind + 26] += area * ry * z
+      table[behind + 27] -= area * rx * z
     }
   })
   return table

@@ -14,9 +14,9 @@ const AROUND = 24
 /**
  * Numbers per view: push and twist on the side in the wind, push and twist on the sheltered side, and how spin changes
  * the first two: for each axis of spin over airspeed, three of push and three of twist. Last, the part of the twist about
- * x and y in the wind that comes from push along z.
+ * x and y that comes from push along z, in the wind and sheltered.
  */
-export const COLUMNS = 32
+export const COLUMNS = 34
 
 /** Where the wind comes from in each view, in the table's order. */
 export const VIEWS: Vec3[] = RINGS.flatMap((angle) => Array.from({ length: angle % 180 ? AROUND : 1 }, (_, k): Vec3 => {
@@ -97,10 +97,10 @@ export function airLoads(
   const pressure = 0.5 * density * speed * speed
   const found = lookUp(table, wind)
   const load = (i: number) => pressure * (
-    facing(i) * (found[i] + (p * found[12 + i] + q * found[18 + i] + r * found[24 + i]) / speed) + sheltered(i) * found[6 + i])
+    facing(i) * found[i] + across * (p * found[12 + i] + q * found[18 + i] + r * found[24 + i]) / speed + sheltered(i) * found[6 + i])
   const force: Vec3 = [load(0), load(1), load(2)]
   const [fx, fy, fz] = force
   // `load` took all of the twist for one from push aside.
-  const [tx, ty] = [30, 31].map((i) => pressure * (along - across) * found[i])
+  const [tx, ty] = [30, 31].map((i) => pressure * ((along - across) * found[i] + (suction - suction * Math.sqrt(aside)) * found[i + 2]))
   return { force, torque: [load(3) + tx - (cy * fz - cz * fy), load(4) + ty - (cz * fx - cx * fz), load(5) - (cx * fy - cy * fx)] }
 }
