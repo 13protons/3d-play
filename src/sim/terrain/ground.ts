@@ -19,7 +19,7 @@ import { pointSpacing, TILE_SEGMENTS, tilePoint } from './tile'
  * Raise whenever the same maps and seed would give different heights. The stored lakes and pictures are made from
  * those heights: rebuild them too, from `lakes.mjs` on, as public/data/bodies/earth/README.md says.
  */
-const GENERATOR_VERSION = 6
+const GENERATOR_VERSION = 7
 /** No ground is farther than 1/√2 of the spacing from a tile's nearest point; the rest is room. */
 export const SAMPLE_REACH = 0.75
 /** Metres a rim is rounded either side, for each of the smallest feature: the spacing of a tile's points. */

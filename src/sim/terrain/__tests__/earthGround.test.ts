@@ -94,6 +94,20 @@ describe('ground of the invented Earth', () => {
     // Into the side of the deck, and low over it.
     expect(fly(over(-40, 0, 9), over(40, 0, 9), 10).type).toBe('crashed')
     expect(fly(over(-40, 0, BLOCK.top + 6), over(40, 0, BLOCK.top + 6), 10).type).toBe('flying')
+    // Sliding on the slab under weak thrust, and lifting off it, into the side of the deck.
+    const push = (from: [number, number, number], to: [number, number, number]) => {
+      const [start, end] = [over(...from), over(...to)]
+      const velocity = end.map((value, k) => value - start[k]) as Vec3
+      const point = over(from[0], from[1], SLAB.top)
+      return meetGround(relief, {
+        start: { position: start, velocity }, end: { position: end, velocity }, startTime: 0, endTime: 1,
+        clearance: 5, thrustProducing: true, footing: { point, normal: point.map((value) => value / Math.hypot(...point)) as Vec3 }, speedThreshold: 10,
+      }).type
+    }
+    expect(push([17, 0, SLAB.top + 5], [15, 0, SLAB.top + 4.9])).toBe('crashed')
+    expect(push([17, 0, SLAB.top + 5], [15, 0, SLAB.top + 6])).toBe('crashed')
+    expect(push([20, 0, SLAB.top + 5], [18, 0, SLAB.top + 4.9])).toBe('flying')
+    expect(push([52, 0, 5], [48, 0, 4.9])).toBe('flying')
   })
 
   it('places the pad under the craft, on the levelled ground', () => {

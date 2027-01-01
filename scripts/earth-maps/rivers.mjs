@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CUBE_FACES } from '../../src/sim/terrain/cube.ts'
 import { MapLayers } from '../../src/sim/terrain/mapLayers.ts'
-import { mappedLakes } from './mappedLakes.mjs'
+import { lakeRadius, mappedLakes } from './mappedLakes.mjs'
 
 const [world, padLongitude, out] = process.argv.slice(2)
 const RADIUS = 6_371_000
@@ -22,6 +22,7 @@ const direction = (i) => {
   const [la, lo] = [lat[i], lon[i] - padLongitude + 180].map((degrees) => (degrees * Math.PI) / 180)
   return [Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo)]
 }
+const widthOf = (flow) => 5 * Math.sqrt(flow)
 const unit = (v) => v.map((value) => value / Math.hypot(...v))
 const apart = (a, b) => Math.hypot(...a.map((value, k) => value - b[k])) * RADIUS
 
@@ -107,11 +108,22 @@ const settle = (place) => {
     at.leaves = water
   }
 }
-all.filter(({ to }) => !to).forEach(settle)
+const ends = all.filter(({ to }) => !to)
+ends.forEach(settle)
+// All that end in one lake come down to the lowest of them, and lakes.mjs lowers the lake to that.
+const lowest = new Map()
+const lakesAt = (end) => level.get(end) > 0 ? lakes.filter((lake) => apart(lake.at, end.at) < lake.radius) : []
+for (const end of ends) for (const lake of lakesAt(end)) lowest.set(lake.level, Math.min(level.get(end), lowest.get(lake.level) ?? Infinity))
+for (const end of ends) level.set(end, Math.min(level.get(end), ...lakesAt(end).map((lake) => lowest.get(lake.level))))
 // Mains come before what joins them, so the way left to the sea is known at each junction.
 for (const { chain, points, joins } of courses) {
   const end = chain.at(-1)
-  points.at(-1).water = level.get(end)
+  points.at(-1).water = joins ? Math.min(level.get(end), joins.points[end.point].water) : level.get(end)
+  // One that ends inland gets a lake there, and comes into it at its level.
+  if (!joins && level.get(end) > 0) {
+    const shore = lakeRadius(widthOf(points.at(-1).flow)) + STEP
+    for (const point of points) if (apart(point.at, end.at) < shore) point.water = level.get(end)
+  }
   // One that ends in a lake is as high as that, not as the sea.
   points.at(-1).left = joins ? joins.points[end.point].left : groundAt(end.at) > 0 ? Infinity : 0
   for (let i = points.length - 2; i >= 0; i--) {
@@ -130,7 +142,7 @@ for (const { chain, points, joins } of courses) {
   points.forEach(({ at: [x, y, z], flow, water }, i) => numbers.push(
     Math.round((Math.asin(y) / (Math.PI / 2)) * 32767), Math.round((Math.atan2(-z, x) / Math.PI) * 32767),
     // From nothing at its source.
-    Math.round(5 * Math.sqrt(flow) * Math.min(1, (i + 0.1) / 3)), Math.round(water * 2)))
+    Math.round(widthOf(flow) * Math.min(1, (i + 0.1) / 3)), Math.round(water * 2)))
 }
 if (numbers.some((value) => !(Math.abs(value) <= 32767))) throw new Error('A number does not fit')
 writeFileSync(out, new Uint8Array(Int16Array.from(numbers).buffer))

@@ -238,9 +238,16 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
   function nearest(line: Float64Array, x: number, y: number, z: number): typeof near {
     let best = Infinity
     let piece = 0
+    // Between two bends the level goes from the one's to the other's, or the ground would have a cliff there.
+    const spacing = (line[5] - line[0]) ** 2 + (line[6] - line[1]) ** 2 + (line[7] - line[2]) ** 2
+    let [sum, level] = [0, 0]
     for (let i = 0; i < line.length; i += 5) {
       const distance = (line[i] - x) ** 2 + (line[i + 1] - y) ** 2 + (line[i + 2] - z) ** 2
       if (distance < best) [best, piece] = [distance, i]
+      const far = distance + spacing
+      const weight = 1 / (far * far * far)
+      sum += weight
+      level += weight * line[i + 4]
     }
     // On one of the two pieces that meet at the nearest point.
     let [closest, at, share] = [Infinity, 0, 0]
@@ -254,7 +261,7 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     }
     const half = line[at + 3] + share * (line[at + 8] - line[at + 3])
     near.width = 2 * half
-    near.level = line[at + 4] + share * (line[at + 9] - line[at + 4])
+    near.level = level / sum
     near.aside = Math.sqrt(closest) - half
     near.depth = near.aside < 0 ? depthOf(near.width) * (1 - (1 + near.aside / half) ** 2) : 0
     return near

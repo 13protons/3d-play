@@ -1,6 +1,6 @@
 import { evaluateCurve, evaluateCurveVelocity } from '../curves'
 import { fromBodyFixed, toBodyFixed, type BodySpin } from '../terrain/bodyFrame'
-import type { HeldGround } from '../terrain/contact'
+import { WALL, type HeldGround } from '../terrain/contact'
 import type { TrajectoryCurve } from '../types'
 import { type Vec3, vec3Add, vec3Cross, vec3Dot, vec3Scale, vec3Sub } from './mat3'
 import type { SurfaceState } from './surfaceContact'
@@ -140,6 +140,11 @@ export function meetGround(
     if (crashed) return { type: 'crashed', footing: upright(touch.point), time: touch.time }
     if (!thrustProducing) return { type: 'landed', footing, time: touch.time }
     if (touch.inside) return heldUp(footing, end.velocity, clearance)
+  }
+  // A path that starts on the ground can still run into the side of something built, which would lift the craft onto it.
+  const beneath = groundBelow(relief, end.position)
+  if (beneath && length(beneath) - Math.max(length(start.position), length(end.position)) + clearance > WALL && relief.held.isBuiltOn(beneath)) {
+    return { type: 'crashed', footing: upright(liftOver(end.position, -clearance)), time: endTime }
   }
   // Straight down, a sweep finds a slope only once the craft's foot is in it, and settling would lift the craft.
   if (!footing && isNear(relief, end.position, clearance)) footing = findFooting(relief, end.position, clearance)

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { rolldown } from 'rolldown'
-import { mappedLakes, readWorld } from './mappedLakes.mjs'
+import { lakeRadius, mappedLakes, readWorld } from './mappedLakes.mjs'
 
 const [world, padLongitude, out] = process.argv.slice(2)
 const RADIUS = 6_371_000
@@ -85,13 +85,18 @@ async function landAt(at) {
 }
 
 const lakes = mappedLakes(world, padLongitude).map((lake) => ({ ...lake, ...written(unit(lake.at)) }))
-// A river that ends above the sea, and in no lake yet, fills one: wide enough to hold its last bend, wherever that swings.
+// A river that ends above the sea, and in no lake yet, fills one. A lake it ends in is no higher than it.
 const courses = new Int16Array(new Uint8Array(readFileSync(`public${manifest.terrain.rivers}`)).buffer)
 for (let at = 1; at < courses.length;) {
   const [count, joins] = courses.subarray(at, at += 3)
   const [lat, lon, width, halves] = courses.subarray((at += 4 * count) - 4, at)
   const end = placed(lat, lon)
-  if (joins < 0 && halves > 0 && !lakes.some((lake) => apart(lake.at, end.at) < lake.radius)) lakes.push({ ...end, radius: Math.max(2500, 14 * width), level: halves / 2 })
+  if (joins >= 0 || halves <= 0) continue
+  const into = lakes.filter((lake) => apart(lake.at, end.at) < lake.radius)
+  if (!into.length) lakes.push({ ...end, radius: lakeRadius(width), level: halves / 2 })
+  // All circles of one lake have one level.
+  const tops = into.map(({ level }) => level).filter((level) => level > halves / 2)
+  for (const lake of lakes) if (tops.includes(lake.level)) lake.level = halves / 2
 }
 const mapped = lakes.length
 const spots = new Map()

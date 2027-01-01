@@ -205,10 +205,25 @@ describe('all water of the invented Earth', () => {
     expect(reached).toBeGreaterThan(20)
   })
 
-  it('ends every river in the sea, a lake or another river', async () => {
+  it('has no cliff between two bends of a steep river', async () => {
+    const { carve } = openRivers('earth', RADIUS, 1969, ...await watersOfEarth())
+    let most = 0
+    for (let east = -2000; east <= 2000; east += 100) {
+      let before = NaN
+      for (let north = -2000; north <= 2000; north += 2) {
+        const bed = carve(at(57.451 + north / 111_195, 13.097 + east / 59_830), 1, 900, () => 900)?.bed ?? 900
+        most = Math.max(most, Math.abs(bed - before) || 0)
+        before = bed
+      }
+    }
+    expect(most).toBeGreaterThan(0)
+    expect(most).toBeLessThan(4)
+  })
+
+  it('ends every river in the sea, a lake at its own level or another river', async () => {
     const [rivers, lakes] = await watersOfEarth()
     const place = (lat: number, lon: number) => at(lat / 32767 * 90, lon / 32767 * 180)
-    const held = Array.from({ length: lakes.length / 4 }, (_, i) => ({ middle: place(lakes[i * 4], lakes[i * 4 + 1]), reach: lakes[i * 4 + 2] * 10 }))
+    const held = Array.from({ length: lakes.length / 4 }, (_, i) => ({ middle: place(lakes[i * 4], lakes[i * 4 + 1]), reach: lakes[i * 4 + 2] * 10, level: lakes[i * 4 + 3] }))
     let ends = 0
     for (let i = 1; i < rivers.length;) {
       const [count, joins] = rivers.subarray(i, i += 3)
@@ -216,7 +231,11 @@ describe('all water of the invented Earth', () => {
       if (joins >= 0 || level <= 0) continue
       const end = place(lat, lon)
       ends++
-      expect(held.some(({ middle, reach }) => Math.hypot(...middle.map((value, k) => value - end[k])) * RADIUS < reach)).toBe(true)
+      const into = held.filter(({ middle, reach }) => Math.hypot(...middle.map((value, k) => value - end[k])) * RADIUS < reach)
+      expect(into.length).toBeGreaterThan(0)
+      // It is that low before the shore, too.
+      const before = rivers[i - 5]
+      for (const lake of into) expect([lake.level, before]).toEqual([level, level])
     }
     expect(ends).toBeGreaterThan(0)
   })

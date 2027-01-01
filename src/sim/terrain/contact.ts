@@ -18,7 +18,7 @@ const NUDGE = 0.1
 /** Metres along the path to which a contact is found. */
 const CONTACT_PRECISION = 1e-4
 /** Metres a craft's foot is below the top where it first touches the side of something built, and not ground. */
-const WALL = 1
+export const WALL = 1
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: Vec3, b: Vec3): Vec3 =>
@@ -159,7 +159,7 @@ export class HeldGround {
   }
 
   /** Whether a craft there stands on something built, and not on the ground. */
-  private isBuiltOn(direction: Vec3): boolean {
+  isBuiltOn(direction: Vec3): boolean {
     const tile = this.finest(tileAt(this.bodyId, direction, FINEST_LEVEL))
     return tile !== null && standingAt(tile, direction, this.radius) > heightAt(tile, direction)
   }

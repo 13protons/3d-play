@@ -41,3 +41,4 @@ Aim for good frame times at p90 to p95, not p99.
 - [ ] One command that rebuilds the whole planet. Every step is run by hand today; see [its README](../public/data/bodies/earth/README.md).
 - [ ] Keep a second copy of the planet's source files (about 420 MB). They are on one machine, outside the repo.
 - [ ] Ship finished maps only, never code from World Orogen (GPL-3.0) or Neural Earth (no overall licence).
+- A step of 1 to 9 m remains in the ground at a few waters: random probes found 17 of about 50,000, mostly where a steep river bends back close to itself.

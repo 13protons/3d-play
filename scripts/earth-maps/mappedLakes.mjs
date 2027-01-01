@@ -6,6 +6,9 @@ const RADIUS = 6_371_000
 /** Metres; more than half the way between two cells, but little enough for the server's own cells. */
 const LARGEST = 17_000
 
+/** Metres of the lake at the end of a river that wide: enough to hold its last bend, wherever that swings. */
+export const lakeRadius = (width) => Math.max(2500, 14 * width)
+
 /** A few of the world's values for each of its cells, and `at`, which turns a cell into the game's direction. */
 export function readWorld(folder, padLongitude, names) {
   const { fields } = JSON.parse(readFileSync(join(folder, 'graph.json'), 'utf8'))
