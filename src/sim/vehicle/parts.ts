@@ -36,6 +36,8 @@ export interface EngineModule {
   ispSeaLevel?: number
   /** Thrust axis in the part's local frame; normalized at skeleton build. */
   thrustDirection?: Vec3
+  /** Where the nozzle pushes, from the part's middle (m). The farther from the centre of mass, the better it steers. */
+  position?: Vec3
   /** Max gimbal deflection from nominal (degrees). 0/undefined = fixed engine. */
   gimbalRange?: number
   /** How fast it gimbals (degrees per second). */

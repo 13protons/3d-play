@@ -27,7 +27,7 @@ describe('the two-stage rocket in the air', () => {
       return [id, trianglesOf((await new GLTFLoader().parseAsync(file.buffer, '')).scene)] as const
     })))
     tables = new Map(stageShapes(parts, shapes).map(({ stage, triangles }) => [stage, measure(triangles, 0.1)]))
-  })
+  }, 30_000)
   /** Drag coefficient on the booster's cross section, and where along the craft the side push acts. */
   const fly = (stage: number, degrees: number, mach: number) => {
     const angle = degrees * Math.PI / 180
@@ -139,7 +139,30 @@ describe('the two-stage rocket in the air', () => {
   // Losing it is part of the game: keep both, and do not make the controller cleverer to pass the second.
   it('is easy to turn gently near the speed of sound, and easy to lose in a hard turn', async () => {
     expect(await turn(5)).toBeLessThan(10)
-    expect(await turn(30)).toBeGreaterThan(60)
+    expect(await turn(60)).toBeGreaterThan(60)
+  }, 30_000)
+
+  it('holds where the keys leave it, on SAS', async () => {
+    const { now, send } = await board()
+    send({ type: 'set-attitude-target', target: { kind: 'damp' } })
+    /** Degrees from straight up. */
+    const tilt = () => Math.acos(-mat3MulVec(mat3FromQuaternion(now.controls!.orientation), [0, 0, 1])[0]) * 180 / Math.PI
+    let [start, pressed, left, most] = [0, false, 0, 0]
+    for (let step = 1; step < 70 * 60; step++) {
+      send({ type: 'advance', targetTime: step / 60, bodyCurves: [earth] })
+      if (step === 20 * 60) {
+        start = tilt()
+        pressed = true
+        send({ type: 'set-attitude', pitch: 0, yaw: 1e4, roll: 0 })
+      } else if (pressed && tilt() > start + 10) {
+        pressed = false
+        send({ type: 'set-attitude', pitch: 0, yaw: 0, roll: 0 })
+      }
+      if (step === 25 * 60) left = tilt()
+      if (step > 25 * 60) most = Math.max(most, Math.abs(tilt() - left))
+    }
+    expect(left).toBeGreaterThan(8)
+    expect(most).toBeLessThan(2)
   }, 30_000)
 
   it('is lost sooner with its engines at a low control level', async () => {

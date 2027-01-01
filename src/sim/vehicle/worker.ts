@@ -118,6 +118,10 @@ let manualHoldTime: Vec3 = [0, 0, 0]
 /** Last reaction-wheel torque actually commanded — published for diagnostics. */
 let commandedTorque: Vec3 = [0, 0, 0]
 let attitudeTarget: AttitudeTarget = { kind: 'manual' }
+/** Where 'damp' keeps the nose, once the craft has nearly stopped turning. */
+let heldForward: Vec3 | null = null
+/** rad/s */
+const NEARLY_STILL = 0.05
 let surfaceContact: SurfaceContact = { type: 'flying' }
 let landedAt = 0
 /** Ground of the bodies that have relief; the others are smooth spheres. */
@@ -288,6 +292,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     angularVelocity = [0, 0, 0]
     manualTorque = [0, 0, 0]
     manualHoldTime = [0, 0, 0]
+    heldForward = null
     attitudeTarget = { kind: 'manual' }
     surfaceContact = { type: 'flying' }
     landedAt = 0
@@ -455,6 +460,8 @@ function advanceSlice(
   manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
   airLoads = null
   heldUp = false
+  if (attitudeTarget.kind !== 'damp' || manualTorque[0] || manualTorque[1] || surfaceContact.type !== 'flying') heldForward = null
+  else if (!heldForward && Math.hypot(angularVelocity[0], angularVelocity[1]) < NEARLY_STILL) heldForward = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
 
   if (surfaceContact.type === 'flying') {
     const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
@@ -922,16 +929,17 @@ function desiredControlTorque(currentOrientation: Quaternion, currentAngularVelo
 
   // Autopilot's hold torque (none in plain manual mode).
   let base: Vec3 = [0, 0, 0]
-  if (attitudeTarget.kind === 'damp') {
-    base = angularVelocityDampingTorque({
+  const targetForward = attitudeTarget.kind === 'seek-forward' ? attitudeTarget.vector : heldForward
+  if (targetForward) {
+    base = forwardDirectionHoldTorque({
+      currentOrientation,
+      targetForward,
       angularVelocity: currentAngularVelocity,
       maxTorque,
       momentOfInertia: attitude.momentOfInertia,
     })
-  } else if (attitudeTarget.kind === 'seek-forward') {
-    base = forwardDirectionHoldTorque({
-      currentOrientation,
-      targetForward: attitudeTarget.vector,
+  } else if (attitudeTarget.kind === 'damp') {
+    base = angularVelocityDampingTorque({
       angularVelocity: currentAngularVelocity,
       maxTorque,
       momentOfInertia: attitude.momentOfInertia,

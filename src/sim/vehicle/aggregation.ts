@@ -228,7 +228,7 @@ export function buildSkeleton(
       } else if (mod.kind === 'engine') {
         engines.push({
           instanceId: part.instanceId,
-          position,
+          position: mod.position ? vec3Add(position, mat3MulVec(rotation, mod.position)) : position,
           direction: mat3MulVec(rotation, normalizeOrDefault(mod.thrustDirection ?? DEFAULT_THRUST_DIRECTION, DEFAULT_THRUST_DIRECTION)),
           maxThrust: mod.maxThrust,
           isp: mod.isp,

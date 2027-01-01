@@ -87,6 +87,7 @@
             "modules": [
               {
                 "kind": "engine",
+                "position": [0, 0, -4],
                 "maxThrust": 600000,
                 "isp": 340,
                 "thrustSeaLevel": 480000,

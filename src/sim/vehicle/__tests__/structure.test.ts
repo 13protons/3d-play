@@ -243,6 +243,15 @@ describe('steering parts', () => {
     expect(lean(one)).toBeCloseTo(3, 6)
   })
 
+  it('push where the nozzle is, wherever the middle of the part is', () => {
+    const torque = (position?: Vec3) => {
+      const one = new VehicleStructure([{ ...at, instanceId: 'engine', defId: 'engine', localPosition: [0, 0, -5] }], new Map([['engine', { id: 'engine', dryMass: 1, inertia: [1, 0, 0, 0, 1, 0, 0, 0, 1], modules: [{ kind: 'engine', maxThrust: 1000, isp: 300, gimbalRange: 5, position }] }]]))
+      one.moveGimbals(1, 0, 10)
+      return Math.hypot(...one.netThrustBodyGimbaled(1, [0, 0, 0]).torque)
+    }
+    expect(torque([0, 0, -5]) / torque()).toBeCloseTo(2, 6)
+  })
+
   it('turn a fin no faster than it can, and back when nothing steers', () => {
     const one = craft()
     one.moveFins([10 * DEGREE], 0.1)
