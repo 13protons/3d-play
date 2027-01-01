@@ -49,7 +49,7 @@ export const OPPOSITE = VIEWS.map((view) => {
 })
 
 /** `triangles` holds nine numbers each: three corners in the body frame, in metres. */
-export function measure(triangles: Float32Array, pixel = PIXEL): Float32Array {
+export function measure(triangles: Float32Array, pixel = PIXEL): Float32Array<ArrayBuffer> {
   const table = new Float32Array(VIEWS.length * COLUMNS)
   const normals = new Float64Array(triangles.length / 3)
   for (let t = 0; t < triangles.length; t += 9) {

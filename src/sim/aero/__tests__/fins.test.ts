@@ -1,7 +1,7 @@
 import { ConeGeometry, CylinderGeometry, type BufferGeometry } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import finnedRocket from '../../../../public/data/scenarios/finned-rocket.json'
-import { stageShapes } from '../../../state/airTables'
+import { stageShapes } from '../shapes'
 import { buildSkeleton } from '../../vehicle/aggregation'
 import { mat3FromQuaternion, mat3MulVec, type Vec3 } from '../../vehicle/mat3'
 import type { PartDefinition } from '../../vehicle/parts'

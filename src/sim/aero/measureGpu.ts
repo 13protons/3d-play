@@ -91,7 +91,7 @@ function onSheets(frames: Frame[], size: number, most: number): Placed[][] {
 }
 
 /** Like `measure`. Rejects if the card cannot, for the caller to fall back on that. */
-export async function measureGpu(device: GPUDevice, triangles: Float32Array<ArrayBuffer>, pixel = PIXEL): Promise<Float32Array> {
+export async function measureGpu(device: GPUDevice, triangles: Float32Array<ArrayBuffer>, pixel = PIXEL): Promise<Float32Array<ArrayBuffer>> {
   const table = new Float32Array(VIEWS.length * COLUMNS)
   if (!triangles.length) return table
   device.pushErrorScope('validation')
