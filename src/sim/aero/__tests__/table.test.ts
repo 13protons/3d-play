@@ -21,6 +21,14 @@ describe('the air on simple shapes', () => {
     }
   })
 
+  it('measures a tiny ball as well as a big one', () => {
+    const table = measure(triangles(new SphereGeometry(0.1, 64, 48)))
+    for (const wind of [away(0), away(37), away(90)]) {
+      const found = lookUp(table, wind)
+      expect((-wind[0] * found[0] - wind[2] * found[2]) / (Math.PI * 0.1 ** 2)).toBeCloseTo(1, 2)
+    }
+  })
+
   it('matches a plate square to the wind and at an angle', () => {
     const table = measure(triangles(new BoxGeometry(4, 4, 0.01)), 0.05)
     expect(lookUp(table, away(0))[2] / (-2 * 16)).toBeCloseTo(1, 2)
@@ -35,7 +43,7 @@ describe('the air on simple shapes', () => {
 
   it('shelters one part behind another', () => {
     const [front, back] = [new BoxGeometry(2, 2, 1).translate(0, 0, 3), new BoxGeometry(2, 2, 1).translate(0, 0, -3)]
-    expect(lookUp(measure(triangles(front, back)), away(0))[2]).toBeCloseTo(lookUp(measure(triangles(front)), away(0))[2], 3)
+    expect(lookUp(measure(triangles(front, back), 0.05), away(0))[2]).toBeCloseTo(lookUp(measure(triangles(front), 0.05), away(0))[2], 3)
   })
 })
 
