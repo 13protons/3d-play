@@ -9,7 +9,7 @@ import { Mixer, PlacedSound } from '../audio/mixer'
 import { Orchestra, VOICES, type Voice } from '../audio/orchestra'
 import { crash, decouple, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
-import { airAt, airRush } from '../audio/hearing'
+import { airAt, airRush, SOUND_SPEED } from '../audio/hearing'
 
 const ENGINES = { 'Artemis II, at the pad': 'engine-near-artemis', 'Space Shuttle': 'engine-near-shuttle' }
 const AIRS = { 'Steam vent, open': 'air-vent', 'Steam vents, small': 'air-fumaroles', 'Falcon 9 pad after launch': 'air-pad' }
@@ -39,6 +39,7 @@ const DEFAULTS = {
   engines: 3,
   height: 0,
   speed: 0,
+  strain: 0,
   ride: false,
   engine: ENGINES['Artemis II, at the pad'],
   air: AIRS['Steam vent, open'],
@@ -56,11 +57,13 @@ class Flight {
   readonly settings: Settings = { ...DEFAULTS }
   kind: Motion = 'parked'
   private seconds = 0
+  private passSpeed = 250
 
-  begin(kind: Motion, ride: boolean) {
+  begin(kind: Motion, ride: boolean, passSpeed = 250) {
+    this.passSpeed = passSpeed
     this.kind = kind
     this.seconds = 0
-    Object.assign(this.settings, { height: 0, speed: kind === 'flyby' ? 250 : 0, throttle: kind === 'parked' ? 0 : 1, ride })
+    Object.assign(this.settings, { height: 0, speed: kind === 'flyby' ? passSpeed : 0, throttle: kind === 'parked' ? 0 : 1, ride })
   }
 
   step(dt: number): [number, number, number] {
@@ -77,7 +80,7 @@ class Flight {
       const wanted = Math.max(0.1, s.throttle * 0.7 + airRush(pressureOf(s)) * 0.3)
       s.intensity += (wanted - s.intensity) * Math.min(1, dt * 0.4)
     }
-    return this.kind === 'flyby' ? [-2000 + 250 * this.seconds, 120, -60] : [0, s.height, 0]
+    return this.kind === 'flyby' ? [-2000 + this.passSpeed * this.seconds, 120, -60] : [0, s.height, 0]
   }
 
   /** Engines off in space: the music thins out and only the hull is left to hear. */
@@ -140,6 +143,9 @@ class Stage {
         power: s.throttle,
         air: Math.min(around, airAt(at.centre[1])),
         rush: s.ride ? airRush(pressureOf(s)) : 0,
+        mach: s.speed / SOUND_SPEED,
+        heading: new THREE.Vector3(0, 1, 0).applyQuaternion(at.turn).toArray(),
+        strain: s.ride ? s.strain : 0,
         carried: s.ride,
         hull: s.hull,
         engine: s.engine,
@@ -354,6 +360,7 @@ export function AudioSpikePage() {
     controls.add(s, 'engines', 1, 9, 1)
     controls.add(s, 'height', 0, 120000, 10).name('height, m').listen()
     controls.add(s, 'speed', 0, 3000, 1).name('speed, m/s').listen()
+    controls.add(s, 'strain', 0, 1).name('air from the side')
     controls.add(s, 'ride').name('ride along').listen()
     const choice = gui.addFolder('Which recording')
     choice.add(s, 'engine', ENGINES).name('engine roar')
@@ -446,6 +453,7 @@ export function AudioSpikePage() {
               <button style={button} onClick={() => flight.begin('launch', false)}>Launch, from the ground</button>
               <button style={button} onClick={() => flight.begin('launch', true)}>Launch, riding along</button>
               <button style={button} onClick={() => flight.begin('flyby', false)}>Fly past</button>
+              <button style={button} onClick={() => flight.begin('flyby', false, 680)}>Fly past at Mach 2</button>
               <button style={button} onClick={() => flight.begin('parked', false)}>Back to the pad</button>
             </div>
             <strong>Moments</strong>

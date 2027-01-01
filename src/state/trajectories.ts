@@ -39,6 +39,8 @@ export interface VehicleControlMeta {
   mach?: number
   /** Radians between the nose and the way the craft moves through the air. */
   windAngle?: number
+  /** Unit vector of the way the craft moves through the air, in the world frame. */
+  airDirection?: [number, number, number]
   /** Whether the loads come from the craft's measured shape, not from simple drag. */
   airMeasured?: boolean
   /** Radians each fin is turned by, by part. */

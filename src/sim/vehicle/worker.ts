@@ -192,6 +192,7 @@ function airReadings({ diagnostics: { dynamicPressure, mach, speed, relativeAirV
     dynamicPressure,
     mach,
     windAngle: speed > 0 ? Math.acos(Math.max(-1, Math.min(1, vec3Dot(nose, relativeAirVelocityWorld) / speed))) : 0,
+    airDirection: speed > 0 ? vec3Scale(relativeAirVelocityWorld, 1 / speed) : undefined,
     airMeasured: model === 'measured',
   }
 }

@@ -1,3 +1,5 @@
+export type Vec3 = readonly [number, number, number]
+
 /** Metres per second, in air near the ground. */
 export const SOUND_SPEED = 340
 /** Height over which the air thins by a factor of e, in metres. */
@@ -40,6 +42,35 @@ export function engineMix(throttle: number): { deep: number; body: number; near:
 /** Loudness of air rushing past, from its dynamic pressure in Pa. */
 export function airRush(dynamicPressure: number): number {
   return Math.min(1, dynamicPressure / 35000)
+}
+
+/** How hard the air shakes the craft near the speed of sound: most at Mach 1, none outside 0.8–1.2. */
+export function transonicShake(mach: number): number {
+  return Math.max(0, 1 - Math.abs(mach - 1) / 0.2)
+}
+
+/** Sideways push of the air, as a multiple of the craft's weight, at which it shakes its worst. */
+const WORST_SIDE_LOAD = 0.5
+
+/** How hard the air pushes the craft aside, 0–1, from the force across its nose in N and its mass in kg. */
+export function sideStrain(force: number, mass: number): number {
+  return Math.min(1, force / (mass * 9.81 * WORST_SIDE_LOAD))
+}
+
+/**
+ * How much of a craft's sound reaches a place, 0–1. Faster than sound, all of it
+ * trails behind in a cone, narrower the faster it goes.
+ *
+ * @param toEars from the craft to the ears
+ * @param heading unit vector of the craft's way through the air
+ */
+export function insideCone(toEars: Vec3, heading: Vec3, mach: number): number {
+  const away = Math.hypot(...toEars)
+  if (mach <= 1 || away === 0) return 1
+  const behind = -(toEars[0] * heading[0] + toEars[1] * heading[1] + toEars[2] * heading[2]) / away
+  const edge = Math.sqrt(1 - 1 / mach ** 2)
+  // A soft edge, so a camera swung through it fades and does not click.
+  return Math.min(1, Math.max(0, (behind - edge) / 0.1 + 0.5))
 }
 
 /**

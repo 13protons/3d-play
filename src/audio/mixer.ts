@@ -1,6 +1,6 @@
-import { heard, nextDelay } from './hearing'
+import { heard, nextDelay, type Vec3 } from './hearing'
 
-export type Vec3 = readonly [number, number, number]
+export type { Vec3 }
 
 /** Longest time a sound may take to arrive unless told otherwise, in seconds (about 20 km). */
 const LONGEST_DELAY = 60
@@ -108,6 +108,8 @@ export class Mixer {
 /** A point in the world that sounds come from. Connect recordings to `input`. */
 export class PlacedSound {
   readonly input: GainNode
+  /** Share of the sound that gets to the ears at all, 0–1. */
+  reaching = 1
   private readonly filter: BiquadFilterNode
   private readonly lag: DelayNode
   private readonly air: GainNode
@@ -166,7 +168,7 @@ export class PlacedSound {
     } else if (now >= this.cutUntil) {
       this.delay = Math.min(this.longestDelay, carried ? 0 : nextDelay(this.delay, actual, away - distance(this.at, ears), dt))
       mixer.glide(this.lag.delayTime, this.delay)
-      mixer.glide(this.air.gain, gain)
+      mixer.glide(this.air.gain, gain * this.reaching)
     }
     mixer.glide(this.filter.frequency, cutoff)
     mixer.glide(this.panner.positionX, at[0])

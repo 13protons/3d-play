@@ -3,7 +3,7 @@ import { useThree } from '@react-three/fiber'
 import { Quaternion, Vector3 } from 'three'
 import { crash, decouple, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
-import { airRush } from '../audio/hearing'
+import { airRush, sideStrain } from '../audio/hearing'
 import { Mixer, type Vec3 } from '../audio/mixer'
 import type { PartInstance } from '../sim/types'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
@@ -16,6 +16,13 @@ const FASTEST_HEARD_WARP = 4
 
 /** A craft without parts is heard as one point. */
 const ONE_BODY: SoundPart[] = [{ id: 'body', at: [0, 0, 0], mass: 1000, thrust: 1, drag: 1 }]
+
+/** How hard the air, by the forces measured from the craft's shape, pushes across its nose. */
+function strainOn({ aeroForceWorld, mass }: VehicleControlMeta, turn: Quaternion) {
+  if (!aeroForceWorld || !mass) return 0
+  const nose = new Vector3(0, 0, 1).applyQuaternion(turn)
+  return sideStrain(new Vector3(...aeroForceWorld).projectOnPlane(nose).length(), mass)
+}
 
 /** The parts still on the craft, placed from its centre of mass. */
 function soundParts(model: VehicleModel | undefined, controls: VehicleControlMeta): SoundPart[] {
@@ -95,6 +102,9 @@ export function FlightSound({ paused }: { paused: boolean }) {
           air: controls.pressureRatio ?? 0,
           rush: steady ? airRush(controls.dynamicPressure ?? 0) : 0,
           carried: true,
+          mach: controls.mach,
+          heading: controls.airDirection,
+          strain: strainOn(controls, turn),
         },
         { centre: [0, 0, 0], turn, ears },
         dt,

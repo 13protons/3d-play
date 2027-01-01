@@ -16,6 +16,7 @@ LOOP_MARGIN = 0.25
 NASA = 'https://images-assets.nasa.gov/audio/'
 ARTEMIS = 'KSC-20260401-AU-LMM01-0001-Artemis_II_Live_Launch_Coverage_'
 FALCON = 'KSC-20250226-AU-ILW01-0002-SpaceX_CLPS_IM-2_Live_Launch_Coverage_PadMic-1_PadMic-2'
+CREW = 'KSC-20261001-AU-LMM01-0001-SpaceX_Crew_13_Live_Launch_Coverage_%s_Landing-M26153'
 NPS = 'https://www.nps.gov/nps-audiovideo/legacy/mp3/'
 VSCO = 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/'
 
@@ -29,6 +30,9 @@ SOURCES = {
     'pad1.wav': (nasa(ARTEMIS + 'Pad_CS1'), 455, 50),
     'pad2.wav': (nasa(ARTEMIS + 'Pad_CS2'), 455, 50),
     'falcon.wav': (nasa(FALCON), 0, 260),
+    # The booster coming back: three cracks, then its engine.
+    'boom.wav': (nasa(CREW % 'NASA_Causeway_Gantry'), 248.2, 3),
+    'landing.wav': (nasa(CREW % 'Pad_UCS3'), 246.5, 16),
     'vent.mp3': (NPS + 'imr/avElement/yell-050101NorrisGeyserBasinPorcelainBasinOverlookingHurricaneVentBinaural0101.mp3', 0, 97),
     'growler.mp3': (NPS + 'imr/avElement/yell-NorrisBlackGrowler.mp3', 0, 31),
     'fumaroles.mp3': (NPS + 'imr/avElement/yell-NorrisPorcelainBasinFumarolesSmall.mp3', 0, 59),
@@ -36,7 +40,7 @@ SOURCES = {
     'thunder.mp3': (NPS + 'nri/avElement/nri-Thunder.mp3', 0, 46),
 }
 CREDITS = [
-    {'by': 'NASA', 'what': 'Artemis II and IM-2 launches, recorded by microphones at the pad', 'licence': 'US government work, not under copyright in the US; NASA does not endorse this game', 'url': 'https://images.nasa.gov'},
+    {'by': 'NASA', 'what': 'Artemis II and IM-2 launches, and the sonic booms of the Crew-13 booster coming back, from microphones at Kennedy Space Center', 'licence': 'US government work, not under copyright in the US; NASA does not endorse this game', 'url': 'https://images.nasa.gov'},
     {'by': 'US National Park Service', 'what': 'Steam vents at Yellowstone, cannon, thunder', 'licence': 'Public domain', 'url': 'https://www.nps.gov/subjects/sound/gallery.htm'},
     {'by': 'Versilian Studios / Sam Gossner', 'what': 'VSCO 2 Community Edition: the orchestra, and the metal hits', 'licence': 'CC0 1.0', 'url': 'https://github.com/sgossner/VSCO-2-CE'},
     {'by': 'klangfabrik', 'what': 'shuttlelaunch.wav, from NASA recordings', 'licence': 'CC0 1.0', 'url': 'https://freesound.org/people/klangfabrik/sounds/220127/'},
@@ -128,6 +132,11 @@ def mix(seconds, *parts):
     return out
 
 
+def lowpass(x, hz):
+    spectrum = np.fft.rfft(x)
+    return np.fft.irfft(spectrum / np.sqrt(1 + (np.fft.rfftfreq(len(x), 1 / RATE) / hz) ** 4), len(x))
+
+
 def fade_out(x, seconds):
     return x * np.exp(-np.arange(len(x)) / RATE / seconds)
 
@@ -142,6 +151,11 @@ def sounds():
     write_loop('air-fumaroles', loop(steady(raw('fumaroles.mp3', 5, 20))), -22, 96)
     write_loop('air-pad', loop(steady(raw('falcon.wav', 205, 20, channel=0))), -22, 96)
     write_loop('thruster', loop(steady(raw('growler.mp3', 2, 14))), -20, 96)
+    roar = raw('landing.wav', channel=1)
+    # Shaking comes in uneven beats, some ten a second, each a little different.
+    beats = np.random.default_rng(7).uniform(.15, 1, int(len(roar) / RATE * 11) + 2)
+    write_loop('buffet', loop(steady(lowpass(roar, 300)) * np.interp(np.arange(len(roar)) * 11 / RATE, np.arange(len(beats)), beats)), -17, 96)
+    write('sonic-boom', mix(2.9, (raw('boom.wav', channel=1), 0, .9)), 128)
     hit = {n: read(fetch(f'vsco/{os.path.basename(p)}', VSCO + urllib.parse.quote(p))) for n, p in {
         'anvil': 'Percussion/Anvil_Hit1_v3_Sum.wav', 'click': 'VSCO 1 Percussion/drums/snare/drum2/sfx_click.wav',
         'scrape': 'VSCO 1 Percussion/varMetal/Cymbals/susp/susp_FX_scrape_1.wav', 'gong': 'VSCO 1 Percussion/varMetal/Gong/gong_hit_f.wav'}.items()}

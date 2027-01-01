@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Hit, SoundPart } from './breakup'
-import { engineMix, heard } from './hearing'
+import { engineMix, heard, insideCone, transonicShake } from './hearing'
 import { PlacedSound, type Mixer, type Vec3 } from './mixer'
 
 export const DEFAULT_ENGINE = 'engine-near-artemis'
@@ -12,7 +12,9 @@ const MOST_PLACES = 9
 /** Distance at which a hit plays at its own level, in metres. */
 const HIT_REACH = 40
 /** Played the moment they are needed, so fetched ahead. */
-const HITS = ['staging-bolts', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3']
+const HITS = ['staging-bolts', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
+/** Air thinner than this carries no boom worth hearing. */
+const THINNEST_BOOM = 0.01
 
 export interface CraftState {
   /** Engine output, 0–1. */
@@ -23,6 +25,11 @@ export interface CraftState {
   rush: number
   /** The ears travel with the craft, and hear it through its hull too. */
   carried: boolean
+  mach?: number
+  /** Unit vector of its way through the air. */
+  heading?: Vec3
+  /** How hard the air pushes it aside, 0–1. */
+  strain?: number
   hull?: number
   engine?: string
   airSound?: string
@@ -73,6 +80,12 @@ export class CraftSound {
   private readonly turn = new Quaternion()
   private ears: Vec3 = [0, 0, 0]
   private air = 1
+  private mach = 0
+  private heading: Vec3 = [0, 0, 0]
+  private readonly shake: ReturnType<Mixer['loop']>
+  /** Whether the next pass through the sound barrier is heard; not if first met when already past it. */
+  private boomReady = false
+  private strained = false
   private carried = false
 
   private constructor(mixer: Mixer, buffers: Map<string, AudioBuffer>, engines: readonly string[], airs: readonly string[], longestDelay: number) {
@@ -94,10 +107,11 @@ export class CraftSound {
     }
     this.rumble = through(160)
     this.knock = through(700)
+    this.shake = mixer.loop(buffers.get('buffet')!, mixer.effects)
   }
 
   static async load(mixer: Mixer, { engines = [DEFAULT_ENGINE], airs = [DEFAULT_AIR], longestDelay = 1 }: Options = {}): Promise<CraftSound> {
-    const names = [...engines, 'engine-body', 'engine-deep', 'engine-far', ...airs, ...HITS]
+    const names = [...engines, 'engine-body', 'engine-deep', 'engine-far', ...airs, 'buffet', ...HITS]
     const buffers = await Promise.all(names.map(async (name) => [name, await mixer.load(name)] as const))
     return new CraftSound(mixer, new Map(buffers), engines, airs, longestDelay)
   }
@@ -108,19 +122,22 @@ export class CraftSound {
     this.engines = loudest(parts, (p) => p.thrust).map(({ part, share }, i) => this.emitter(part, share, i, this.engineFiles, 60, this.longestDelay))
     for (const { loops } of this.engines) for (const name of ['engine-deep', 'engine-body']) loops.get(name)!.gain.connect(this.rumble)
     this.airs = loudest(parts, (p) => p.drag).map(({ part, share }, i) => this.emitter(part, share, i, this.airFiles, 60, 1))
+    for (const { loops } of this.airs) for (const { gain } of loops.values()) gain.connect(this.knock)
   }
 
   /** Call every frame, with places in metres. */
   update(craft: CraftState, at: { centre: Vec3; turn: Quaternion; ears: Vec3 }, dt: number) {
-    const { power, air, rush, carried, hull = 0.5, engine = DEFAULT_ENGINE, airSound = DEFAULT_AIR } = craft
+    const { power, air, rush, carried, mach = 0, heading = [0, 0, 0], strain = 0, hull = 0.5, engine = DEFAULT_ENGINE, airSound = DEFAULT_AIR } = craft
     this.centre.set(...at.centre)
     this.turn.copy(at.turn)
     this.ears = at.ears
     this.air = air
     this.carried = carried
+    this.mach = mach
+    this.heading = heading
     const { deep, body, near } = engineMix(power)
     for (const emitter of this.engines) {
-      const away = this.move(emitter, dt)
+      const away = this.move(emitter, air, dt)
       const t = Math.min(1, Math.max(0, away / FAR - 0.5))
       const far = t * t * (3 - 2 * t)
       const levels: Record<string, number> = { 'engine-deep': deep, 'engine-body': body * (1 - far), 'engine-far': body * far, [engine]: near * (1 - far) }
@@ -130,13 +147,42 @@ export class CraftSound {
       }
     }
     for (const emitter of this.airs) {
-      this.move(emitter, dt)
-      for (const [name, { gain }] of emitter.loops) this.mixer.glide(gain.gain, name === airSound ? rush * emitter.share : 0, 0.08)
+      // The pressure that makes the rush already counts how thin the air is.
+      this.move(emitter, 1, dt)
+      for (const [name, { gain }] of emitter.loops) this.mixer.glide(gain.gain, name === airSound ? rush * (1 + strain) * emitter.share : 0, 0.08)
     }
     for (const hit of this.hits) this.aim(hit)
     // Watching from far off, you are hardly aboard.
-    const away = this.centre.distanceTo(new Vector3(...at.ears))
-    this.mixer.glide(this.hull.gain, carried ? (hull * 100) / Math.max(100, away) : 0, 0.1)
+    const aboard = carried ? 100 / Math.max(100, this.centre.distanceTo(new Vector3(...at.ears))) : 0
+    this.mixer.glide(this.hull.gain, hull * aboard, 0.1)
+    // Thin air cannot shake a craft, however fast it goes.
+    const shaking = Math.max(transonicShake(mach), strain) * Math.min(1, rush * 3)
+    this.mixer.glide(this.shake.gain.gain, shaking * aboard, 0.1)
+    this.breakBarrier()
+    const strained = strain * Math.min(1, rush * 3) > (this.strained ? 0.2 : 0.5)
+    if (strained && !this.strained) this.strike([{ file: 'hull-creak', at: [0, 0, 0], after: 0, rate: 1, volume: 0.7 }])
+    this.strained = strained
+  }
+
+  /** One boom as the barrier is passed: aboard by speed, and for a bystander as the cone sweeps over. */
+  private breakBarrier() {
+    const reached = this.mach > 1 && (this.carried || this.reaching(this.centre) > 0.5)
+    const clear = this.carried ? this.mach < 0.95 : !reached
+    if (reached && this.boomReady) {
+      this.boomReady = false
+      if (this.air > THINNEST_BOOM) this.boom()
+    } else if (clear) this.boomReady = true
+  }
+
+  /** From no direction: a shock wave washes over everything at once. */
+  private boom() {
+    this.mixer.once(this.buffers.get('sonic-boom')!, this.mixer.effects, heard(0, this.air).gain)
+  }
+
+  /** How much of what sounds here gets to the ears, 0–1. */
+  private reaching(place: Vector3) {
+    const [x, y, z] = this.ears
+    return insideCone([x - place.x, y - place.y, z - place.z], this.heading, this.mach)
   }
 
   /** Plays many noises, each from its own part. */
@@ -145,14 +191,15 @@ export class CraftSound {
     for (const { file, at, after, rate, volume } of hits) {
       const buffer = this.buffers.get(file)
       if (!buffer) continue
-      const { gain, cutoff, delay } = heard(this.place(at).distanceTo(new Vector3(...this.ears)), this.air)
+      const place = this.place(at)
+      const { gain, cutoff, delay } = heard(place.distanceTo(new Vector3(...this.ears)), this.air)
       const source = context.createBufferSource()
       source.buffer = buffer
       source.playbackRate.value = rate
       const level = context.createGain()
       level.gain.value = volume
       const open = context.createGain()
-      open.gain.value = gain
+      open.gain.value = gain * this.reaching(place)
       const dull = context.createBiquadFilter()
       dull.type = 'lowpass'
       dull.frequency.value = cutoff
@@ -187,10 +234,11 @@ export class CraftSound {
     ;[x, y, z].forEach((value, i) => (now ? (params[i].value = value) : this.mixer.glide(params[i], value)))
   }
 
-  private move({ at, sound }: Emitter, dt: number) {
+  private move({ at, sound }: Emitter, air: number, dt: number) {
     const place = this.place(at)
     sound.falloff = this.falloff
-    sound.update(place.toArray(), this.ears, this.air, dt, this.carried)
+    sound.reaching = this.reaching(place)
+    sound.update(place.toArray(), this.ears, air, dt, this.carried)
     return place.distanceTo(new Vector3(...this.ears))
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { airAt, airRush, engineMix, heard, nextDelay, voiceLevel } from '../hearing'
+import { airAt, airRush, engineMix, heard, insideCone, nextDelay, sideStrain, transonicShake, voiceLevel } from '../hearing'
 
 describe('hearing', () => {
   it('arrives late and dull from far away', () => {
@@ -28,6 +28,27 @@ describe('hearing', () => {
     expect(airRush(0)).toBe(0)
     expect(airRush(20000)).toBeGreaterThan(0.5)
     expect(airRush(500000)).toBe(1)
+  })
+
+  it('shakes around the speed of sound only', () => {
+    expect([0.5, 0.8, 1, 1.2, 3].map(transonicShake)).toEqual([0, expect.closeTo(0), 1, expect.closeTo(0), 0])
+  })
+
+  it('shakes a light craft more than a heavy one', () => {
+    expect(sideStrain(20000, 10000)).toBeGreaterThan(sideStrain(20000, 100000))
+    expect(sideStrain(0, 10000)).toBe(0)
+    expect(sideStrain(1e9, 10000)).toBe(1)
+  })
+
+  it('leaves the sound behind when faster than it', () => {
+    const up = [0, 1, 0] as const
+    expect(insideCone([0, 50, 0], up, 0.9)).toBe(1)
+    expect(insideCone([0, 50, 0], up, 1.5)).toBe(0)
+    expect(insideCone([0, -50, 0], up, 1.5)).toBe(1)
+    // At Mach 2 the cone opens 30 degrees to each side.
+    const at = (degrees: number) => [Math.sin((degrees * Math.PI) / 180), -Math.cos((degrees * Math.PI) / 180), 0] as const
+    expect(insideCone(at(20), up, 2)).toBe(1)
+    expect(insideCone(at(40), up, 2)).toBe(0)
   })
 
   it('always plays the first voice, and all of them at full intensity', () => {
