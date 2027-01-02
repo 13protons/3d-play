@@ -68,6 +68,24 @@ def build():
     steering()
 
 
+def build_far():
+    """For distant views: only what shows in the outline. The rest is in the texture."""
+    turned([(.002, 0), (1.47, 0), (1.47, -.3), (1.44, -.2), (.002, -.2)], 'white', sides=40)
+    for n in range(6):
+        turn = Matrix.Rotation(TAU * (n + .5) / 6, 4, 'Z')
+        rod(turn @ Vector((1.34, 0, -.2)), turn @ Vector((.17, 0, -.74)), .06, 'primer', 8)
+    turned([(.2, -.62), (.2, -.94), (.49, -1.17), (.49, -1.43), (CHAMBER, -1.6), (THROAT, THROAT_Z), (.62, -2.85), (EXIT, EXIT_Z)],
+           'tubes', sides=24)
+    turned([(EXIT, EXIT_Z), (THROAT, THROAT_Z)], 'sooty_tubes', sides=24)
+    turned([(.002, 0), (.2, 0), (.2, -.9), (.002, -.93)], 'cast', shaft(.45), 12)
+    for y in (.78, -.17):
+        rod((1.02, y, -.2), (1.02, y, -1.22), .1, 'steel', 12)
+    rod((1.02, -.66, -1.15), (1.02, -.66, -3.55), .135, 'hot_steel', 12)
+    for turn in (1.9, 3.95):
+        place = Matrix.Rotation(turn, 4, 'Z')
+        rod(place @ Vector((1.26, 0, -.3)), place @ Vector((.42, 0, -1.78)), .05, 'black', 8)
+
+
 def frame():
     """What the tank stands on: a ribbed ring, closed by a plate, on struts."""
     turned([(.002, -.03), (1.44, -.03), (1.44, 0), (1.47, 0), (1.47, -.3), (1.44, -.3), (1.44, -.2)], 'white', sides=96, cuts=4)

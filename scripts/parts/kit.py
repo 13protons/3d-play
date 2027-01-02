@@ -361,7 +361,7 @@ def use_gpu(scene):
         pass  # Not a Mac: the processor gives the same picture, later.
 
 
-def join(name):
+def join(name, smooth=32):
     """Makes one object of all shapes so far."""
     bpy.ops.object.select_all(action='DESELECT')
     for ob in _shapes:
@@ -370,7 +370,7 @@ def join(name):
     bpy.ops.object.join()
     _shapes.clear()
     ob.name = ob.data.name = name
-    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(50 if light else 32))
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth))
     return ob
 
 
@@ -401,8 +401,10 @@ def _laid_over(base, detail):
     return both / np.maximum(np.linalg.norm(both, axis=1, keepdims=True), 1e-6)
 
 
-def finish(full, ob, length, radius, texture, folder):
-    """Bakes the looks of the full model into one set of textures for the light one, and writes that and its size."""
+def finish(full, ob, length, radius, texture, folder, far=False):
+    """Bakes the looks of the full model into one set of textures for the light one, and writes that and its size.
+
+    The far one gets no normals: relief smaller than a pixel would only shimmer."""
     name = ob.name
     scene = bpy.context.scene
     use_gpu(scene)
@@ -412,7 +414,7 @@ def finish(full, ob, length, radius, texture, folder):
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', margin_method='FRACTION', margin=3 / texture, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
-    ripples = _ripples(ob, texture)
+    ripples = None if far else _ripples(ob, texture)
     # It only says where to look, and must not shade what it takes the looks of.
     for ray in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter', 'shadow'):
         setattr(ob, f'visible_{ray}', False)
@@ -426,7 +428,10 @@ def finish(full, ob, length, radius, texture, folder):
     ob.data.polygons.foreach_set('material_index', [0] * len(ob.data.polygons))
 
     images = _images(texture)
+    kept = ('color', 'surface') if far else ('color', 'normal', 'surface')
     for kind, bake, samples in (('color', 'EMIT', 16), ('surface', 'EMIT', 8), ('normal', 'NORMAL', 16), ('shade', 'AO', 128)):
+        if kind == 'normal' and far:
+            continue
         target.image = images[kind]
         for slot in full.data.materials:
             out, shader, glow, color, surface = BAKES[slot.name]
@@ -443,35 +448,39 @@ def finish(full, ob, length, radius, texture, folder):
                 for link in shader.inputs['Normal'].links:
                     links.remove(link)  # That is in the ripples.
         scene.cycles.samples = samples
-        bpy.ops.object.bake(type=bake, margin=6, use_selected_to_active=True, cage_extrusion=.065, max_ray_distance=.13)
+        bpy.ops.object.bake(type=bake, margin=6, use_selected_to_active=True, cage_extrusion=.12 if far else .065,
+                            max_ray_distance=.3 if far else .13)
     # One picture holds shade, roughness and metal, as glTF wants it.
     pixels = {k: np.empty(texture * texture * 4, np.float32) for k in ('surface', 'shade')}
     for k, v in pixels.items():
         images[k].pixels.foreach_get(v)
     pixels['surface'][0::4] = pixels['shade'][0::4]
     images['surface'].pixels.foreach_set(pixels['surface'])
-    shape = np.empty(texture * texture * 4, np.float32)
-    images['normal'].pixels.foreach_get(shape)
-    shape = shape.reshape(-1, 4)
-    shape[:, :3] = _laid_over(shape[:, :3] * 2 - 1, ripples) / 2 + .5
-    images['normal'].pixels.foreach_set(shape.ravel())
-    for k in ('color', 'normal', 'surface'):
-        if k != 'normal':
+    if not far:
+        shape = np.empty(texture * texture * 4, np.float32)
+        images['normal'].pixels.foreach_get(shape)
+        shape = shape.reshape(-1, 4)
+        shape[:, :3] = _laid_over(shape[:, :3] * 2 - 1, ripples) / 2 + .5
+        images['normal'].pixels.foreach_set(shape.ravel())
+    for k in kept:
+        if k != 'normal' and not far:
             images[k].scale(texture // 2, texture // 2)  # Only the normals need it all.
         images[k].pack()
 
     final = bpy.data.materials.new(name)
     final.use_nodes = True
+    final.use_backface_culling = True  # Else the inside of a thin wall shows through it from afar.
     nodes, links = final.node_tree.nodes, final.node_tree.links
     shader = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
     seen = {}
-    for k in ('color', 'normal', 'surface'):
+    for k in kept:
         seen[k] = nodes.new('ShaderNodeTexImage')
         seen[k].image = images[k]
     links.new(seen['color'].outputs[0], shader.inputs['Base Color'])
-    bump = nodes.new('ShaderNodeNormalMap')
-    links.new(seen['normal'].outputs[0], bump.inputs['Color'])
-    links.new(bump.outputs[0], shader.inputs['Normal'])
+    if not far:
+        bump = nodes.new('ShaderNodeNormalMap')
+        links.new(seen['normal'].outputs[0], bump.inputs['Color'])
+        links.new(bump.outputs[0], shader.inputs['Normal'])
     split = nodes.new('ShaderNodeSeparateColor')
     links.new(seen['surface'].outputs[0], split.inputs[0])
     links.new(split.outputs[1], shader.inputs['Roughness'])
@@ -493,6 +502,7 @@ def finish(full, ob, length, radius, texture, folder):
     path = os.path.join(folder, f'{name}.glb')
     bpy.data.objects.remove(full)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=False, export_image_format='WEBP', export_image_quality=88)
-    with open(os.path.join(folder, f'{name}.params.json'), 'w') as f:
-        f.write(json.dumps({'radius': radius, 'length': length}, indent=2) + '\n')
+    if not far:
+        with open(os.path.join(folder, f'{name}.params.json'), 'w') as f:
+            f.write(json.dumps({'radius': radius, 'length': length}, indent=2) + '\n')
     print('BUILT', name, sum(len(p.vertices) - 2 for p in ob.data.polygons), 'triangles,', round(os.path.getsize(path) / 1e6, 2), 'MB')

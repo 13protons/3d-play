@@ -14,7 +14,7 @@ function isPartId(value: string | null): value is PartId {
 }
 
 /** Models made by scripts/parts in Blender. Nothing to adjust here, only to look at. */
-const KIT_IDS = ['booster-engine']
+const KIT_IDS = ['booster-engine', 'booster-engine-far']
 
 export function PartsSandboxPage() {
   const [search] = useSearchParams()
