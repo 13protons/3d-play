@@ -216,6 +216,11 @@ export class VehicleStructure {
     }
   }
 
+  /** Radians each firing engine that can swing is swung by now. */
+  get swungEngines(): [instanceId: string, angles: [number, number]][] {
+    return this.engines.filter((e) => e.gimbalRange > 0).map(({ instanceId }) => [instanceId, this.gimbals.get(instanceId) ?? [0, 0]])
+  }
+
   /** Net thrust with the firing engines gimbaled as they are now. */
   netThrustBodyGimbaled(throttle: number, centerOfMass: Vec3, pressureRatio = 0): ThrustResult {
     let [force, torque]: Vec3[] = [[0, 0, 0], [0, 0, 0]]

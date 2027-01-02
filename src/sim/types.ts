@@ -204,6 +204,8 @@ export type VehicleWorkerOutbound =
       angularVelocity: [number, number, number]
       attitudeTargetKind: AttitudeTarget['kind']
       surfaceState: 'flying' | 'landed' | 'crashed'
+      /** Flying by its engine, but too weakly to leave the ground. */
+      heldUp?: boolean
       groundClearance?: number
       reactionWheelTorque?: [number, number, number]
       commandedTorque?: [number, number, number]
@@ -227,10 +229,14 @@ export type VehicleWorkerOutbound =
       mach?: number
       /** Radians between the nose and the way the craft moves through the air. */
       windAngle?: number
+      /** Unit vector of the way the craft moves through the air, in the world frame. */
+      airDirection?: [number, number, number]
       /** Whether the loads come from the craft's measured shape, not from simple drag. */
       airMeasured?: boolean
       /** Radians each fin is turned by, by part. */
       finAngles?: [instanceId: string, angle: number][]
+      /** Radians each firing engine is swung by about the body's X and Y, by part. */
+      gimbalAngles?: [instanceId: string, angles: [number, number]][]
       /** Center of pressure (body frame) — debug, for the stability arm. */
       centerOfPressure?: [number, number, number]
       /** Body-frame point the firing stage's engines push at together. */

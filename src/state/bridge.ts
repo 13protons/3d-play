@@ -244,6 +244,7 @@ export async function startSimWithScenario(scenario: {
         reliefTexture: render.reliefTexture as string | undefined,
         emissive: (render.emissive as boolean) ?? false,
         minimumLight: (render.minimumLight as number | undefined) ?? 0,
+        airHeight: (def.atmosphere as VehicleWorkerAtmosphere | undefined)?.maxAltitude,
         atmosphereRender: def.atmosphereRender as AtmosphereRenderConfig | undefined,
         hasTerrain: def.terrain !== undefined,
       }
@@ -450,6 +451,7 @@ export async function startSimWithScenario(scenario: {
           angularVelocity: msg.angularVelocity,
           attitudeTargetKind: msg.attitudeTargetKind,
           surfaceState: msg.surfaceState,
+          heldUp: msg.heldUp,
           groundClearance: msg.groundClearance,
           reactionWheelTorque: msg.reactionWheelTorque,
           commandedTorque: msg.commandedTorque,
@@ -471,8 +473,10 @@ export async function startSimWithScenario(scenario: {
           dynamicPressure: msg.dynamicPressure,
           mach: msg.mach,
           windAngle: msg.windAngle,
+          airDirection: msg.airDirection,
           airMeasured: msg.airMeasured,
           finAngles: msg.finAngles,
+          gimbalAngles: msg.gimbalAngles,
         }
         vehicleControl = control
         useTrajectoriesStore.getState().setVehicleControl(msg.id, control)
@@ -752,7 +756,8 @@ function flushCommands(): void {
   for (const cmd of commands) {
     if (cmd.type === 'set-warp') {
       warpTarget = null
-      applyWarp(cmd.rate)
+      // Starting a warp cuts the engine, so one that runs already is left alone.
+      if (cmd.rate !== warpRate) applyWarp(cmd.rate)
     }
     if (cmd.type === 'warp-to') warpTarget = cmd.targetTime
     if (cmd.type === 'set-throttle' && vehicleWorker) {

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Scene } from '../render/Scene'
 import { VehicleScene } from '../render/VehicleScene'
 import { closeGround } from '../render/terrain/closeGround'
+import { FlightSound } from '../render/FlightSound'
 import { HUD } from '../ui/HUD'
 import { MissionPanel } from '../ui/MissionPanel'
 import { useInputStore } from '../state/input'
@@ -10,6 +11,7 @@ import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
 import { pauseSim, resumeSim, stopSim } from '../state/bridge'
 import { nextWarpRate, prevWarpRate } from '../sim/warp'
+import { playInterface, playTimeSpeed } from '../ui/interfaceSounds'
 import {
   adjustThrottle,
   reactionWheelTorqueForKeys,
@@ -110,7 +112,7 @@ export function Flight() {
       }
       if (isPressOnButton(e)) return
       if (!shouldProcessFlightControlKey({ paused: pausedRef.current, key: e.key })) return
-      const { warpRate, simTime } = useTrajectoriesStore.getState()
+      const { warpRate, maxWarpRate, simTime } = useTrajectoriesStore.getState()
       if (e.repeat) return
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -121,22 +123,23 @@ export function Flight() {
         })
         return
       }
-      if (e.key === ']') {
-        useInputStore
-          .getState()
-          .push({ type: 'set-warp', rate: nextWarpRate(warpRate), simTime })
-      }
-      if (e.key === '[') {
-        useInputStore
-          .getState()
-          .push({ type: 'set-warp', rate: prevWarpRate(warpRate), simTime })
+      if (e.key === ']' || e.key === '[') {
+        const rate = e.key === ']' ? nextWarpRate(warpRate) : prevWarpRate(warpRate)
+        const denied = rate === warpRate || rate > maxWarpRate
+        if (denied) playInterface('denied')
+        // Sent even then, as any press ends an automatic warp.
+        useInputStore.getState().push({ type: 'set-warp', rate: denied ? warpRate : rate, simTime })
       }
       if (e.key === 'm' || e.key === 'M') {
+        playInterface('press')
         useModeStore.getState().toggleView()
       }
       if (e.key === 't' || e.key === 'T') {
         const firstVehicle = Object.values(useTrajectoriesStore.getState().vehicles)[0]
-        if (firstVehicle) useAutopilotStore.getState().toggleMode(firstVehicle.id, 'damp')
+        if (firstVehicle) {
+          playInterface('press')
+          useAutopilotStore.getState().toggleMode(firstVehicle.id, 'damp')
+        }
       }
       if (e.key === ' ') {
         // Fire the next stage (no-op in the worker if nothing is left to drop).
@@ -174,11 +177,16 @@ export function Flight() {
     function handleMouseUp() {
       dropButtonFocus(document.activeElement as HTMLElement | null)
     }
+    // By the rate itself, as the game also slows time on its own. A reset between flights is no change of speed.
+    const stopWarpSounds = useTrajectoriesStore.subscribe((now, before) => {
+      if (now.warpRate !== before.warpRate && now.vehicles === before.vehicles) playTimeSpeed(now.warpRate, before.warpRate)
+    })
     window.addEventListener('mouseup', handleMouseUp)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
     window.addEventListener('blur', releaseHeldControls)
     return () => {
+      stopWarpSounds()
       window.removeEventListener('mouseup', handleMouseUp)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
@@ -206,7 +214,9 @@ export function Flight() {
       }}>
         <Scene />
       </div>
-      <VehicleScene />
+      <VehicleScene>
+        <FlightSound paused={paused} />
+      </VehicleScene>
       <HUD />
       {/* A router reload re-runs the mission loader from a clean slate. */}
       <MissionPanel onRetry={() => navigate(0)} onExit={exitFlight} />

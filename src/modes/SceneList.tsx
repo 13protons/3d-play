@@ -176,7 +176,8 @@ function downloadJson(filename: string, text: string) {
 }
 
 const page: React.CSSProperties = {
-  minHeight: '100vh',
+  height: '100vh',
+  overflowY: 'auto',
   background: '#0a0a12',
   color: 'white',
   fontFamily: 'monospace',

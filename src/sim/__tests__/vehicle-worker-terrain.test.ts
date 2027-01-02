@@ -258,6 +258,7 @@ describe('on ground with relief', () => {
     throttle(0.02)
     while (Math.abs(dot(speed(), up)) > 0.01) advance(1 / 60)
     expect(surfaceState()).toBe('flying')
+    expect(lastControls().heldUp).toBe(true)
     expect(drawnOff(1 / 60)).toBeLessThan(0.01)
   })
 

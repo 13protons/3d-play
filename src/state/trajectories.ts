@@ -14,6 +14,8 @@ export interface VehicleControlMeta {
   angularVelocity: [number, number, number]
   attitudeTargetKind: AttitudeTarget['kind']
   surfaceState: 'flying' | 'landed' | 'crashed'
+  /** Flying by its engine, but too weakly to leave the ground. */
+  heldUp?: boolean
   /** Height of the tracked point above the base, metres; 0 for a point-mass craft. */
   groundClearance?: number
   reactionWheelTorque?: [number, number, number]
@@ -39,10 +41,14 @@ export interface VehicleControlMeta {
   mach?: number
   /** Radians between the nose and the way the craft moves through the air. */
   windAngle?: number
+  /** Unit vector of the way the craft moves through the air, in the world frame. */
+  airDirection?: [number, number, number]
   /** Whether the loads come from the craft's measured shape, not from simple drag. */
   airMeasured?: boolean
   /** Radians each fin is turned by, by part. */
   finAngles?: [instanceId: string, angle: number][]
+  /** Radians each firing engine is swung by about the body's X and Y, by part. */
+  gimbalAngles?: [instanceId: string, angles: [number, number]][]
 }
 
 /**
@@ -96,6 +102,8 @@ export interface BodyMeta {
   reliefTexture?: string
   emissive: boolean
   minimumLight: number
+  /** Height of the top of the air, in metres; absent where there is none. */
+  airHeight?: number
   /** Present only for bodies whose plugin bundle links an atmosphere asset. */
   atmosphereRender?: AtmosphereRenderConfig
   /** Whether its manifest describes terrain; such ground is lit as dust without air over it. */

@@ -237,6 +237,7 @@ describe('steering parts', () => {
     const one = craft()
     one.moveGimbals(1, 0, 0.1)
     expect(lean(one)).toBeCloseTo(1, 6)
+    expect(one.swungEngines).toEqual([['engine', [expect.closeTo(DEGREE), 0]]])
     one.moveGimbals(1, 0, 10)
     expect(lean(one)).toBeCloseTo(5, 6)
     one.moveGimbals(0, 0, 0.2)

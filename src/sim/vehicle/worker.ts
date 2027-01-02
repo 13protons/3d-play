@@ -157,6 +157,7 @@ function emitControls(): void {
     angularVelocity,
     attitudeTargetKind: attitudeTarget.kind,
     surfaceState: surfaceContact.type,
+    heldUp,
     groundClearance: structure?.groundClearance(),
     reactionWheelTorque: attitude?.reactionWheelTorque,
     commandedTorque,
@@ -172,6 +173,7 @@ function emitControls(): void {
     aeroForceWorld: airLoads && shouldEmitAeroForce(airLoads.forceWorld) ? airLoads.forceWorld : undefined,
     ...(airLoads && airLoads.diagnostics.density > 0 && airReadings(airLoads)),
     finAngles: structure?.turnedFins.map((angle, i): [string, number] => [structure!.fins[i].instanceId, angle]),
+    gimbalAngles: structure?.swungEngines,
     currentStage: structure?.currentStage,
     canStage: structure?.canStage(),
     stages: structure?.stageSummaries(),
@@ -192,6 +194,7 @@ function airReadings({ diagnostics: { dynamicPressure, mach, speed, relativeAirV
     dynamicPressure,
     mach,
     windAngle: speed > 0 ? Math.acos(Math.max(-1, Math.min(1, vec3Dot(nose, relativeAirVelocityWorld) / speed))) : 0,
+    airDirection: speed > 0 ? vec3Scale(relativeAirVelocityWorld, 1 / speed) : undefined,
     airMeasured: model === 'measured',
   }
 }

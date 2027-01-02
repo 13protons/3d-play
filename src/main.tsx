@@ -2,6 +2,9 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App.tsx'
 import './index.css'
+import { startInterfaceSounds } from './ui/interfaceSounds'
+
+startInterfaceSounds()
 
 // No StrictMode: its dev-mode double-mount tears down and re-creates every GPU
 // resource on load, and three's WebGPU backend intermittently keeps destroyed
