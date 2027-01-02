@@ -142,9 +142,20 @@ interface Craft {
   heldUp: boolean
   /** What the air did in the last step; null on the ground. */
   airLoads: AeroForceOutput | null
+  /** The craft it fell off, if it is a dropped piece. It shares that one's ground. */
+  droppedFrom: Craft | null
+  /** Metres between its base and the ground while it stands on a piece that it dropped there. */
+  perch: number
 }
 
 const crafts = new Map<string, Craft>()
+
+const MOST_DEBRIS = 4
+/** Metres. A stage is then less than a pixel. */
+const DEBRIS_RANGE = 30_000
+let dropped = 0
+
+const clearanceOf = (craft: Craft) => (craft.structure?.groundClearance() ?? 0) + craft.perch
 
 /** rad/s */
 const NEARLY_STILL = 0.05
@@ -172,7 +183,7 @@ function emitControls(craft: Craft): void {
     attitudeTargetKind: craft.attitudeTarget.kind,
     surfaceState: craft.surfaceContact.type,
     heldUp: craft.heldUp,
-    groundClearance: craft.structure?.groundClearance(),
+    groundClearance: craft.structure && clearanceOf(craft),
     reactionWheelTorque: craft.attitude?.reactionWheelTorque,
     commandedTorque: craft.commandedTorque,
     mass: craft.resources?.mass,
@@ -189,7 +200,7 @@ function emitControls(craft: Craft): void {
     finAngles: craft.structure?.turnedFins.map((angle, i): [string, number] => [craft.structure!.fins[i].instanceId, angle]),
     gimbalAngles: craft.structure?.swungEngines,
     currentStage: craft.structure?.currentStage,
-    canStage: craft.structure?.canStage(),
+    canStage: craft.structure?.canStage() && craft.surfaceContact.type !== 'crashed',
     stages: craft.structure?.stageSummaries(),
     // Body-frame CoM so the renderer can pivot the craft about it (it shifts as
     // fuel burns and jumps on staging). The tracked trajectory point is the CoM.
@@ -275,6 +286,8 @@ function createCraft(init: VehicleInit, bodyCurves: TrajectoryCurve[], bodyGroun
     squareAt: 0,
     heldUp: false,
     airLoads: null,
+    droppedFrom: null,
+    perch: 0,
   }
 
   // Build the structural model. An authored part tree wins; otherwise, a
@@ -328,11 +341,11 @@ function createCraft(init: VehicleInit, bodyCurves: TrajectoryCurve[], bodyGroun
     }
     // Rest the craft on its base, not its tracked CoM: the contact sphere is the
     // body radius plus the vehicle's ground clearance (CoM-to-base height).
-    const contactRadius = parentSurface.radius + (craft.structure?.groundClearance() ?? 0)
+    const contactRadius = parentSurface.radius + (clearanceOf(craft))
     const relief = craft.reliefs.get(craft.parentId)
     if (relief) {
       const start = toGroundState(relief, relativePosition, relativeVelocity, craft.simTime)
-      craft.footing = startFooting(relief, start, craft.structure?.groundClearance() ?? 0, LANDING_SPEED_THRESHOLD)
+      craft.footing = startFooting(relief, start, clearanceOf(craft), LANDING_SPEED_THRESHOLD)
       if (craft.footing) {
         const type = tooFast(start.velocity, craft.footing.normal, LANDING_SPEED_THRESHOLD) ? 'crashed' : 'landed'
         craft.surfaceContact = { type, surfaceNormal: fromBodyFixed(craft.footing.normal, relief.spin, craft.simTime) }
@@ -377,6 +390,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     bodySois = msg.bodySois ?? []
     warpRate = 1
     crafts.clear()
+    dropped = 0
     for (const vehicle of msg.vehicles) crafts.set(vehicle.id, createCraft(vehicle, msg.bodyCurves, msg.bodyGround ?? []))
     postMessage({
       type: 'vehicle-trajectories',
@@ -390,6 +404,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
   if (msg.type === 'set-warp') {
     warpRate = msg.rate
     for (const craft of crafts.values()) {
+      if (craft.droppedFrom) continue
       let changedControls = false
       if (shouldStabilizeAngularVelocityForWarp(msg.rate)) {
         craft.angularVelocity = [0, 0, 0]
@@ -409,14 +424,16 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
   if (msg.type === 'advance') {
     const moved = [...crafts.values()].filter((craft) => craft.simTime < msg.targetTime)
     const burnDeltaV: Record<string, number> = {}
-    const curves = [...crafts.values()].map((craft) => {
+    const flown = [...crafts.values()].map((craft) => {
       const { curve, delivered } = advanceCraft(craft, msg)
       if (delivered !== undefined) burnDeltaV[craft.id] = delivered
       return curve
     })
+    forgetDebris()
+    const curves = flown.filter(({ id }) => crafts.has(id))
     // All in one message, as its arrival tells the bridge that the advance is done.
     postMessage({ type: 'vehicle-trajectories', simTime: msg.targetTime, curves, burnDeltaV })
-    moved.forEach(emitControls)
+    moved.filter(({ id }) => crafts.has(id)).forEach(emitControls)
   }
 
   const craft = 'id' in msg && crafts.get(msg.id)
@@ -445,26 +462,82 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     craft.attitudeTarget = msg.target
   }
 
-  if (msg.type === 'stage') {
-    if (craft.structure) {
-      const push = craft.structure.separationPush()
-      const before = craft.structure.currentStage
-      const jettisoned = craft.structure.stage()
-      // One that only lights an engine drops nothing.
-      if (craft.structure.currentStage !== before) {
-        // Structural-sync: tell the outside render mirror what was dropped.
-        postMessage({ type: 'vehicle-structure', id: craft.id, jettisoned, currentStage: craft.structure.currentStage })
-        // Mass/fuel readouts change immediately on a clean step boundary.
-        if (craft.resources) {
-          const agg = craft.structure.aggregate()
-          craft.resources = { dryMass: craft.resources.dryMass, fuelMass: craft.structure.totalFuel(), mass: agg.mass }
-          // shortcut: along the nose, turn it with the decoupler once parts can come off sideways.
-          if (craft.surfaceContact.type === 'flying') mat3MulVec(mat3FromQuaternion(craft.orientation), [0, 0, push / agg.mass]).forEach((by, axis) => { craft.stateVec[3 + axis] += by })
-        }
-        emitControls(craft)
-      }
-    }
+  if (msg.type === 'stage') stage(craft)
+}
+
+/** Straight, and a second long: a frame may be drawn past its end before the next advance, and a curve without length would stand still while the planet moves on. */
+const curveUpToNow = (craft: Craft) =>
+  curveSince(craft, craft.simTime - 1, craft.stateVec.map((value, i) => i < 3 ? value - craft.stateVec[i + 3] : value))
+
+/** Ends the current stage. What falls away flies on as craft of its own, pushed off by the decouplers. */
+function stage(craft: Craft): void {
+  const { structure } = craft
+  if (!structure || craft.surfaceContact.type === 'crashed') return
+  const push = structure.separationPush()
+  const before = structure.currentStage
+  const pieces = structure.leavingPieces()
+  const whole = { ...craft, stateVec: new Float64Array(craft.stateVec), centerOfMass: structure.aggregate().centerOfMass }
+  const base = whole.centerOfMass[2] - clearanceOf(craft)
+  const jettisoned = structure.stage()
+  // One that only lights an engine drops nothing.
+  if (structure.currentStage === before) return
+
+  // Each goes on from where its own centre of mass is now, as fast as that moves.
+  const part = (piece: Craft, built: VehicleStructure, impulse: number) => {
+    const { mass, centerOfMass } = built.aggregate()
+    const toWorld = mat3FromQuaternion(whole.orientation)
+    const arm = vec3Sub(centerOfMass, whole.centerOfMass)
+    const flying = craft.surfaceContact.type === 'flying' && !craft.heldUp
+    // shortcut: along the nose, turn it with the decoupler once parts can come off sideways.
+    const kick = vec3Add(vec3Cross(whole.angularVelocity, arm), [0, 0, flying ? impulse / mass : 0])
+    const [position, velocity] = [mat3MulVec(toWorld, arm), mat3MulVec(toWorld, kick)]
+    piece.stateVec = whole.stateVec.map((value, i) => value + (i < 3 ? position[i] : velocity[i - 3]))
+    piece.resources = { dryMass: mass - built.totalFuel(), fuelMass: built.totalFuel(), mass }
+    // shortcut: on the ground every piece goes on standing straight above the craft's one contact point, give each its own once stages can hang at the side.
+    piece.perch = flying ? 0 : Math.max(0, centerOfMass[2] - base - built.groundClearance())
   }
+  // Away from the rest: what was on the nose goes ahead.
+  const restAt = structure.aggregate().centerOfMass[2]
+  const pushes = pieces.map((built) => (built.aggregate().centerOfMass[2] > restAt ? push : -push) / pieces.length)
+  if (jettisoned.length) part(craft, structure, -pushes.reduce((sum, one) => sum + one, 0))
+  const debris = pieces.map((built, i) => {
+    const { inertia } = built.aggregate()
+    const piece: Craft = {
+      ...whole,
+      id: `${craft.id}:dropped-${++dropped}`,
+      structure: built,
+      engine: undefined,
+      attitude: { momentOfInertia: [inertia[0], inertia[4], inertia[8]], reactionWheelTorque: [0, 0, 0] },
+      airTables: new Map(),
+      throttle: 0,
+      steering: [0, 0, 0],
+      attitudeTarget: { kind: 'manual' },
+      heldForward: null,
+      airLoads: null,
+      droppedFrom: craft,
+    }
+    part(piece, built, pushes[i])
+    crafts.set(piece.id, piece)
+    return piece
+  })
+  postMessage({
+    type: 'vehicle-structure',
+    id: craft.id,
+    jettisoned,
+    currentStage: structure.currentStage,
+    debris: debris.map(({ id, structure: built }) => ({ id, parts: built!.activeParts })),
+    curves: [craft, ...debris].map(curveUpToNow),
+  })
+  for (const moved of [craft, ...debris]) emitControls(moved)
+}
+
+/** Lets go of pieces that hit the ground too hard or are out of sight, then of the farthest. */
+function forgetDebris(): void {
+  const away = ({ stateVec: [x, y, z], droppedFrom }: Craft) => Math.hypot(x - droppedFrom!.stateVec[0], y - droppedFrom!.stateVec[1], z - droppedFrom!.stateVec[2])
+  const debris = [...crafts.values()].filter((craft) => craft.droppedFrom).sort((a, b) => away(a) - away(b))
+  const gone = debris.filter((piece, i) => i >= MOST_DEBRIS || piece.surfaceContact.type === 'crashed' || away(piece) > DEBRIS_RANGE).map(({ id }) => id)
+  for (const id of gone) crafts.delete(id)
+  if (gone.length) postMessage({ type: 'debris-gone', ids: gone })
 }
 
 /** Flies one craft to the time asked for. `delivered` is the planned burn's ΔV, if any. */
@@ -489,7 +562,7 @@ function advanceCraft(craft: Craft, msg: Extract<VehicleWorkerInbound, { type: '
   const relief = craft.reliefs.get(craft.parentId)
   const parentCurve = msg.bodyCurves.find((curve) => curve.id === craft.parentId)
   if (parentCurve && (craft.surfaceContact.type !== 'flying' || craft.heldUp)) startState.set(groundBefore(craft, parentCurve, startTime))
-  if (relief && parentCurve) forgetFarGround(relief, groundState(relief, craft.stateVec, parentCurve, craft.simTime).position)
+  if (relief && parentCurve && !craft.droppedFrom) forgetFarGround(relief, groundState(relief, craft.stateVec, parentCurve, craft.simTime).position)
   return { curve: curveSince(craft, startTime, startState), delivered }
 }
 
@@ -619,7 +692,7 @@ function advanceSlice(
     } else if (relief && craft.footing) {
       craft.simTime = targetTime
       // shortcut: a craft that came down on coarse ground stays at that height, place it anew when more than wrecks need it
-      if (craft.footing.unseen) craft.footing = seeFooting(relief, craft.footing, craft.structure?.groundClearance() ?? 0)
+      if (craft.footing.unseen) craft.footing = seeFooting(relief, craft.footing, clearanceOf(craft))
       standOnGround(craft, relief, craft.footing, evaluateCurve(parentCurve, craft.simTime), evaluateCurveVelocity(parentCurve, craft.simTime))
       craft.orientation = rotateOrientationAroundWorldAxis(
         craft.orientation,
@@ -643,7 +716,7 @@ function advanceSlice(
         initialSurfaceNormal: craft.surfaceContact.surfaceNormal,
         parentPosition,
         parentVelocity,
-        parentRadius: parentSurface.radius + (craft.structure?.groundClearance() ?? 0),
+        parentRadius: parentSurface.radius + (clearanceOf(craft)),
         parentAngularVelocity: parentSurface.angularVelocity,
         parentRotationAxis: parentSurface.rotationAxis,
       })
@@ -728,7 +801,7 @@ function advanceSlice(
       end,
       startTime: prevTime,
       endTime: craft.simTime,
-      clearance: craft.structure?.groundClearance() ?? 0,
+      clearance: clearanceOf(craft),
       thrustProducing,
       footing: craft.footing,
       speedThreshold: LANDING_SPEED_THRESHOLD,
@@ -768,7 +841,7 @@ function advanceSlice(
       prevState[2] - previousParentPosition[2],
     ]
     // The base touches when the tracked CoM descends to body radius + clearance.
-    const contactRadius = parentSurface.radius + (craft.structure?.groundClearance() ?? 0)
+    const contactRadius = parentSurface.radius + (clearanceOf(craft))
     const segmentContact = classifySurfaceContactAlongSegment({
       previousRelativePosition,
       currentRelativePosition: relativePosition,
@@ -825,6 +898,8 @@ function advanceSlice(
     }
   }
 
+  // Off the stage that it stood on. Too little thrust leaves it standing there.
+  if (craft.surfaceContact.type === 'flying' && !craft.heldUp) craft.perch = 0
   return burnDeltaV
 }
 
@@ -879,7 +954,7 @@ function placeOnGround(craft: Craft, relief: Relief, state: GroundState, parentP
 
 /** Puts the craft on its footing, rebuilt from the clearance it has now. */
 function standOnGround(craft: Craft, relief: Relief, footing: Footing, parentPosition: Vec3, parentVelocity: Vec3): void {
-  placeOnGround(craft, relief, standingState(footing, craft.structure?.groundClearance() ?? 0), parentPosition, parentVelocity)
+  placeOnGround(craft, relief, standingState(footing, clearanceOf(craft)), parentPosition, parentVelocity)
 }
 
 /** Turns the craft this share of the way to standing square to the ground. */

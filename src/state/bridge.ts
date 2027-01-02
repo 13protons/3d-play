@@ -431,6 +431,8 @@ export async function startSimWithScenario(scenario: {
       { type: 'module' },
     )
 
+    const physics = vehicleWorker
+
     vehicleWorker.onerror = (e) => {
       console.error('The vehicle worker failed:', e.message)
       if (animFrameId !== null) cancelAnimationFrame(animFrameId)
@@ -441,8 +443,7 @@ export async function startSimWithScenario(scenario: {
     vehicleWorker.onmessage = (e: MessageEvent<VehicleWorkerOutbound>) => {
       const msg = e.data
       if (msg.type === 'vehicle-trajectories') {
-        useTrajectoriesStore.getState().mergeCurves(msg.curves)
-        for (const curve of msg.curves) flown.get(curve.id)!.curve = curve
+        takeCurves(msg.curves)
         // Before the next dispatch, which reads how much of the burn is left.
         for (const [id, deltaV] of Object.entries(msg.burnDeltaV)) recordBurn(id, deltaV)
         vehicleState = 'idle'
@@ -454,8 +455,9 @@ export async function startSimWithScenario(scenario: {
         }
       }
       if (msg.type === 'vehicle-controls') {
-        const craft = flown.get(msg.id)!
-        if (msg.parentId !== craft.parentId) changeReferenceBody(craft, msg.parentId)
+        // None for a dropped piece, which only falls.
+        const craft = flown.get(msg.id)
+        if (craft && msg.parentId !== craft.parentId) changeReferenceBody(craft, msg.parentId)
         if (msg.id === useTrajectoriesStore.getState().playerVehicleId) useMissionStore.getState().report(msg.parentId, msg.surfaceState)
         const control: VehicleControlMeta = {
           throttle: msg.throttle,
@@ -490,13 +492,22 @@ export async function startSimWithScenario(scenario: {
           finAngles: msg.finAngles,
           gimbalAngles: msg.gimbalAngles,
         }
-        craft.control = control
+        if (craft) craft.control = control
         useTrajectoriesStore.getState().setVehicleControl(msg.id, control)
       }
       if (msg.type === 'vehicle-structure') {
         // Structural-sync: mirror the worker's staging on the outside tree.
+        takeCurves(msg.curves)
+        const { parts = [], partDefs = [] } = useVehicleStore.getState().models[msg.id] ?? {}
+        for (const piece of msg.debris) {
+          const own = parts.map((part) => ({ ...part, active: piece.parts.includes(part.instanceId) }))
+          useVehicleStore.getState().setVehicleModel(piece.id, { resources: { dryMass: 0, fuelMass: 0 }, parts: own, partDefs })
+          stopMeasuring.push(measureCraft(own, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', id: piece.id, stage, table }, [table.buffer])))
+        }
         useVehicleStore.getState().applyStaging(msg.id, msg.jettisoned)
+        useTrajectoriesStore.setState(({ debris }) => ({ debris: [...debris, ...msg.debris.map(({ id }) => id)] }))
       }
+      if (msg.type === 'debris-gone') useTrajectoriesStore.getState().removeDebris(msg.ids)
     }
 
     for (const { id, parentId } of inits) flown.set(id, { id, parentId, curve: null, control: null, engineOn: false, now: null })
@@ -513,7 +524,6 @@ export async function startSimWithScenario(scenario: {
       ]),
       ...(groundBodies.length > 0 && { bodyGround: bodyGround() }),
     } satisfies VehicleWorkerInbound)
-    const physics = vehicleWorker
     stopMeasuring = inits.flatMap(({ id, parts, partDefs }) => parts && partDefs
       ? measureCraft(parts, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', id, stage, table }, [table.buffer]))
       : [])
@@ -594,6 +604,14 @@ function advanceTo(targetTime: number): boolean {
   orbitalWorker?.postMessage({ type: 'advance', targetTime })
   simTime = targetTime
   return true
+}
+
+function takeCurves(curves: TrajectoryCurve[]): void {
+  useTrajectoriesStore.getState().mergeCurves(curves)
+  for (const curve of curves) {
+    const craft = flown.get(curve.id)
+    if (craft) craft.curve = curve
+  }
 }
 
 const playerCraft = () => flown.get(useTrajectoriesStore.getState().playerVehicleId)
@@ -834,7 +852,7 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   latestOrbitalCurves = []
   closeContact()
   setWaitingForTerrain(false)
-  useTrajectoriesStore.setState({ flightFailed: false })
+  useTrajectoriesStore.setState({ flightFailed: false, debris: [] })
   bodySurfaceMap.clear()
   for (const id of flown.keys()) useOrbitPredictionStore.getState().clearSnapshot(id)
   flown.clear()

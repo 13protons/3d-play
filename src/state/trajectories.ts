@@ -135,6 +135,8 @@ interface TrajectoriesState {
   curves: Record<string, TrajectoryCurve>
   bodies: Record<string, BodyMeta>
   vehicles: Record<string, VehicleMeta>
+  /** Dropped pieces that still fly near the player's craft. Their curves and controls are kept as those of `vehicles`. */
+  debris: string[]
   /** The craft that the player flies; empty while there is none. */
   playerVehicleId: string
   vehicleControls: Record<string, VehicleControlMeta>
@@ -153,6 +155,7 @@ interface TrajectoriesState {
   updateCurves: (curves: TrajectoryCurve[], simTime: number) => void
   /** Merge curves into the store without touching simTime. Used by vehicle worker. */
   mergeCurves: (curves: TrajectoryCurve[]) => void
+  removeDebris: (ids: string[]) => void
   setBodies: (bodies: BodyMeta[]) => void
   setVehicles: (vehicles: VehicleMeta[]) => void
   setVehicleControl: (vehicleId: string, control: VehicleControlMeta) => void
@@ -168,6 +171,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   curves: {},
   bodies: {},
   vehicles: {},
+  debris: [],
   playerVehicleId: '',
   vehicleControls: {},
   simTime: 0,
@@ -194,6 +198,12 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
         updated[curve.id] = curve
       }
       return { curves: updated }
+    }),
+
+  removeDebris: (ids) =>
+    set((state) => {
+      const without = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(id)))
+      return { debris: state.debris.filter((id) => !ids.includes(id)), curves: without(state.curves), vehicleControls: without(state.vehicleControls) }
     }),
 
   setBodies: (bodies) =>
@@ -238,6 +248,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       curves: {},
       bodies: {},
       vehicles: {},
+      debris: [],
       playerVehicleId: '',
       vehicleControls: {},
       simTime: 0,
