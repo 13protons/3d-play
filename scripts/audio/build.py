@@ -188,7 +188,7 @@ def interface():
     tap = {n: read(fetch(f'vsco/{os.path.basename(p)}', VSCO + urllib.parse.quote(p))) for n, p in {
         'click': 'VSCO 1 Percussion/drums/snare/drum2/sfx_click.wav', 'claves': 'Percussion/Claves1_Hit_v1_rr1_Sum.wav',
         'rim': 'Percussion/Snare2-taps_v2_rr1_Sum.wav', 'rim2': 'Percussion/Snare2-taps_v2_rr2_Sum.wav',
-        'drum': 'Percussion/Snare2-HitNS_v1_rr1_Sum.wav', 'bar': 'Percussion/Marimba/Marimba_hit_Outrigger_G4_loud_01.wav'}.items()}
+        'drum': 'Percussion/Snare2-HitNS_v1_rr1_Sum.wav', 'string': 'Keys/Upright Piano/Player_dyn2_rr1_016.wav'}.items()}
     dry = lambda name, by=1, seconds=.02: fade_out(begin(faster(tap[name], by)), seconds)
     write('click-1', mix(.35, (dry('click'), 0, .5)), 96)
     write('click-2', mix(.35, (dry('claves', 1.5, .008), 0, .3), (dry('click', 1.3), 0, .3)), 96)
@@ -199,7 +199,8 @@ def interface():
     write('switch-off', mix(.4, (dry('claves', 1.3, .012), 0, .35), (dry('click', .7), .055, .4)), 96)
     write('confirm', mix(.6, (dry('drum', .6, .05), 0, .5), (dry('click'), 0, .3), (dry('claves', 1.2, .02), .07, .35)), 96)
     write('denied', mix(.5, (dry('drum', .8, .03), 0, .45), (dry('drum', .7, .03), .1, .45)), 96)
-    write('note', mix(1.2, (fade_out(begin(tap['bar']), .35), 0, .5), (dry('click'), 0, .12)), 96)
+    # A low piano string with felt on it: dull and short, so that it marks a speed and sings no tune.
+    write('note', mix(.9, (fade_out(lowpass(begin(tap['string'])[:int(.7 * RATE)], 900), .55), 0, .6), (dry('click'), 0, .15)), 96)
 
 
 # --- The orchestra ------------------------------------------------------------

@@ -4,7 +4,7 @@ import { useCameraStore } from '../state/camera'
 import { useFlybyStore } from '../state/flyby'
 import { useManeuverStore } from '../state/maneuver'
 import { useGraphicsStore } from '../state/graphics'
-import { useSoundStore, VOLUMES } from '../state/sound'
+import { useSoundStore } from '../state/sound'
 import { useModeStore } from '../state/mode'
 import { useAutopilotStore } from '../state/autopilot'
 import { useInputStore } from '../state/input'
@@ -197,7 +197,8 @@ function VolumeButton({ of, label }: { of: 'effects' | 'music'; label: string })
   return (
     <button data-sound="none" onClick={() => {
       cycle(of)
-      playInterface('note', VOLUMES.length - 1 - VOLUMES.indexOf(useSoundStore.getState()[of]))
+      // Afterwards, to be heard at the new volume.
+      playInterface('press')
     }} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
       {label}: {volume === 0 ? 'Off' : `${volume * 100}%`}
     </button>
