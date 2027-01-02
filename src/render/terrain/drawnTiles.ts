@@ -14,9 +14,8 @@ const PAGE = Math.floor(65536 / TILE_VERTICES)
 /** Tiles in the making at a time, which is also the most that can be sent and taken in within a frame. */
 const IN_THE_MAKING = 16
 
-const pageIndex = new BufferAttribute(
-  Uint16Array.from({ length: PAGE * TILE_INDEX.length }, (_, i) =>
-    Math.floor(i / TILE_INDEX.length) * TILE_VERTICES + TILE_INDEX[i % TILE_INDEX.length]), 1)
+const pageIndex = Uint16Array.from({ length: PAGE * TILE_INDEX.length }, (_, i) =>
+  Math.floor(i / TILE_INDEX.length) * TILE_VERTICES + TILE_INDEX[i % TILE_INDEX.length])
 
 /** What the shader needs to draw the tiles; see `placeTiles` in BodyMaterial.tsx. */
 export interface Relief {
@@ -31,6 +30,9 @@ export interface Relief {
 
 /** Tiles to draw together, and the error they were chosen for, which is known if there are any. */
 interface Ground { tiles: TerrainTile[]; maxErrorRadians?: number }
+
+/** `shown` is the slots that its index draws, in that order. */
+interface Page { mesh: Mesh; buffer: InterleavedBuffer; shown: number[] }
 
 interface Built { tile: TerrainTile; slot: number; origin: Vec3; reach: number }
 
@@ -50,7 +52,7 @@ export class DrawnTiles {
   /** Room for the drawn tiles and the next ones. */
   private readonly slots: number
   private readonly build: (tile: TerrainTile, done: (packed: PackedTile | null) => void) => void
-  private readonly pages: { mesh: Mesh; buffer: InterleavedBuffer }[] = []
+  private readonly pages: Page[] = []
   /** Taken from the end, so that few pages are used. */
   private free: number[]
   private readonly built = new Map<string, Built>()
@@ -133,6 +135,7 @@ export class DrawnTiles {
       mesh.visible = buffer.updateRanges.length > 0
       mesh.material = this.group.material!
     }
+    const inView: number[][] = this.pages.map(() => [])
     for (const { tile, slot, origin, reach } of this.drawn) {
       scratch.center.set(...origin).applyMatrix4(toScene)
       // Blending moves the ground by less than the parent's error.
@@ -141,8 +144,9 @@ export class DrawnTiles {
       const { takeover, factor } = parentBlend(tile, distanceToTile(eye, tile.id, this.radius, tile), this.drawnError)
       const { x, y, z } = scratch.center
       values.set([x, y, z, takeover, factor, 1, pictured, stretch], slot * 8)
-      this.pages[Math.floor(slot / PAGE)].mesh.visible = true
+      inView[Math.floor(slot / PAGE)].push(slot % PAGE)
     }
+    this.pages.forEach((page, i) => showSlots(page, inView[i]))
     places.needsUpdate = true
   }
 
@@ -155,8 +159,6 @@ export class DrawnTiles {
     this.built.clear()
     for (const { mesh } of this.pages) {
       this.group.remove(mesh)
-      // Or the index is freed with it, and uploaded again for all the others.
-      mesh.geometry.setIndex(null)
       mesh.geometry.dispose()
     }
     this.pages.length = 0
@@ -191,14 +193,38 @@ export class DrawnTiles {
       geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, size, offset))
       offset += size
     }
-    geometry.setIndex(pageIndex)
+    geometry.setIndex(new BufferAttribute(new Uint16Array(pageIndex.length), 1))
     // The renderer sorts by its middle, which it would work out from all the vertices.
     geometry.boundingSphere = new Sphere()
     const mesh = new Mesh(geometry, this.group.material)
     mesh.frustumCulled = false
     mesh.layers.set(this.layer)
     this.group.add(mesh)
-    this.pages.push({ mesh, buffer })
+    this.pages.push({ mesh, buffer, shown: [] })
+  }
+}
+
+/**
+ * Has a page draw only these slots: the graphics card would work through the vertices of all others to show nothing.
+ * Those it draws already stay where they are in the index, so that little is uploaded while the camera turns.
+ */
+function showSlots(page: Page, slots: number[]): void {
+  const { shown, mesh: { geometry } } = page
+  const index = geometry.index!
+  const size = TILE_INDEX.length
+  if (slots.length) page.mesh.visible = true
+  // Never nothing, which browsers warn about: a triangle out of view costs as little.
+  geometry.setDrawRange(0, Math.max(3, slots.length * size))
+  const wanted = new Set(slots)
+  const drawn = new Set(shown)
+  const toPlace = [...slots.filter((slot) => !drawn.has(slot)), ...shown.slice(slots.length).filter((slot) => wanted.has(slot))]
+  shown.length = Math.min(shown.length, slots.length)
+  for (let i = 0; i < slots.length; i++) {
+    if (wanted.has(shown[i])) continue
+    const slot = shown[i] = toPlace.pop()!
+    ;(index.array as Uint16Array).set(pageIndex.subarray(slot * size, (slot + 1) * size), i * size)
+    index.addUpdateRange(i * size, size)
+    index.needsUpdate = true
   }
 }
 

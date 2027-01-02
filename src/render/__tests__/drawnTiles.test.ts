@@ -7,7 +7,7 @@ import { TerrainClient } from '../../sim/terrain/client'
 import type { TerrainReply, TerrainTile } from '../../sim/terrain/messages'
 import { heightAt, TILE_STRIDE } from '../../sim/terrain/tile'
 import { DrawnTiles, parentBlend } from '../terrain/drawnTiles'
-import { TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
+import { TILE_INDEX, TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
 import type { PackedTile } from '../terrain/tileMesh'
 
 const RADIUS = 1_737_400
@@ -43,7 +43,10 @@ function view() {
       for (const mesh of tiles.group.children as Mesh[]) {
         const position = mesh.geometry.getAttribute('position') as InterleavedBufferAttribute
         const slot = mesh.geometry.getAttribute('slot')
-        for (let vertex = 0; vertex < position.count; vertex += TILE_VERTICES) {
+        const index = mesh.geometry.index!
+        for (let i = 0; i + TILE_INDEX.length <= mesh.geometry.drawRange.count; i += TILE_INDEX.length) {
+          const vertex = index.getX(i) - TILE_INDEX[0]
+          expect(index.getX(i + TILE_INDEX.length - 1)).toBe(vertex + TILE_INDEX[TILE_INDEX.length - 1])
           const key = position.getX(vertex)
           if (key && slot.getX(vertex) >= 0 && places[slot.getX(vertex) * 8 + 5] && mesh.visible) keys.push(key)
         }
@@ -104,6 +107,34 @@ describe('DrawnTiles', () => {
     tiles.show(() => set([]))
     expect(drawn()).toEqual([1])
     expect(drawn(new Matrix4().makeTranslation(1e6, 0, 0))).toEqual([])
+  })
+
+  it('uploads only what changes as tiles come into view and leave it', () => {
+    const { tiles, arrive, drawn } = view()
+    const spread = () => set(range(1, 6))
+    for (let i = 0; i < 2; i++) {
+      tiles.show(spread)
+      arrive()
+    }
+    tiles.show(spread)
+    expect(drawn()).toEqual(range(1, 6))
+    const index = (tiles.group.children[0] as Mesh).geometry.index!
+    const uploads = () => {
+      const count = index.updateRanges.length
+      index.clearUpdateRanges()
+      return count
+    }
+    expect(uploads()).toBe(6)
+    const without = (gone: number[]) => () => set(range(1, 6).filter((key) => !gone.includes(key)))
+    const show = (ground: () => ReturnType<typeof set>) => {
+      tiles.show(ground)
+      tiles.show(ground)
+      return drawn()
+    }
+    expect(show(without([2]))).toEqual([1, 3, 4, 5, 6])
+    expect(uploads()).toBe(1)
+    expect(show(without([1, 2, 3]))).toEqual([4, 5, 6])
+    expect(uploads()).toBeLessThanOrEqual(2)
   })
 
   it('tells the shader how far its ground is stretched, and keeps mountains raised into sight', () => {
