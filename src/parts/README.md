@@ -89,7 +89,8 @@ material, so it holds no metal, roughness or normals.
 
 - **Near:** `launch-pad.glb`, 2,375 triangles, one draw call. One 1K texture for everything, and one of plain concrete
   laid over it in metres.
-- **Far:** `launch-pad-far.glb`, 168 triangles and a 512 texture, from 300 m away.
+- **Far:** `launch-pad-far.glb`, 280 triangles and a 512 texture, from 300 m away. Its tower has solid legs and
+  floors, as pictures of lattice thin out to nothing from afar.
 - The sizes of its concrete repeat `BLOCK` and `SLAB` in `src/sim/terrain/launchPad.ts`: change both together. What
   stands on the deck has no collision. The script stops if anything over the ring comes within 4.75 m of the middle.
 

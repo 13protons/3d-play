@@ -735,6 +735,7 @@ def far_tiles():
         Tile('tower-east', (48, 320), (TOWER.x + LEG + .2, -LEG - .2, DECK), Y, Z, (2 * LEG + .4, tall), 1, 1.5, True),
         Tile('tower-south', (48, 320), (TOWER.x - LEG - .2, -LEG - .2, DECK), X, Z, (2 * LEG + .4, tall), 1, 1.5, True),
         Tile('mast', (40, 224), mast - way * 1.8, way, Z, (3.6, 19), 3, 3, True),
+        Tile('red', (24, 24), (SITES['truss'][0], SITES['truss'][1] + 10, 0), X, Y, (5, 5)),
         Tile('arm', (64, 24), (SITES['truss'][0], 0, 0), X, Y, (6, 1.3), clear=True),
         Tile('tank', (64, 24), TANK + Vector((2, -6.6, -2)), Y, Z, (13.2, 4), 1, 3),
         Tile('cream', (16, 16), TANK + Vector((2, -1, -.5)), Y, Z, (2, 1), 1, 3),
@@ -756,8 +757,13 @@ def far_pad(m):
         if side > 0:
             m.box(end + Vector((.3, .8, 1.1)), (2.5, 2.5, 2.5), 'cream', under=True)
     top = TOWER + Z * (BAY * BAYS)
-    m.sheet([top - X * .25, top + X * .25, top + X * .25 + Z * 3.4, top - X * .25 + Z * 3.4], 'tower-south', ((0, .1), (.08, .1), (.08, .2), (0, .2)))
-    m.sheet([top + Vector((0, -2.6, 3.4)), top + Vector((0, 7.5, 3.4)), top + Vector((0, 7.5, 4.3)), top + Vector((0, -2.6, 4.3))], 'arm')
+    # The pictures of lattice thin out to nothing from afar. These do not, so they hold the shape and the color.
+    for x, y in ((-LEG, -LEG), (LEG, -LEG), (LEG, LEG), (-LEG, LEG)):
+        m.beam(TOWER + Vector((x, y, 0)), top + Vector((x, y, 0)), .6, 'red')
+    for level in range(1, BAYS + 1):
+        m.box(TOWER + Z * level * BAY, (2 * LEG, 2 * LEG, .4), 'red', under=True)
+    m.beam(top, top + Z * 3.4, .5, 'red')
+    m.beam(top + Vector((0, -2.6, 3.8)), top + Vector((0, 7.5, 3.8)), .8, 'red')
     for x, y in MASTS:
         aim = math.atan2(-y, -x)
         for turn in (0, math.pi / 2):
@@ -891,6 +897,7 @@ def main(folder):
     spare = Model(atlas, plain)
     spot = Vector((*SITES['truss'], 0))
     spare.sheet([spot, spot + X * 6, spot + X * 6 + Y * 1.3, spot + Y * 1.3], 'truss')
+    spare.sheet([spot + Y * 10, spot + X * 5 + Y * 10, spot + X * 5 + Y * 15, spot + Y * 15], 'red')
     extra = spare.build('spare')
     extra.data.materials.append(ob.data.materials[0])
     far_atlas = Atlas('pad-far-color', 512, far_tiles(), 64)
