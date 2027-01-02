@@ -32,7 +32,7 @@ import { jointOf } from './burst'
 import { Separation } from './Separation'
 import { Vapor } from './Vapor'
 import { craftHeat, playerHeat, type Heat } from './heat'
-import { buildFlame, burn, FLAME_MIDDLE, flameCandela, flameLight, TUBE, type Flame } from './flame'
+import { burn, FLAME, FLAME_MIDDLE, flameCandela, flameLight, TUBE } from './flame'
 import { nozzleOf } from '../sim/vehicle/nozzle'
 
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
@@ -49,7 +49,7 @@ interface PlacedPart {
   farMeshId?: string
   lamps?: PartLamp[]
   /** Engine geometry when this part has an engine module. */
-  engine?: { module: EngineModule, pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number }, flame: Flame, turned: Quaternion }
+  engine?: { module: EngineModule, pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number }, turned: Quaternion }
   fin?: FinModule
   heat: Heat
 }
@@ -99,7 +99,6 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
                 stage: p.lights ?? p.stage,
                 nozzle: nozzleOf(def),
-                flame: buildFlame(nozzleOf(def).exitRadius),
                 turned: new Quaternion(...quaternionFromMat3(t.rotation)),
               }
             : undefined,
@@ -110,7 +109,6 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   const droppedAt = model?.droppedAt
   const joint = useMemo(() => (parts && droppedAt !== undefined ? jointOf(parts, defs) : null), [parts, defs, droppedAt])
 
-  useEffect(() => () => placed.forEach((p) => p.engine?.flame.material.dispose()), [placed])
   useEffect(() => () => void (flameLight.candela.value = 0), [])
 
   // Engine geometry for the debug overlay (body frame).
@@ -148,7 +146,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     const burning = [...flames.current].filter(([, { engine, mesh }]) => (mesh.visible = lit && engine.stage <= stage))
     heats.update(getSimTime(), controls, new Map(burning.map(([id]) => [id, controls.throttle])))
     for (const [id, { mesh, engine }] of burning) {
-      burn(engine.flame, engine.module, controls.throttle, controls.pressureRatio ?? 0, burning.length === 1)
+      burn(mesh, engine.nozzle.exitRadius, engine.module, controls.throttle, controls.pressureRatio ?? 0, burning.length === 1)
       // Swung about the craft's axes, as the engine pushes (see deflectDirection).
       const [gx, gy] = controls.gimbalAngles?.find(([swung]) => swung === id)?.[1] ?? [0, 0]
       mesh.quaternion.copy(engine.turned).invert().multiply(SWING.setFromEuler(ANGLES.set(gx, gy, 0, 'YXZ'))).multiply(engine.turned)
@@ -195,7 +193,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
                 }}
                 position={[0, 0, p.engine.nozzle.exitZ]}
                 geometry={TUBE}
-                material={p.engine.flame.material}
+                material={FLAME}
                 // Its shader makes it far larger than its geometry says.
                 frustumCulled={false}
                 visible={false}

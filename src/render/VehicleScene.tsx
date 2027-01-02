@@ -33,6 +33,8 @@ import {
 import { lookAround, surroundings } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
 import { FLAME_COLOR, flameLight } from './flame';
+import { Smoke } from './Smoke';
+import { WarmUp } from './WarmUp';
 import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -74,7 +76,8 @@ const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 // any craft, the bell of the lifter with an empty first stage, 17.2 m away. So it can tuck in low and
 // beside the rocket to angle up toward the sky; `orbitOverGround` stops it at the ground.
 // (Orbit-around-the-craft can't fully reach the zenith; this just gets as close as the geometry allows.)
-const VEHICLE_VIEW_MIN_DISTANCE = 18;
+/** From the craft's middle, just outside its hull. */
+const VEHICLE_VIEW_MIN_DISTANCE = 4;
 
 // Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
 // toward the south) and height (along radial-out) from the tracked point — the craft's
@@ -508,6 +511,8 @@ function VehicleSceneContent() {
       <EnableSceneLayers />
       <VehicleMesh />
       <NearbyCraft />
+      <Smoke />
+      <WarmUp />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}

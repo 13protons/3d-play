@@ -1,11 +1,12 @@
+import { Mesh } from 'three'
 import { expect, it } from 'vitest'
 import type { PartInstance } from '../../sim/types'
 import type { PartDefinition } from '../../sim/vehicle/parts'
-import { BURST_LIFE, buildBurst, jointOf } from '../burst'
+import { BURST_LIFE, burst, jointOf } from '../burst'
 
 it('shows from the moment the stages part until the gas is gone, and not when time goes back', () => {
-  const { update } = buildBurst(1.5)
-  expect([-1, 0, 1, BURST_LIFE, 100].map((age) => update(age, 1, 1))).toEqual([false, true, true, false, false])
+  const mesh = new Mesh()
+  expect([-1, 0, 1, BURST_LIFE, 100].map((age) => (burst(mesh, 1.5, age, 1, 1), mesh.visible))).toEqual([false, true, true, false, false])
 })
 
 it('sits at the joint of a piece that was dropped from the side', () => {

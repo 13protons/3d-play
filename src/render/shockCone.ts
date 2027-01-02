@@ -1,10 +1,11 @@
 /** The cloud that stands around a craft near the speed of sound, where the air cools as it bends around a shoulder. */
 import { DoubleSide } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
-import { cameraPosition, cos, modelWorldMatrix, mx_noise_float, select, sin, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl'
+import { cameraPosition, cos, modelWorldMatrix, mx_noise_float, select, sin, time, uv, varying, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import type { VehicleControlMeta } from '../state/trajectories'
 import type { PartRender } from '../sim/vehicle/parts'
+import { ownNumber } from './ownNumber'
 import { glowing, OVER_HAZE } from './overHaze'
 import type { Vec3 } from '../sim/vehicle/mat3'
 
@@ -39,9 +40,9 @@ export function cloudOf({ mach = 0, pressureRatio = 0, windAngle = 0 }: Pick<Veh
   return { density: near * ramp(0.1, 0.3, pressureRatio) * (1 - ramp(0.3, 0.6, windAngle)), reach: 1.5 + 3 * ramp(0.8, 1.1, mach) }
 }
 
-/** For `TUBE`, scaled to the radius of the shoulder, with the tail along -Z. */
-export function buildCone() {
-  const u = { density: uniform(0), reach: uniform(1), sunlight: uniform(0) }
+function buildCone() {
+  const [density, reach, sunlight] = ['density', 'reach', 'sunlight'].map(ownNumber)
+  const u = { density, reach, sunlight }
   const around = uv().x.mul(2 * Math.PI)
   const along = uv().y
   const s = along.div(CONE).min(1)
@@ -64,14 +65,8 @@ export function buildCone() {
   const material = new MeshBasicNodeMaterial({ ...OVER_HAZE, side: DoubleSide, forceSinglePass: true })
   material.positionNode = place
   material.colorNode = glowing(vec3(1, 1, 1).mul(cloud).mul(u.sunlight) as unknown as Node<'vec3'>)
-  return {
-    material,
-    update(controls: VehicleControlMeta, sunlight: number): boolean {
-      const { density, reach } = cloudOf(controls)
-      u.density.value = density
-      u.reach.value = reach
-      u.sunlight.value = sunlight
-      return density > 0
-    },
-  }
+  return material
 }
+
+/** For `TUBE`, scaled to the radius of the shoulder, with the tail along -Z. All such clouds share it. */
+export const CONE_CLOUD = buildCone()

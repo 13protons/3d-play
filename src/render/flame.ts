@@ -1,9 +1,11 @@
 import { BufferAttribute, CylinderGeometry, DoubleSide, Vector3 } from 'three'
+import type { Object3D } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
-import { cameraPosition, cos, float, mix, modelWorldMatrix, mx_noise_float, sin, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl'
+import { cameraPosition, cos, mix, modelWorldMatrix, mx_noise_float, sin, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import type { EngineModule } from '../sim/vehicle/parts'
 import { glowing, OVER_HAZE } from './overHaze'
+import { ownNumber } from './ownNumber'
 import { exhaustOf } from './exhaust'
 
 /** In radii of the bell's mouth, at full throttle in thick air. */
@@ -15,12 +17,17 @@ const RINGS = 33
 export const TUBE = new CylinderGeometry(1, 1, 1, 24, RINGS, true)
 TUBE.setAttribute('uv', new BufferAttribute(TUBE.attributes.uv.array.map((v, i) => (i % 2 ? 1 - v : v)), 2))
 
+/** Gas that fills a wider tube glows less. */
+const mouthShare = (r: Node<'float'>, mouth: Node<'float'>) => mouth.div(r).min(1).pow(1.3)
+
 /**
  * The exhaust of one engine, along -Z from the mouth of its bell. It is a tube whose shader shapes and lights it: bright
  * where one looks through much gas, and nothing at its outline, so that it looks like a body of glowing gas.
  */
-export function buildFlame(mouth: number) {
-  const u = { spread: uniform(0), far: uniform(1), gap: uniform(1), diamonds: uniform(0), length: uniform(1), air: uniform(1), power: uniform(0) }
+function buildFlame() {
+  // What `burn` sets, and the radius of the bell's mouth.
+  const [spread, far, gap, diamonds, length, air, power, mouth] = ['spread', 'far', 'gap', 'diamonds', 'length', 'air', 'power', 'mouth'].map(ownNumber)
+  const u = { spread, far, gap, diamonds, length, air, power }
   const radius = (z: Node<'float'>) => {
     const grown = u.far.sub(1)
     // Towards its final width, starting at the angle it has at the edge; more as it mixes with the air.
@@ -32,8 +39,8 @@ export function buildFlame(mouth: number) {
   const t = uv().y.mul(RINGS).sub(1).div(RINGS - 1).max(0)
   const z = t.pow(1.6).mul(u.length) as unknown as Node<'float'>
   const r = radius(z).mul(uv().y.mul(RINGS).min(1))
-  const slope = radius(z.add(0.1) as unknown as Node<'float'>).sub(radius(z)).div(0.1 * mouth)
-  const place = vec3(cos(around).mul(r), sin(around).mul(r), z.mul(-mouth))
+  const slope = radius(z.add(0.1) as unknown as Node<'float'>).sub(radius(z)).div(mouth.mul(0.1))
+  const place = vec3(cos(around).mul(r), sin(around).mul(r), z.mul(mouth).negate())
   const toCamera = cameraPosition.sub(modelWorldMatrix.mul(vec4(place, 1)).xyz)
   const outward = modelWorldMatrix.mul(vec4(cos(around), sin(around), slope, 0)).xyz
 
@@ -54,9 +61,9 @@ export function buildFlame(mouth: number) {
 
   const body = facing.pow(1.5).mul(share.oneMinus().max(0).pow(1.5)).mul(flicker).mul(mix(1.6, 2.6, u.air.smoothstep(0, 0.25)))
   const core = aside.div(share.oneMinus().max(0.01)).smoothstep(0, 0.75).oneMinus().mul(down.div(9).negate().exp()).mul(3)
-  // Each diamond is a short double cone on the axis, half a gap after the last squeeze.
+  // Each diamond is a soft brighter knot on the axis, half a gap after the last squeeze. Mixing with the air soon blurs them away.
   const fromDiamond = down.div(u.gap).fract().sub(0.5).abs()
-  const diamond = aside.div(0.75).add(fromDiamond.div(0.28)).smoothstep(0.3, 1).oneMinus().mul(down.div(u.gap).mul(-0.35).exp()).mul(u.diamonds).mul(share.oneMinus()).mul(8)
+  const diamond = aside.div(0.8).pow(2).add(fromDiamond.div(0.42).pow(2)).smoothstep(0, 1).oneMinus().mul(down.div(u.gap).mul(-0.8).exp()).mul(u.diamonds).mul(share.oneMinus()).mul(3.5)
 
   // In air it burns on with soot, which glows orange; above it only the hot gas is left, pale and soon gone.
   const edge = mix(vec3(0.5, 0.6, 1), vec3(1, 0.36, 0.08), u.air.smoothstep(0, 0.25))
@@ -66,24 +73,25 @@ export function buildFlame(mouth: number) {
   const material = new MeshBasicNodeMaterial({ ...OVER_HAZE, side: DoubleSide, forceSinglePass: true })
   material.positionNode = place
   material.colorNode = glowing(light.mul(thin).mul(u.power).mul(0.5) as unknown as Node<'vec3'>)
-  return { material, u }
+  return material
 }
 
-/** Gas that fills a wider tube glows less. */
-const mouthShare = (r: Node<'float'>, mouth: number) => float(mouth).div(r).min(1).pow(1.3)
+/** For `TUBE`. All flames share it. */
+export const FLAME = buildFlame()
 
-export type Flame = ReturnType<typeof buildFlame>
-
-/** Sets a flame for this moment. `alone`: no other engine burns beside it, whose shocks would cross its own. */
-export function burn({ u }: Flame, engine: EngineModule, throttle: number, air: number, alone: boolean): void {
+/** Sets the flame that a mesh shows for this moment. `mouth`: radius of its bell's. `alone`: no other engine burns beside it, whose shocks would cross its own. */
+export function burn({ userData }: Object3D, mouth: number, engine: EngineModule, throttle: number, air: number, alone: boolean): void {
   const { spread, farRadius, diamondGap, diamonds } = exhaustOf(engine, throttle, air)
-  u.spread.value = spread
-  u.far.value = farRadius
-  u.gap.value = diamondGap
-  u.diamonds.value = alone ? diamonds : 0
-  u.length.value = LENGTH * throttle ** 0.7 * Math.max(1, farRadius) ** 0.6
-  u.air.value = Math.min(1, air)
-  u.power.value = 0.4 + 0.6 * throttle
+  Object.assign(userData, {
+    mouth,
+    spread,
+    far: farRadius,
+    gap: diamondGap,
+    diamonds: alone ? diamonds : 0,
+    length: LENGTH * throttle ** 0.7 * Math.max(1, farRadius) ** 0.6,
+    air: Math.min(1, air),
+    power: 0.4 + 0.6 * throttle,
+  })
 }
 
 /**

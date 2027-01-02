@@ -1,11 +1,13 @@
 /** What is seen where two stages part: a flash, a ring of gas blown outward, and sparks. */
 import { BufferAttribute, InstancedBufferGeometry, Quaternion, Vector3 } from 'three'
+import type { Object3D } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
-import { cameraProjectionMatrix, cameraViewMatrix, cos, float, hash, instanceIndex, mix, modelWorldMatrix, positionGeometry, sin, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
+import { cameraProjectionMatrix, cameraViewMatrix, cos, float, hash, instanceIndex, mix, modelWorldMatrix, positionGeometry, sin, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import type { PartInstance } from '../sim/types'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
 import { mat3MulVec, vec3Add, type Vec3 } from '../sim/vehicle/mat3'
+import { ownNumber } from './ownNumber'
 import { glowing, OVER_HAZE } from './overHaze'
 import type { PartDefinition } from '../sim/vehicle/parts'
 
@@ -13,9 +15,9 @@ const [GAS, SPARKS] = [36, 24]
 /** Seconds of the simulation. */
 export const BURST_LIFE = 2.5
 
-const square = new InstancedBufferGeometry()
-square.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)).setIndex([0, 1, 2, 0, 2, 3])
-square.instanceCount = 1 + GAS + SPARKS
+export const BURST_SQUARES = new InstancedBufferGeometry()
+BURST_SQUARES.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)).setIndex([0, 1, 2, 0, 2, 3])
+BURST_SQUARES.instanceCount = 1 + GAS + SPARKS
 
 /** Where a dropped piece was joined to the craft, and which way that faces, in the axes of its parts. */
 export function jointOf(parts: PartInstance[], defs: ReadonlyMap<string, PartDefinition>): { at: Vec3; turn: Quaternion; radius: number } | null {
@@ -32,9 +34,9 @@ export function jointOf(parts: PartInstance[], defs: ReadonlyMap<string, PartDef
   }
 }
 
-/** In the plane of the joint, which is `radius` metres wide from its middle. */
-export function buildBurst(radius: number) {
-  const u = { age: uniform(0), air: uniform(0), sunlight: uniform(1) }
+function buildBurst() {
+  const [age, air, sunlight, radius] = ['age', 'air', 'sunlight', 'radius'].map(ownNumber)
+  const u = { age, air, sunlight }
   const index = float(instanceIndex)
   // 1 for the one kind of square that each is for, and 0 for the others. No `select`, as three.js then works out shared
   // values inside one branch and misses them in the other.
@@ -49,11 +51,11 @@ export function buildBurst(radius: number) {
   const drag = u.air.mul(mix(5, 1.5, spark)).add(0.01)
   const gone = drag.mul(u.age).negate().exp().oneMinus().div(drag).mul(speed)
   const way = vec3(cos(around), sin(around), random(2).sub(0.5).mul(0.9))
-  const place = way.mul(gone).add(vec3(cos(around), sin(around), 0).mul(0.8 * radius)).mul(flash.oneMinus())
+  const place = way.mul(gone).add(vec3(cos(around), sin(around), 0).mul(radius.mul(0.8))).mul(flash.oneMinus())
 
   const lives = flash.mul(0.22).add(spark.mul(random(3).mul(0.9).add(0.5))).add(gas.mul(mix(1, BURST_LIFE, u.air.mul(2).min(1))).mul(random(3).mul(0.4).add(0.6)))
   const left = u.age.div(lives).oneMinus().max(0)
-  const width = flash.mul(radius * 2.6).add(spark.mul(0.07)).add(gas.mul(gone.mul(0.45).add(0.35)))
+  const width = flash.mul(radius).mul(2.6).add(spark.mul(0.07)).add(gas.mul(gone.mul(0.45).add(0.35)))
   const corner = positionGeometry.xy
   const material = new MeshBasicNodeMaterial({ ...OVER_HAZE })
   material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(modelWorldMatrix.mul(vec4(place, 1))).add(vec4(vec2(corner).mul(width).mul(left.sign()), 0, 0)))
@@ -67,15 +69,14 @@ export function buildBurst(radius: number) {
   )
   material.colorNode = glowing(light.mul(soft.mul(soft)) as unknown as Node<'vec3'>)
 
-  return {
-    geometry: square,
-    material,
-    /** Whether there is still something to see, `age` seconds after the stages parted. */
-    update(age: number, air: number, sunlight: number): boolean {
-      u.age.value = age
-      u.air.value = Math.min(1, air)
-      u.sunlight.value = sunlight
-      return age >= 0 && age < BURST_LIFE
-    },
-  }
+  return material
+}
+
+/** For `BURST_SQUARES`, in the plane of the joint. All bursts share it. */
+export const BURST = buildBurst()
+
+/** Sets the burst that a mesh shows, `age` seconds after the stages parted, where they were joined `radius` metres wide from the middle. */
+export function burst(mesh: Object3D, radius: number, age: number, air: number, sunlight: number): void {
+  Object.assign(mesh.userData, { radius, age, air: Math.min(1, air), sunlight })
+  mesh.visible = age >= 0 && age < BURST_LIFE
 }

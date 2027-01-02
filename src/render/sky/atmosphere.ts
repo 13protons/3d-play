@@ -228,12 +228,15 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
   L *= exposure;
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
   // Flames and lamps, whose brightness is what alpha has over 1 (see overHaze.ts). The haze leaves them alone.
-  let glow = scene.rgb * clamp((scene.a - 1.0) / max(dot(scene.rgb, lum), 1e-5), 0.0, 1.0);
+  var glow = scene.rgb * clamp((scene.a - 1.0) / max(dot(scene.rgb, lum), 1e-5), 0.0, 1.0);
+  // Under 1 it is how much still shows of what is behind smoke, which the haze leaves alone too, and of the air there.
+  let clear = min(scene.a, 1.0);
+  if (depth <= 0.0) { glow = mix(glow, scene.rgb, smoothstep(0.0, 0.02, 1.0 - clear)); } else { glow = max(glow, scene.rgb * (1.0 - clear)); }
   var color = scene.rgb - glow;
   if (depth <= 0.0) {
     // Only stars live here. The eye can't pick them out against a bright sky.
     color *= exp(-60.0 * dot(L, lum)) * select(1.0, 0.0, ground);
-    return vec4<f32>(color * T + L + glow, 1.0);
+    return vec4<f32>(color * T + L * clear + glow, 1.0);
   }
   let d = near * far / (near + depth * (far - near)) * rayLen * 0.001;
   let span = aSpan(h, mu, ground);
@@ -255,7 +258,7 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
     // would draw the planet's horizon across it.
     color *= mix(tint, vec3<f32>(1.0), smoothstep(0.5 * A_H, A_H, hp));
   }
-  return vec4<f32>(color * T + L + glow, 1.0);
+  return vec4<f32>(color * T + L * clear + glow, 1.0);
 }`
 
 /** Texels of the sky view to one of its blurred copy, which the craft's dull surfaces reflect. */
