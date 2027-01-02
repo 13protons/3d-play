@@ -45,6 +45,8 @@ export interface VehicleModelInput {
   /** Optional multi-part tree (authored in the scenario). */
   parts?: PartInstance[]
   partDefs?: [id: string, def: PartDefinition][]
+  /** When it fell off another craft, in simulation time. */
+  droppedAt?: number
 }
 
 export interface VehicleModel {
@@ -59,6 +61,8 @@ export interface VehicleModel {
    */
   parts?: PartInstance[]
   partDefs?: [id: string, def: PartDefinition][]
+  /** When it fell off another craft, in simulation time. */
+  droppedAt?: number
 }
 
 interface VehicleState {
@@ -85,6 +89,7 @@ export const useVehicleStore = create<VehicleState>((set) => ({
         aero: model.aero,
         parts: model.parts,
         partDefs: model.partDefs,
+        droppedAt: model.droppedAt,
       },
     },
   })),

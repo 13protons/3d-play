@@ -28,6 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
 import { Glow } from './Glow'
+import { Separation } from './Separation'
 import { Vapor } from './Vapor'
 import { bellAim, craftHeat, type Heat } from './heat'
 import { buildFlame, burn, FLAME_MIDDLE, flameCandela, flameLight, TUBE, type Flame } from './flame'
@@ -199,6 +200,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           </group>
         ))}
         <Vapor vehicleId={vehicleId} parts={placed} />
+        {model?.droppedAt !== undefined && placed.length > 0 && <Separation vehicleId={vehicleId} parts={placed} />}
       </group>
       {showDebug && (
         <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />
