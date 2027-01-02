@@ -10,15 +10,15 @@
  * / CoM-pivoted / vehicle-layer group, so its markers line up with the craft.
  */
 
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, DoubleSide, Matrix4, Quaternion, Sprite } from 'three'
+import { Euler, Matrix4, Quaternion, Sprite } from 'three'
 import type { Group, Mesh } from 'three'
 import { useVehicleStore } from '../state/vehicle'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
-import type { FinModule, PartDefinition, PartLamp, PartRender } from '../sim/vehicle/parts'
+import type { EngineModule, FinModule, PartDefinition, PartLamp, PartRender } from '../sim/vehicle/parts'
 import { type Mat3, type Vec3, mat3MulVec, vec3Add } from '../sim/vehicle/mat3'
 import { RENDER_LAYERS } from './renderLayers'
 import { reflectSurroundings } from './surroundings'
@@ -28,13 +28,13 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
 import { Glow } from './Glow'
-import { createPlumeTexture } from './plume'
+import { buildFlame, burn, FLAME_MIDDLE, flameCandela, flameLight, TUBE, type Flame } from './flame'
 import { nozzleOf } from '../sim/vehicle/nozzle'
 
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
 
-const PLUME_TEXTURE = createPlumeTexture()
-
+const SWING = new Quaternion()
+const ANGLES = new Euler()
 
 interface PlacedPart {
   instanceId: string
@@ -45,7 +45,7 @@ interface PlacedPart {
   farMeshId?: string
   lamps?: PartLamp[]
   /** Engine geometry when this part has an engine module. */
-  engine?: { pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number } }
+  engine?: { module: EngineModule, pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number }, flame: Flame, turned: Quaternion }
   fin?: FinModule
 }
 
@@ -53,7 +53,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   countRender('Vessel')
   const groupRef = useRef<Group>(null)
   const comRef = useRef<Group>(null)
-  const flames = useRef<Map<string, { mesh: Mesh, stage: number }>>(new Map())
+  const flames = useRef<Map<string, { mesh: Mesh, engine: NonNullable<PlacedPart['engine']> }>>(new Map())
   const fins = useRef(new Map<string, Mesh>())
   const model = useVehicleStore((s) => s.models[vehicleId])
   const showDebug = useModeStore((s) => s.showRotationAxes)
@@ -83,16 +83,22 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           fin: def.modules.find((m) => m.kind === 'fin'),
           engine: engineMod && engineMod.kind === 'engine'
             ? {
+                module: engineMod,
                 pushesAt: vec3Add(t.position, mat3MulVec(t.rotation, engineMod.position ?? [0, 0, 0])),
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
                 stage: p.lights ?? p.stage,
                 nozzle: nozzleOf(def),
+                flame: buildFlame(nozzleOf(def).exitRadius),
+                turned: new Quaternion(...quaternionFromMat3(t.rotation)),
               }
             : undefined,
         }
       })
       .filter((p): p is PlacedPart => p !== null)
   }, [parts, defs])
+
+  useEffect(() => () => placed.forEach((p) => p.engine?.flame.material.dispose()), [placed])
+  useEffect(() => () => void (flameLight.candela.value = 0), [])
 
   // Engine geometry for the debug overlay (body frame).
   const debugEngines = useMemo<DebugEngine[]>(
@@ -121,15 +127,23 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     // An engine burns from the stage it lights in, while the throttle is up.
     // shortcut: shown until it is dropped even if its own section is dry while others burn; have the worker name the firing ones once sections can hang side by side.
     const stage = controls.currentStage ?? 0
-    const lit = controls.throttle > 0
+    const lit = controls.throttle > 0 && controls.currentThrust !== 0 && controls.surfaceState !== 'crashed'
     for (const [id, angle] of controls.finAngles ?? []) {
       const fin = fins.current.get(id)
       if (fin) fin.rotation.x = angle
     }
-    for (const f of flames.current.values()) {
-      f.mesh.visible = lit && f.stage <= stage
-      f.mesh.layers.set(RENDER_LAYERS.plume)
+    const burning = [...flames.current].filter(([, { engine, mesh }]) => (mesh.visible = lit && engine.stage <= stage))
+    for (const [id, { mesh, engine }] of burning) {
+      mesh.layers.set(RENDER_LAYERS.plume)
+      burn(engine.flame, engine.module, controls.throttle, controls.pressureRatio ?? 0, burning.length === 1)
+      // Swung about the craft's axes, as the engine pushes (see deflectDirection).
+      const [gx, gy] = controls.gimbalAngles?.find(([swung]) => swung === id)?.[1] ?? [0, 0]
+      mesh.quaternion.copy(engine.turned).invert().multiply(SWING.setFromEuler(ANGLES.set(gx, gy, 0, 'YXZ'))).multiply(engine.turned)
     }
+    if (vehicleId !== useTrajectoriesStore.getState().playerVehicleId) return
+    flameLight.candela.value = burning.reduce((sum, [, { engine }]) => sum + flameCandela(engine.nozzle.exitRadius, controls.throttle), 0)
+    burning[0]?.[1].mesh.localToWorld(flameLight.at.value.set(0, 0, 0))
+    burning[0]?.[1].mesh.localToWorld(flameLight.middle.set(0, 0, -FLAME_MIDDLE))
   })
 
   if (!parts) return null
@@ -159,32 +173,20 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             ) : (
               <PartModel meshId={p.meshId} farMeshId={p.farMeshId} render={p.render} />
             )}
-            {p.engine && (() => {
-              const { exitZ, exitRadius } = p.engine.nozzle
-              const plumeLen = (p.render.radius ?? 1.5) * 3
-              return (
-                <mesh
-                  ref={(m) => {
-                    if (m) flames.current.set(p.instanceId, { mesh: m, stage: p.engine!.stage })
-                    else flames.current.delete(p.instanceId)
-                  }}
-                  position={[0, 0, exitZ - plumeLen / 2]}
-                  rotation={[-Math.PI / 2, 0, 0]}
-                  visible={false}
-                >
-                  <coneGeometry args={[exitRadius, plumeLen, 20, 1, true]} />
-                  <meshBasicMaterial
-                    map={PLUME_TEXTURE}
-                    color="#ffd0a0"
-                    transparent
-                    // The flame pass compares this depth with the scene's.
-                    depthWrite
-                    blending={AdditiveBlending}
-                    side={DoubleSide}
-                  />
-                </mesh>
-              )
-            })()}
+            {p.engine && (
+              <mesh
+                ref={(m) => {
+                  if (m) flames.current.set(p.instanceId, { mesh: m, engine: p.engine! })
+                  else flames.current.delete(p.instanceId)
+                }}
+                position={[0, 0, p.engine.nozzle.exitZ]}
+                geometry={TUBE}
+                material={p.engine.flame.material}
+                // Its shader makes it far larger than its geometry says.
+                frustumCulled={false}
+                visible={false}
+              />
+            )}
           </group>
         ))}
       </group>
