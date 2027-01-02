@@ -52,6 +52,8 @@ export interface TerrainInterest {
   maxTiles: number
   /** True for the view, whose unseen ground stays coarse; false for contact. The server serves those with false first. */
   cullBeyondHorizon: boolean
+  /** Served after all others: ground of a craft that the clock does not wait for. */
+  last?: boolean
   /** How many times its height the ground is drawn, which shows more of it over the horizon; 1 if absent. */
   stretch?: number
 }

@@ -74,7 +74,7 @@ describe('ground of the invented Earth', () => {
         held.add(buildTile(ground, id, null))
       }
     }
-    const relief = { held, radius: RADIUS, spin: { rotationPhase: 0, angularVelocity: 0, axialTilt: 0 } }
+    const relief = { held, radius: RADIUS, lowest: -11_000, spin: { rotationPhase: 0, angularVelocity: 0, axialTilt: 0 } }
     const fly = (start: Vec3, end: Vec3, seconds: number) => {
       const velocity = end.map((value, k) => (value - start[k]) / seconds) as Vec3
       return meetGround(relief, {

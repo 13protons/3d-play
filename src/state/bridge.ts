@@ -26,9 +26,9 @@ import {
   startingGround,
   type Craft,
 } from './contactGround'
-import type { PartInstance, PlannedBurn, SectorPosition, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources } from '../sim/types'
+import type { PartInstance, PlannedBurn, SectorPosition, VehicleAero, VehicleAttitude, VehicleEngine, VehicleInit, VehicleResources } from '../sim/types'
 import type { BodyResolveMeta } from '../data/sceneDraft'
-import type { TrajectoryCurve } from '../sim/types'
+import type { TrajectoryCurve, VehicleWorkerInbound, VehicleWorkerOutbound } from '../sim/types'
 import type { PartDefinition } from '../sim/vehicle/parts'
 import { G } from '../sim/constants'
 import { computeAttitudeTarget } from '../sim/autopilot'
@@ -47,7 +47,7 @@ import {
 
 let orbitalWorker: Worker | null = null
 let vehicleWorker: Worker | null = null
-let stopMeasuring: (() => void) | null = null
+let stopMeasuring: (() => void)[] = []
 let animFrameId: number | null = null
 // Changes on every start and stop, so a start still loading can tell it is no longer wanted.
 let currentRun = 0
@@ -129,15 +129,18 @@ interface BodySurfaceInfo {
 }
 const bodySurfaceMap = new Map<string, BodySurfaceInfo>()
 
-// Active vehicle (for autopilot dispatch)
-let activeVehicleId: string | null = null
-let activeVehicleParentId: string | null = null
-
-// The craft as its worker last described it; not from the store, which may still show the last run.
-let vehicleCurve: TrajectoryCurve | null = null
-let vehicleControl: VehicleControlMeta | null = null
-// Whether the engine runs or has been told to. The worker cuts it when warp rises.
-let engineOn = false
+/** A craft as the worker last described it; not from the store, which may still show the last run. */
+interface FlownCraft {
+  id: string
+  parentId: string
+  curve: TrajectoryCurve | null
+  control: VehicleControlMeta | null
+  /** Whether the engine runs or has been told to. The worker cuts it when warp rises. */
+  engineOn: boolean
+  /** Where it is at the start of this frame; null until the worker has answered. */
+  now: Craft | null
+}
+const flown = new Map<string, FlownCraft>()
 
 // Latest orbital curves (forwarded to vehicle worker)
 let latestOrbitalCurves: TrajectoryCurve[] = []
@@ -348,10 +351,9 @@ export async function startSimWithScenario(scenario: {
       id: v.id as string, name: v.name as string, parentId: v.parentId as string, mesh: v.mesh as string,
     }))
     useTrajectoriesStore.getState().setVehicles(vehicleMetas)
-    const firstVehicleId = vehicleMetas[0]?.id
-    if (typeof firstVehicleId === 'string') {
-      useCameraStore.getState().setFollowTarget(firstVehicleId)
-    }
+    const playerVehicleId = vehicleMetas[0].id
+    useTrajectoriesStore.setState({ playerVehicleId })
+    useCameraStore.getState().setFollowTarget(playerVehicleId)
     for (const v of vehicles as Record<string, unknown>[]) {
       if (v.parts && v.partDefs) {
         const partDefs = v.partDefs as [string, PartDefinition][]
@@ -379,40 +381,38 @@ export async function startSimWithScenario(scenario: {
     await orbitalReady
     if (run !== currentRun) return false
 
-    const v = vehicles[0] as {
-      id: string
-      parentId: string
-      position: SectorPosition
-      velocity: [number, number, number]
-    }
-    let vehiclePosition = v.position
-    let vehicleVelocity = v.velocity
-    if (isJplEclipticFrame) {
-      const parentBody = scenario.bodies[v.parentId as string]
-      const parentRawPosition = sectorPositionToVector(parentBody.position)
-      const vehicleRawPosition = sectorPositionToVector(v.position)
-      const localPosition = subtractVector(vehicleRawPosition, parentRawPosition)
-      const parentAppPosition = jplEclipticToAppYUpVector(parentRawPosition)
-      const parentAppVelocity = jplEclipticToAppYUpVector(parentBody.velocity)
-      const localVelocity = subtractVector(v.velocity, parentBody.velocity)
-
-      vehiclePosition = vectorToSectorPosition(addVector(parentAppPosition, localPosition))
-      vehicleVelocity = addVector(parentAppVelocity, localVelocity)
-    }
-
     const groundBodies = bodyMetas.filter((body) => body.hasTerrain)
-    const startsAtGround = groundBodies.some((body) => body.id === v.parentId)
+    const startsAtGround = (parentId: string) => groundBodies.some((body) => body.id === parentId)
     const isCurrent = () => run === currentRun
-    if (startsAtGround) setWaitingForTerrain(true)
-    await openContact(groundBodies.map((body) => ({ id: body.id, gm: body.gm, radius: body.radius, spin: body })), v.parentId, isCurrent)
+    if (vehicleMetas.some((v) => startsAtGround(v.parentId))) setWaitingForTerrain(true)
+    await openContact(groundBodies.map((body) => ({ id: body.id, gm: body.gm, radius: body.radius, spin: body })), vehicleMetas.map((v) => v.parentId), isCurrent)
     if (run !== currentRun) return false
-    const parentCurve = latestOrbitalCurves.find((curve) => curve.id === v.parentId)
-    const { parts, partDefs } = useVehicleStore.getState().models[v.id] ?? {}
-    const clearance = parts && partDefs ? new VehicleStructure(parts, new Map(partDefs)).groundClearance() : 0
-    const groundTiles = startsAtGround && parentCurve
-      ? await startingGround(v.parentId, subtractVector(sectorPositionToVector(vehiclePosition), parentCurve.p1), clearance, isCurrent)
-      : []
-    if (run !== currentRun) return false
+    const inits: VehicleInit[] = []
+    for (const v of vehicles as unknown as VehicleInit[]) {
+      let vehiclePosition = v.position
+      let vehicleVelocity = v.velocity
+      if (isJplEclipticFrame) {
+        const parentBody = scenario.bodies[v.parentId as string]
+        const parentRawPosition = sectorPositionToVector(parentBody.position)
+        const vehicleRawPosition = sectorPositionToVector(v.position)
+        const localPosition = subtractVector(vehicleRawPosition, parentRawPosition)
+        const parentAppPosition = jplEclipticToAppYUpVector(parentRawPosition)
+        const parentAppVelocity = jplEclipticToAppYUpVector(parentBody.velocity)
+        const localVelocity = subtractVector(v.velocity, parentBody.velocity)
+
+        vehiclePosition = vectorToSectorPosition(addVector(parentAppPosition, localPosition))
+        vehicleVelocity = addVector(parentAppVelocity, localVelocity)
+      }
+
+      const parentCurve = latestOrbitalCurves.find((curve) => curve.id === v.parentId)
+      const { resources, engine, attitude, aero, parts, partDefs } = useVehicleStore.getState().models[v.id] ?? {}
+      const clearance = parts && partDefs ? new VehicleStructure(parts, new Map(partDefs)).groundClearance() : 0
+      const groundTiles = startsAtGround(v.parentId) && parentCurve
+        ? await startingGround(v.id, v.parentId, subtractVector(sectorPositionToVector(vehiclePosition), parentCurve.p1), clearance, isCurrent)
+        : []
+      if (run !== currentRun) return false
+      inits.push({ id: v.id, parentId: v.parentId, position: vehiclePosition, velocity: vehicleVelocity, resources, engine, attitude, aero, parts, partDefs, groundTiles })
+    }
     setWaitingForTerrain(false)
 
     vehicleWorker = new Worker(
@@ -427,13 +427,13 @@ export async function startSimWithScenario(scenario: {
       useTrajectoriesStore.setState({ flightFailed: true })
     }
 
-    vehicleWorker.onmessage = (e: MessageEvent) => {
+    vehicleWorker.onmessage = (e: MessageEvent<VehicleWorkerOutbound>) => {
       const msg = e.data
       if (msg.type === 'vehicle-trajectories') {
         useTrajectoriesStore.getState().mergeCurves(msg.curves)
-        vehicleCurve = msg.curves[0]
+        for (const curve of msg.curves) flown.get(curve.id)!.curve = curve
         // Before the next dispatch, which reads how much of the burn is left.
-        if (msg.burnDeltaV !== undefined) recordBurn(msg.burnDeltaV)
+        for (const [id, deltaV] of Object.entries(msg.burnDeltaV)) recordBurn(id, deltaV)
         vehicleState = 'idle'
         // Flush a target queued while the worker was busy (C1: never drop one).
         if (pendingVehicleTarget !== null) {
@@ -443,8 +443,9 @@ export async function startSimWithScenario(scenario: {
         }
       }
       if (msg.type === 'vehicle-controls') {
-        if (msg.parentId !== activeVehicleParentId) changeReferenceBody(msg.parentId)
-        useMissionStore.getState().report(msg.parentId, msg.surfaceState)
+        const craft = flown.get(msg.id)!
+        if (msg.parentId !== craft.parentId) changeReferenceBody(craft, msg.parentId)
+        if (msg.id === useTrajectoriesStore.getState().playerVehicleId) useMissionStore.getState().report(msg.parentId, msg.surfaceState)
         const control: VehicleControlMeta = {
           throttle: msg.throttle,
           orientation: msg.orientation,
@@ -478,7 +479,7 @@ export async function startSimWithScenario(scenario: {
           finAngles: msg.finAngles,
           gimbalAngles: msg.gimbalAngles,
         }
-        vehicleControl = control
+        craft.control = control
         useTrajectoriesStore.getState().setVehicleControl(msg.id, control)
       }
       if (msg.type === 'vehicle-structure') {
@@ -487,12 +488,11 @@ export async function startSimWithScenario(scenario: {
       }
     }
 
-    activeVehicleId = v.id as string
-    activeVehicleParentId = v.parentId as string
+    for (const { id, parentId } of inits) flown.set(id, { id, parentId, curve: null, control: null, engineOn: false, now: null })
 
     vehicleWorker.postMessage({
       type: 'init',
-      vehicle: { id: v.id, parentId: v.parentId, position: vehiclePosition, velocity: vehicleVelocity },
+      vehicles: inits,
       bodyCurves: latestOrbitalCurves,
       bodyGMs,
       bodySurfaces,
@@ -500,16 +500,12 @@ export async function startSimWithScenario(scenario: {
         def.id as string,
         (def.physics as Record<string, unknown>).soiRadius as number | undefined,
       ]),
-      ...(groundBodies.length > 0 && { bodyGround: bodyGround(), groundTiles }),
-      resources: useVehicleStore.getState().models[v.id as string]?.resources,
-      engine: useVehicleStore.getState().models[v.id as string]?.engine,
-      attitude: useVehicleStore.getState().models[v.id as string]?.attitude,
-      aero: useVehicleStore.getState().models[v.id as string]?.aero,
-      parts: useVehicleStore.getState().models[v.id as string]?.parts,
-      partDefs: useVehicleStore.getState().models[v.id as string]?.partDefs,
-    })
+      ...(groundBodies.length > 0 && { bodyGround: bodyGround() }),
+    } satisfies VehicleWorkerInbound)
     const physics = vehicleWorker
-    if (parts && partDefs) stopMeasuring = measureCraft(parts, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', stage, table }, [table.buffer]))
+    stopMeasuring = inits.flatMap(({ id, parts, partDefs }) => parts && partDefs
+      ? measureCraft(parts, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', id, stage, table }, [table.buffer]))
+      : [])
   }
 
   // Start the bridge clock loop
@@ -532,28 +528,31 @@ export async function startSimWithScenario(scenario: {
 
     // Flush input commands (warp changes)
     flushCommands()
-    const craft = craftNow()
     const late = lateBodyGround()
-    const tiles = lookAhead(craft)
-    if (late.length > 0 || tiles.length > 0) vehicleWorker?.postMessage({ type: 'ground', tiles, bodyGround: late })
+    const player = playerCraft()
+    for (const craft of flown.values()) {
+      craft.now = craftNow(craft)
+      const tiles = lookAhead(craft.id, craft.now, craft === player)
+      if (late.length > 0 || tiles.length > 0) vehicleWorker?.postMessage({ type: 'ground', id: craft.id, tiles, bodyGround: late })
+    }
     if (paused) {
       // Editor step-forward: consume a queued one-shot advance even while paused.
       if (pendingStepSeconds > 0 && orbitalWorker && orbitalState === 'idle') {
         const seconds = pendingStepSeconds * stepShare
-        if (advanceTo(simTime + seconds, craft)) {
+        if (advanceTo(simTime + seconds)) {
           pendingStepSeconds -= seconds
           stepShare = 1
         } else {
           stepShare = seconds > 1 / 60 ? stepShare / 2 : 1
         }
       } else if (useTrajectoriesStore.getState().waitingForTerrain) {
-        setWaitingForTerrain(!isWayReady(simTime, craft))
+        setWaitingForTerrain(!isWayReady(simTime))
       }
       return
     }
 
     const wantedRate = warpTarget === null ? warpRate : warpRateToward(warpTarget - simTime)
-    const limit = updateWarpLimit(craft)
+    const limit = updateWarpLimit()
     const rate = warpTarget !== null && now < slowUntil ? 1 : Math.min(wantedRate, limit)
     if (rate !== warpRate) applyWarp(rate)
     if (wantedRate === 1) warpTarget = null
@@ -562,12 +561,12 @@ export async function startSimWithScenario(scenario: {
     if (orbitalWorker && orbitalState === 'idle') {
       // Compute target time, never stepping past an automatic warp's destination
       const targetTime = () => Math.min(simTime + wallDelta * warpRate, warpTarget ?? Infinity)
-      if (warpRate > 1 && !isWayReady(targetTime(), craft)) {
+      if (warpRate > 1 && !isWayReady(targetTime())) {
         // A low, fast pass may need more ground than can be held. 1x needs far less of it.
         slowUntil = now + SLOW_MS
         applyWarp(1)
       }
-      advanceTo(targetTime(), craft)
+      advanceTo(targetTime())
     }
   }
   animFrameId = requestAnimationFrame(loop)
@@ -575,8 +574,8 @@ export async function startSimWithScenario(scenario: {
 }
 
 /** Sends the workers to a time, unless ground on the way there is missing: then the clock waits. */
-function advanceTo(targetTime: number, craft: Craft | null): boolean {
-  const ready = isWayReady(targetTime, craft)
+function advanceTo(targetTime: number): boolean {
+  const ready = isWayReady(targetTime)
   setWaitingForTerrain(!ready)
   if (!ready) return false
   orbitalState = 'busy'
@@ -586,9 +585,12 @@ function advanceTo(targetTime: number, craft: Craft | null): boolean {
   return true
 }
 
-function isWayReady(targetTime: number, craft: Craft | null): boolean {
-  if (!hasGround(activeVehicleParentId)) return true
-  return craft !== null && isGroundReady(craft, targetTime)
+const playerCraft = () => flown.get(useTrajectoriesStore.getState().playerVehicleId)
+
+/** Whether the player's craft has its ground on the way to a time. The clock is the player's: no other craft holds it up. */
+function isWayReady(targetTime: number): boolean {
+  const craft = playerCraft()
+  return !craft || !hasGround(craft.parentId) || (craft.now !== null && isGroundReady(craft.id, craft.now, targetTime))
 }
 
 function setWaitingForTerrain(waiting: boolean): void {
@@ -596,14 +598,14 @@ function setWaitingForTerrain(waiting: boolean): void {
   if (store.waitingForTerrain !== waiting) store.setWaitingForTerrain(waiting)
 }
 
-/** The craft where its worker last left it, relative to its reference body; null until the worker has answered. */
-function craftNow(): Craft | null {
-  const parentCurve = latestOrbitalCurves.find((curve) => curve.id === activeVehicleParentId)
-  if (!vehicleCurve || !vehicleControl || !parentCurve || !activeVehicleParentId) return null
-  const { p1, v1, t1 } = vehicleCurve
-  const { orientation, thrustBody, mass, maxThrust = 0, groundClearance = 0, surfaceState } = vehicleControl
+/** A craft where the worker last left it, relative to its reference body; null until the worker has answered. */
+function craftNow({ parentId, curve, control, engineOn }: FlownCraft): Craft | null {
+  const parentCurve = latestOrbitalCurves.find(({ id }) => id === parentId)
+  if (!curve || !control || !parentCurve) return null
+  const { p1, v1, t1 } = curve
+  const { orientation, thrustBody, mass, maxThrust = 0, groundClearance = 0, surfaceState } = control
   return {
-    bodyId: activeVehicleParentId,
+    bodyId: parentId,
     time: t1,
     position: subtractVector(p1, evaluateCurve(parentCurve, t1)),
     velocity: subtractVector(v1, evaluateCurveVelocity(parentCurve, t1)),
@@ -623,63 +625,70 @@ function dispatchVehicle(targetTime: number): void {
     return
   }
   vehicleState = 'busy'
-  dispatchAutopilotTarget(targetTime)
+  const burns: Record<string, PlannedBurn> = {}
+  for (const craft of flown.values()) {
+    dispatchAutopilotTarget(craft, targetTime)
+    const burn = plannedBurn(craft.id)
+    if (burn) burns[craft.id] = burn
+  }
   vehicleWorker.postMessage({
     type: 'advance',
     targetTime,
     bodyCurves: latestOrbitalCurves,
-    burn: plannedBurn(),
-  })
+    burns,
+    playerId: playerCraft()?.id,
+  } satisfies VehicleWorkerInbound)
 }
 
-/** The burn in progress: a node exists and the craft is holding its direction. */
-function plannedBurn(): PlannedBurn | undefined {
-  if (!activeVehicleId || useAutopilotStore.getState().modes[activeVehicleId] !== 'maneuver') return undefined
+/** A craft's burn in progress: a node exists and the craft is holding its direction. */
+function plannedBurn(id: string): PlannedBurn | undefined {
+  if (useAutopilotStore.getState().modes[id] !== 'maneuver') return undefined
   const { nodes, delivered } = useManeuverStore.getState()
-  const node = nodes[activeVehicleId]
+  const node = nodes[id]
   const direction = node && maneuverBurnDirection(node)
   if (!direction) return undefined
   const total = Math.hypot(node.deltaV.prograde, node.deltaV.normal, node.deltaV.radial)
-  return { direction, remaining: Math.max(0, total - (delivered[activeVehicleId] ?? 0)) }
+  return { direction, remaining: Math.max(0, total - (delivered[id] ?? 0)) }
 }
 
 /** Count delivered ΔV; once the burn is complete, drop the node and hold attitude. */
-function recordBurn(deltaV: number): void {
-  const burn = plannedBurn()
-  if (!activeVehicleId || !burn) return
-  useManeuverStore.getState().deliver(activeVehicleId, deltaV)
+function recordBurn(id: string, deltaV: number): void {
+  const burn = plannedBurn(id)
+  if (!burn) return
+  useManeuverStore.getState().deliver(id, deltaV)
   if (burn.remaining - deltaV > 1e-6) return
-  useManeuverStore.getState().clearNode(activeVehicleId)
-  useAutopilotStore.getState().setMode(activeVehicleId, 'damp')
+  useManeuverStore.getState().clearNode(id)
+  useAutopilotStore.getState().setMode(id, 'damp')
 }
 
 /**
- * The craft crossed into another body's sphere of influence. The planned node
+ * A craft crossed into another body's sphere of influence. The planned node
  * and the predicted orbit were relative to the old body, so they no longer mean
- * anything; warp drops so the crossing isn't missed.
+ * anything; for the player's craft, warp drops so the crossing isn't missed.
  */
-function changeReferenceBody(parentId: string): void {
-  if (!activeVehicleId) return
-  activeVehicleParentId = parentId
+function changeReferenceBody(craft: FlownCraft, parentId: string): void {
+  craft.parentId = parentId
   const store = useTrajectoriesStore.getState()
   store.setVehicles(Object.values(store.vehicles).map((vehicle) =>
-    vehicle.id === activeVehicleId ? { ...vehicle, parentId } : vehicle))
-  useManeuverStore.getState().clearNode(activeVehicleId)
-  useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
+    vehicle.id === craft.id ? { ...vehicle, parentId } : vehicle))
+  useManeuverStore.getState().clearNode(craft.id)
+  useOrbitPredictionStore.getState().clearSnapshot(craft.id)
+  if (craft.id !== store.playerVehicleId) return
   warpTarget = null
   if (warpRate !== 1) applyWarp(1)
 }
 
-/** Fastest warp allowed where the craft is now, published for the HUD. */
-function updateWarpLimit(craft: Craft | null): number {
+/** Fastest warp allowed where the player's craft is now, published for the HUD. */
+function updateWarpLimit(): number {
   const previous = useTrajectoriesStore.getState().maxWarpRate
-  const radius = activeVehicleParentId ? bodySurfaceMap.get(activeVehicleParentId)?.radius : undefined
+  const craft = playerCraft()
+  const radius = craft && bodySurfaceMap.get(craft.parentId)?.radius
   let limit = Infinity
-  if (craft && radius !== undefined) {
-    const { position: [x, y, z], velocity: [vx, vy, vz], flying } = craft
+  if (craft?.now && radius !== undefined) {
+    const { position: [x, y, z], velocity: [vx, vy, vz], flying } = craft.now
     const distance = Math.hypot(x, y, z)
     const descentSpeed = -(x * vx + y * vy + z * vz) / distance
-    limit = maxWarpRate(distance - radius, descentSpeed, flying, highestGround(craft.bodyId))
+    limit = maxWarpRate(distance - radius, descentSpeed, flying, highestGround(craft.parentId))
   }
   if (limit !== previous) useTrajectoriesStore.setState({ maxWarpRate: limit })
   return limit
@@ -687,7 +696,7 @@ function updateWarpLimit(craft: Craft | null): number {
 
 function applyWarp(rate: number): void {
   warpRate = rate
-  if (rate > 1) engineOn = false
+  if (rate > 1) for (const craft of flown.values()) craft.engineOn = false
   useTrajectoriesStore.getState().setWarpRate(rate)
   vehicleWorker?.postMessage({ type: 'set-warp', rate })
 }
@@ -702,8 +711,8 @@ async function loadSavedPartSizes(
   return Object.fromEntries(entries)
 }
 
-function dispatchAutopilotTarget(targetTime: number): void {
-  if (!vehicleWorker || !activeVehicleId || !activeVehicleParentId) return
+function dispatchAutopilotTarget({ id, parentId }: FlownCraft, targetTime: number): void {
+  if (!vehicleWorker) return
 
   // Under warp the worker freezes vehicle attitude, so don't recompute or post
   // seek targets. The autopilot *mode* persists in its store; when warp returns
@@ -711,15 +720,15 @@ function dispatchAutopilotTarget(targetTime: number): void {
   // rather than restoring a stale pre-warp orientation.
   if (shouldStabilizeAngularVelocityForWarp(warpRate)) return
 
-  const mode = useAutopilotStore.getState().modes[activeVehicleId] ?? 'off'
+  const mode = useAutopilotStore.getState().modes[id] ?? 'off'
   const state = useTrajectoriesStore.getState()
-  const vehicleCurve = state.curves[activeVehicleId]
-  const parentCurve = state.curves[activeVehicleParentId]
-  const surface = bodySurfaceMap.get(activeVehicleParentId)
-  const control = state.vehicleControls[activeVehicleId]
+  const vehicleCurve = state.curves[id]
+  const parentCurve = state.curves[parentId]
+  const surface = bodySurfaceMap.get(parentId)
+  const control = state.vehicleControls[id]
 
   if (!vehicleCurve || !parentCurve || !surface) {
-    vehicleWorker.postMessage({ type: 'set-attitude-target', target: { kind: 'manual' } })
+    vehicleWorker.postMessage({ type: 'set-attitude-target', id, target: { kind: 'manual' } })
     return
   }
 
@@ -728,7 +737,7 @@ function dispatchAutopilotTarget(targetTime: number): void {
   const parentPos = evaluateCurve(parentCurve, targetTime)
   const parentVel = evaluateCurveVelocity(parentCurve, targetTime)
 
-  const maneuverNode = useManeuverStore.getState().nodes[activeVehicleId]
+  const maneuverNode = useManeuverStore.getState().nodes[id]
   const target = computeAttitudeTarget(mode, {
     relativePosition: [
       vehiclePos[0] - parentPos[0],
@@ -748,11 +757,12 @@ function dispatchAutopilotTarget(targetTime: number): void {
     maneuverNode,
   })
 
-  vehicleWorker.postMessage({ type: 'set-attitude-target', target })
+  vehicleWorker.postMessage({ type: 'set-attitude-target', id, target })
 }
 
 function flushCommands(): void {
   const commands = useInputStore.getState().drain()
+  const craft = playerCraft()
   for (const cmd of commands) {
     if (cmd.type === 'set-warp') {
       warpTarget = null
@@ -760,23 +770,25 @@ function flushCommands(): void {
       if (cmd.rate !== warpRate) applyWarp(cmd.rate)
     }
     if (cmd.type === 'warp-to') warpTarget = cmd.targetTime
-    if (cmd.type === 'set-throttle' && vehicleWorker) {
-      engineOn = cmd.value > 0
-      vehicleWorker.postMessage({ type: 'set-throttle', value: cmd.value })
+    if (!craft || !vehicleWorker) continue
+    if (cmd.type === 'set-throttle') {
+      craft.engineOn = cmd.value > 0
+      vehicleWorker.postMessage({ type: 'set-throttle', id: craft.id, value: cmd.value })
     }
-    if (cmd.type === 'set-attitude' && vehicleWorker) {
+    if (cmd.type === 'set-attitude') {
       vehicleWorker.postMessage({
         type: 'set-attitude',
+        id: craft.id,
         pitch: cmd.pitch,
         yaw: cmd.yaw,
         roll: cmd.roll,
       })
     }
-    if (cmd.type === 'set-attitude-target' && vehicleWorker) {
-      vehicleWorker.postMessage({ type: 'set-attitude-target', target: cmd.target })
+    if (cmd.type === 'set-attitude-target') {
+      vehicleWorker.postMessage({ type: 'set-attitude-target', id: craft.id, target: cmd.target })
     }
-    if (cmd.type === 'stage' && vehicleWorker) {
-      vehicleWorker.postMessage({ type: 'stage' })
+    if (cmd.type === 'stage') {
+      vehicleWorker.postMessage({ type: 'stage', id: craft.id })
     }
   }
 }
@@ -791,8 +803,8 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
     orbitalWorker.terminate()
     orbitalWorker = null
   }
-  stopMeasuring?.()
-  stopMeasuring = null
+  for (const stop of stopMeasuring) stop()
+  stopMeasuring = []
   if (vehicleWorker) {
     vehicleWorker.terminate()
     vehicleWorker = null
@@ -808,18 +820,14 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   vehicleState = 'idle'
   pendingTargetTime = null
   pendingVehicleTarget = null
-  vehicleCurve = null
-  vehicleControl = null
-  engineOn = false
   latestOrbitalCurves = []
   closeContact()
   setWaitingForTerrain(false)
   useTrajectoriesStore.setState({ flightFailed: false })
   bodySurfaceMap.clear()
-  if (activeVehicleId) useOrbitPredictionStore.getState().clearSnapshot(activeVehicleId)
+  for (const id of flown.keys()) useOrbitPredictionStore.getState().clearSnapshot(id)
+  flown.clear()
   useManeuverStore.getState().reset()
-  activeVehicleId = null
-  activeVehicleParentId = null
   // preserveScene (the editor's restart-on-apply): keep the trajectory store
   // populated so mounted render components survive the restart. A full reset
   // unmounts every body/orbit-line and the resulting mass geometry disposal

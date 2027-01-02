@@ -326,7 +326,7 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
 
   const update = (renderer: WebGPURenderer, camera: Camera) => {
     const store = useTrajectoriesStore.getState()
-    const vehicleId = Object.keys(store.vehicles)[0]
+    const vehicleId = store.playerVehicleId
     const star = Object.values(store.bodies).find((b) => b.emissive)
     if (!vehicleId || !star) return
     const curves = [vehicleId, body.id, star.id].map((id) => store.curves[id])

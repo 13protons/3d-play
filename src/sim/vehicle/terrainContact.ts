@@ -36,10 +36,14 @@ const FORGET_EVERY = 2_000
 export interface Relief {
   held: HeldGround
   radius: number
+  /** Metres over the radius; no ground is lower. */
+  lowest: number
   spin: BodySpin
   /** Where ground was last forgotten. */
   forgotAt?: Vec3
   toldMissing?: boolean
+  /** Whether the clock goes on without this ground, so that lacking it is no error. */
+  mayLack?: boolean
 }
 
 /** Body-fixed; the velocity is over the turning ground. */
@@ -52,6 +56,8 @@ export interface GroundState {
 export interface Footing {
   point: Vec3
   normal: Vec3
+  /** Its finest ground has not come yet: until then this is a guess. */
+  unseen?: boolean
 }
 
 export type GroundOutcome =
@@ -164,6 +170,21 @@ export function meetGround(
   if (tooFast(end.velocity, normal, speedThreshold) || steep) return { type: 'crashed', footing: next, time: endTime }
   if (!thrustProducing) return { type: 'landed', footing: next, time: endTime }
   return heldUp(next, end.velocity, clearance)
+}
+
+/**
+ * A wreck for a craft that fell through before its ground came and is now below all there can be, or null.
+ * Deeper down the air gets too thick to fly through in time, and on its way up again it would pass for a lift-off.
+ */
+export function wreckBelowGround({ radius, lowest }: Relief, { position }: GroundState): Footing | null {
+  if (length(position) > radius + lowest - DEEPEST_LIFT_OFF) return null
+  return { ...upright(vec3Scale(position, radius / length(position))), unseen: true }
+}
+
+/** Moves an unseen footing onto the finest ground that is held there. */
+export function seeFooting(relief: Relief, footing: Footing, clearance: number): Footing {
+  const ground = groundBelow(relief, footing.point)
+  return ground ? { ...upright(ground), unseen: relief.held.ready(ground, liftOver(ground, 1), clearance) === 'missing' } : footing
 }
 
 /** Under power on the ground: only the velocity into it is taken away. */
@@ -293,9 +314,9 @@ function isSteep({ point, normal }: Footing): boolean {
   return vec3Dot(point, normal) < LEVEL_ENOUGH * length(point)
 }
 
-/** The clock should have waited for this ground; the finest held is used instead. */
+/** The finest ground held is used instead. An error only for the player's craft, as the clock should have waited for its ground. */
 function tellMissing(relief: Relief): void {
-  if (relief.toldMissing) return
+  if (relief.toldMissing || relief.mayLack) return
   relief.toldMissing = true
   console.error('Ground under the craft is missing, using the finest that is held')
 }

@@ -33,7 +33,7 @@ export function OrbitMarkers({ vehicleId }: OrbitMarkersProps) {
     const group = groupRef.current
     if (!group || !vehicle) return
     const activeView = useModeStore.getState().activeView
-    group.visible = activeView === 'orbital' && waypoints !== null && !flybyReplacesOrbit(vehicle.parentId)
+    group.visible = activeView === 'orbital' && waypoints !== null && !flybyReplacesOrbit(vehicle)
     if (activeView !== 'orbital') return
 
     const snapshot = useOrbitPredictionStore.getState().snapshots[vehicleId]
@@ -86,6 +86,8 @@ export function OrbitMarkers({ vehicleId }: OrbitMarkersProps) {
 
   const onWaypointClick = (anomaly: number) => (event: ThreeEvent<MouseEvent>) => {
     if (!groupRef.current?.visible) return
+    // The HUD plans burns only for the player's craft.
+    if (vehicleId !== useTrajectoriesStore.getState().playerVehicleId) return
     event.stopPropagation()
     placeManeuverNode(vehicleId, { kind: 'anomaly', anomaly })
   }
