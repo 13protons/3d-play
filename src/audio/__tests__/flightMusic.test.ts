@@ -88,6 +88,10 @@ describe('flight music', () => {
     for (const after of [crashed, landed]) expect(fly([[pad, 1], [climb, 40], [after, 130, 'ends'], [after, 300]])).toHaveLength(3)
   })
 
+  it('takes no dip or turn on the way up for a final approach', () => {
+    expect(fly([[pad, 1], [climb, 310, 'ends'], [falling, 30], [climb, 60], [orbit, 30]])).toEqual(['8 affirmations', '401 clair-de-lune'])
+  })
+
   it('cuts dead for a crash', () => {
     expect(fly([[pad, 1], [climb, 40], [crashed, 60]])).toEqual(['8 affirmations', '41 stop', '48 chopin-prelude-4'])
   })

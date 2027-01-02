@@ -66,6 +66,8 @@ export class MusicDirector {
   /** Seconds until the situation's piece starts; null when none is waiting. */
   private wait: number | null = null
   private launching = false
+  /** From leaving the ground until orbit or beyond: coming down is no return from space yet. */
+  private climbing = false
   private airborne = 0
   private settled = 0
   private unsafe = 0
@@ -111,6 +113,7 @@ export class MusicDirector {
       this.airborne = 0
       this.settled = 0
       this.launching = true
+      this.climbing = true
       this.orbited = null
       if (flight.surface === 'crashed') return first ? null : 'crashed'
       if (situation === 'landed') return 'landed'
@@ -118,6 +121,7 @@ export class MusicDirector {
     }
 
     this.airborne += dt
+    if (flight.orbiting || flight.away) this.climbing = false
     this.settled = flight.burning ? 0 : this.settled + dt
     this.unsafe = flight.orbiting || flight.away ? 0 : this.unsafe + dt
     if (this.launching) {
@@ -134,8 +138,8 @@ export class MusicDirector {
       }
       if (flight.arriving) return null
     }
+    if (flight.secondsToGround < APPROACH && !this.climbing) return 'approach'
     const unfinished = this.sounding || this.wait !== null
-    if (flight.secondsToGround < APPROACH && !(situation === 'liftoff' && unfinished)) return 'approach'
     const settled = this.settled >= SETTLED || first
     if (settled && flight.away) return situation === 'reachedOrbit' && unfinished ? situation : 'coast'
     if (settled && flight.orbiting) return situation === 'reachedOrbit' ? situation : 'orbit'
