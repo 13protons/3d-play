@@ -216,7 +216,7 @@ INSTRUMENTS = {
     'horn': ('Brass/F Horn/sus', 'MOHorn_sus_{}.wav', every('G1_v2_1 A#1_v2_1 D2_v2_1 F2_v2_1 A2_v2_1 C3_v2_1 D4_v1_1 F4_v1_1'), 5, True),
     'harp': ('Strings/Harp', 'KSHarp_{}_mf.wav', every('D2 A2 E3 B3 F4 C5 G5 D6'), 4, False),
     'piano': ('Keys/Upright Piano', 'Player_dyn2_rr1_{}.wav', every('002 004 006 008 010 012 014 016 018 020 022 024 026 028 030 032 034 036'), 5, False),
-    'organ': ('Keys/Organ/Quiet', 'NT5_PedalQuiet_{}_rr1.wav', every('064 067 070 073 076 079 082'), 5, True),
+    'organ': ('Keys/Organ/Quiet', 'NT5_PedalQuiet_{}_rr1.wav', every('064 067 070 073 076 079 082 085 088 091 094'), 5, True),
     'timpani': ('Percussion/Timpani', 'Timpani{}_Hit_v3_rr1_Sum.wav', every('1 2 3 4 5'), 3, False),
 }
 STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}

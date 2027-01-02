@@ -19,6 +19,8 @@ export class Mixer {
   readonly effects = this.context.createGain()
   readonly music = this.context.createGain()
   readonly output = this.context.createGain()
+  /** Dips the middle of the effects, where tunes live, so a roar and music can share the air. */
+  private readonly room = this.context.createBiquadFilter()
   private readonly files = new Map<string, Promise<AudioBuffer>>()
 
   constructor() {
@@ -29,7 +31,10 @@ export class Mixer {
     limiter.ratio.value = 20
     limiter.attack.value = 0.002
     limiter.release.value = 0.2
-    this.effects.connect(this.output)
+    this.room.type = 'peaking'
+    this.room.frequency.value = 350
+    this.room.Q.value = 0.5
+    this.effects.connect(this.room).connect(this.output)
     this.music.connect(this.output)
     this.output.connect(limiter).connect(this.context.destination)
   }
@@ -45,6 +50,11 @@ export class Mixer {
       this.files.set(name, file)
     }
     return file
+  }
+
+  /** @param amount 0 leaves the effects alone, 1 gives music the most room */
+  makeRoom(amount: number) {
+    this.glide(this.room.gain, -8 * amount, 0.8)
   }
 
   glide(param: AudioParam, value: number, seconds = GLIDE) {

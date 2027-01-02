@@ -61,6 +61,8 @@ export class Orchestra {
   private startedAt = 0
   private next = 0
   private intensity = 0
+  /** All the players together, raised when there is a roar to be heard over. */
+  private readonly swell: GainNode
 
   private constructor(mixer: Mixer, samples: Record<Voice, Sample[]>, buffers: Record<Voice, AudioBuffer>) {
     this.mixer = mixer
@@ -71,7 +73,9 @@ export class Orchestra {
     hall.buffer = hallResponse(context)
     const wet = context.createGain()
     wet.gain.value = 0.35
-    hall.connect(wet).connect(mixer.music)
+    this.swell = context.createGain()
+    this.swell.connect(mixer.music)
+    hall.connect(wet).connect(this.swell)
     this.buses = Object.fromEntries(
       Object.entries(VOICES).map(([voice, { pan }]) => {
         const bus = context.createGain()
@@ -79,7 +83,7 @@ export class Orchestra {
         const seat = context.createStereoPanner()
         seat.pan.value = pan
         bus.connect(seat)
-        seat.connect(mixer.music)
+        seat.connect(this.swell)
         seat.connect(hall)
         return [voice, bus]
       }),
@@ -134,8 +138,11 @@ export class Orchestra {
     this.playing.clear()
   }
 
-  setIntensity(intensity: number) {
+  /** @param roar engine power, 0–1: the players rise above it, and it makes room for them */
+  setIntensity(intensity: number, roar = 0) {
     this.intensity = intensity
+    this.mixer.makeRoom(this.timer === undefined ? 0 : roar)
+    this.mixer.glide(this.swell.gain, 1 + 1.2 * roar, 0.8)
     for (const voice of Object.keys(VOICES) as Voice[]) {
       const { joinsAt, volume } = VOICES[voice]
       const level = this.muted.has(voice) ? 0 : voiceLevel(joinsAt, intensity) * volume

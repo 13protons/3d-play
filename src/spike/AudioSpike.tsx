@@ -165,7 +165,7 @@ class Stage {
       if (where) spot.update(where, at.ears, around, dt)
       spot.falloff = s.falloff
     }
-    this.orchestra.setIntensity(s.intensity)
+    this.orchestra.setIntensity(s.intensity, s.throttle)
   }
 
   place(id: number, file: string) {
