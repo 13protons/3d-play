@@ -10,7 +10,7 @@ import { useCameraStore } from '../state/camera'
 import { useModeStore } from '../state/mode'
 import { modelsOn } from '../state/terrain'
 import { useTrajectoriesStore, type BodyMeta } from '../state/trajectories'
-import { spriteWorldSize } from './lod'
+import { projectedRadiusPx, spriteWorldSize } from './lod'
 
 /** Icons are drawn in a square from -1 to 1, with y down. Later kinds are drawn over earlier ones. */
 const KINDS = {
@@ -45,8 +45,11 @@ function makeTexture({ fill, outline, icon }: typeof KINDS[Kind]): CanvasTexture
   return new CanvasTexture(canvas)
 }
 
-/** `placeAt` gives the marker's place at a time, in the frame of the curves, or nothing while it is not known. */
-function MapMarker({ kind, placeAt }: { kind: Kind; placeAt: (time: number) => Vec3 | undefined }) {
+/** Pixels. A body drawn smaller would be hidden by what is marked on it. */
+const LEAST_BODY_RADIUS = 24
+
+/** `placeAt` gives the marker's place at a time, in the frame of the curves, or nothing while it is not known. `bodyRadius` is that of the body it stands on. */
+function MapMarker({ kind, placeAt, bodyRadius = Infinity }: { kind: Kind; placeAt: (time: number) => Vec3 | undefined; bodyRadius?: number }) {
   const markerRef = useRef<Sprite>(null)
   const viewport = useThree((s) => s.size)
   const material = useMemo(() => new SpriteMaterial({ map: makeTexture(KINDS[kind]), transparent: true, depthWrite: false }), [kind])
@@ -71,9 +74,11 @@ function MapMarker({ kind, placeAt }: { kind: Kind; placeAt: (time: number) => V
 
     const fov = 'fov' in camera ? (camera.fov * Math.PI) / 180 : Math.PI / 3
     const distance = camera.position.distanceTo(marker.position)
+    const pixelsPerRadian = viewport.height / (2 * Math.tan(fov / 2))
+    marker.visible = projectedRadiusPx(bodyRadius, distance, pixelsPerRadian) > LEAST_BODY_RADIUS
     const nearer = Math.min(NEARER, MOST_NEARER / distance)
     marker.position.lerp(camera.position, nearer)
-    marker.scale.setScalar(spriteWorldSize(KINDS[kind].size, distance, viewport.height / (2 * Math.tan(fov / 2))) * (1 - nearer))
+    marker.scale.setScalar(spriteWorldSize(KINDS[kind].size, distance, pixelsPerRadian) * (1 - nearer))
   })
 
   return <sprite ref={markerRef} material={material} renderOrder={1 + Object.keys(KINDS).indexOf(kind)} visible={false} />
@@ -101,7 +106,7 @@ function PadMarkers({ body }: { body: BodyMeta }) {
   const [models, setModels] = useState<PlacedModel[]>()
   useFrame(() => setModels(modelsOn(body.id)))
   return models?.map(({ position }, i) => (
-    <MapMarker key={i} kind="pad" placeAt={(time) => {
+    <MapMarker key={i} kind="pad" bodyRadius={body.radius} placeAt={(time) => {
       const center = onCurve(body.id)(time)
       return center && vec3Add(center, fromBodyFixed(position, body, time))
     }} />
