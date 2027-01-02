@@ -30,7 +30,7 @@ export function Smoke() {
     }
     const time = getSimTime()
     const smokes = flameLight.candela.value > 0 && (vehicleControls[playerVehicleId]?.pressureRatio ?? 0) > LEAST_AIR
-    puffs.update(body, time, above, smokes ? flameLight.at.value : null)
+    puffs.update(body, time, above, smokes ? flameLight.middle : null)
     const here = above(time)
     puffs.place(ref.current, here, 0.02 + 0.8 * DAYLIGHT * Math.max(0, up.set(...here).normalize().dot(towardSun)))
   })
