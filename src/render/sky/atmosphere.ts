@@ -330,6 +330,8 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
   const sunlight = wgslFn(towardSunWgsl, [common])({ h, sunMu, tV, sV: sampler(tV) })
 
   let baked = false
+  /** Height and sun of the sky in the tables. */
+  const drawnFor = { h: 0, sunMu: 0 }
   const run = (renderer: WebGPURenderer, passes: Array<[RenderTarget, QuadMesh]>) => {
     const previous = renderer.getRenderTarget()
     for (const [target, mesh] of passes) {
@@ -369,6 +371,10 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     far.value = cam.far / scale
     if (!baked) run(renderer, bakes)
     baked = true
+    // They need not follow changes too small to see. This much height moves the horizon by a quarter of a pixel.
+    if (Math.abs(h.value - drawnFor.h) < 0.0002 * Math.sqrt(2 * h.value * body.radius / 1000) && Math.abs(sunMu.value - drawnFor.sunMu) < 0.0002) return
+    drawnFor.h = h.value
+    drawnFor.sunMu = sunMu.value
     run(renderer, perFrame)
   }
 

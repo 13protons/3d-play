@@ -13,6 +13,7 @@ import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
 import { buildAtmosphere } from './sky/atmosphere'
 import { setSky } from './surroundings'
+import { NO_DEPTH } from './webgpuRenderer'
 
 /** God rays are a soft glow, so marching them at half resolution is enough. */
 const GOD_RAYS_SCALE = 0.5
@@ -90,7 +91,7 @@ export function RenderPipeline({
     if (withGodRays) {
       const rays = buildGodRays(scenePass.getTextureNode('depth'), { reversedDepth })
       godRays = rays.controls
-      raysTexture = rtt(rays.node, 1, 1, { type: HalfFloatType })
+      raysTexture = rtt(rays.node, 1, 1, { type: HalfFloatType, ...NO_DEPTH })
       const target = raysTexture.renderTarget
       if (target) disposables.push(target)
       const glow = vec3(raysTexture as unknown as Node<'vec3'>)

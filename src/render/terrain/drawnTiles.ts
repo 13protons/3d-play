@@ -89,7 +89,10 @@ export class DrawnTiles {
         this.drawn = this.goal.tiles.map(({ key }) => this.built.get(key)!)
         this.drawnError = this.goal.maxErrorRadians!
       }
+      const before = this.goal.tiles
       this.goal = latest()
+      // Mostly nothing changes from one frame to the next.
+      if (before.length && before.length === this.goal.tiles.length && before.every(({ key }, i) => key === this.goal.tiles[i].key)) return true
       const used = new Set([...this.goal.tiles, ...this.drawn.map(({ tile }) => tile)].map(({ key }) => key))
       for (const [key, { slot }] of this.built) {
         if (used.has(key)) continue
@@ -115,11 +118,15 @@ export class DrawnTiles {
    */
   heightUnder(direction: Vec3): number | undefined {
     let highest: number | undefined
-    for (const tile of [...this.drawn.map((built) => built.tile), ...this.goal.tiles]) {
-      const { face, x, y } = tileAt(tile.id.bodyId, direction, tile.id.lod)
-      if (face !== tile.id.face || x !== tile.id.x || y !== tile.id.y) continue
+    // The tile there would be at each level of detail, as working it out for every drawn tile takes longer than all the rest.
+    const under: Array<TerrainTile['id']> = []
+    const look = (tile: TerrainTile) => {
+      const { face, x, y } = under[tile.id.lod] ??= tileAt(tile.id.bodyId, direction, tile.id.lod)
+      if (face !== tile.id.face || x !== tile.id.x || y !== tile.id.y) return
       highest = Math.max(highest ?? -Infinity, standingAt(tile, direction, this.radius))
     }
+    for (const { tile } of this.drawn) look(tile)
+    for (const tile of this.goal.tiles) look(tile)
     return highest
   }
 

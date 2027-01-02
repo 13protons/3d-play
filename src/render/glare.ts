@@ -1,6 +1,7 @@
 import { HalfFloatType, Vector2 } from 'three'
 import { NodeUpdateType, type Node, type TextureNode } from 'three/webgpu'
 import { float, luminance, max, mix, rtt, smoothstep, uniform, uv, vec2, vec4 } from 'three/tsl'
+import { NO_DEPTH } from './webgpuRenderer'
 
 type Rtt = ReturnType<typeof rtt> & { updateBeforeType: string }
 
@@ -31,7 +32,7 @@ export function buildGlare(scene: TextureNode, depth: TextureNode, haze: ((scene
   const screenPixel = uniform(new Vector2())
   const all: Array<{ target: Rtt; divide: number }> = []
   const picture = (node: Node, divide: number) => {
-    const target = rtt(node, 1, 1, { type: HalfFloatType }) as unknown as Rtt
+    const target = rtt(node, 1, 1, { type: HalfFloatType, ...NO_DEPTH }) as unknown as Rtt
     // Once a frame, however many others read it.
     target.updateBeforeType = NodeUpdateType.FRAME
     all.push({ target, divide })

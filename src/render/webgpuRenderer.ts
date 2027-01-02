@@ -9,6 +9,9 @@ interface WebGPUBackendOverrides {
   alpha?: boolean
 }
 
+/** For pictures drawn with `rtt` that need no depth. Its options are a render target's, which its types leave out. */
+export const NO_DEPTH: object = { depthBuffer: false }
+
 /**
  * three saves all four samples of each pixel in memory besides the picture made of them, which nothing reads. That took
  * 0.15 ms a frame.
