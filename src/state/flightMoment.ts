@@ -11,7 +11,7 @@ import { useTrajectoriesStore, type BodyMeta } from './trajectories'
 
 /** In radii of the body: past this, a flight is on its way somewhere and not circling. */
 const AWAY = 10
-/** An orbit counts once its lowest point is this high, in metres. */
+/** An orbit counts once its lowest point is this high, in metres, and above any air and mountains. */
 const ORBIT = 20_000
 
 /** Height of the ground straight below, from the finest tile held now; null without one. */
@@ -44,7 +44,7 @@ export function flightMoment(): FlightMoment | null {
     surfaceState: controls.surfaceState,
   }
   const { orbit, altitude, radialOut } = computeFlightReferenceFrame(input)
-  const clear = Math.max(ORBIT, highestGround(body.id))
+  const clear = Math.max(ORBIT, body.airHeight ?? 0, highestGround(body.id))
   const circles = (o: typeof orbit) => o.kind === 'closed' && o.periapsisAltitude > clear
   // Gravity alone changes no orbit, so only the engine's push has to be added.
   const thrust = controls.currentThrust ?? 0

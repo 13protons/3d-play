@@ -102,6 +102,8 @@ export interface BodyMeta {
   reliefTexture?: string
   emissive: boolean
   minimumLight: number
+  /** Height of the top of the air, in metres; absent where there is none. */
+  airHeight?: number
   /** Present only for bodies whose plugin bundle links an atmosphere asset. */
   atmosphereRender?: AtmosphereRenderConfig
   /** Whether its manifest describes terrain; such ground is lit as dust without air over it. */

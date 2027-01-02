@@ -244,6 +244,7 @@ export async function startSimWithScenario(scenario: {
         reliefTexture: render.reliefTexture as string | undefined,
         emissive: (render.emissive as boolean) ?? false,
         minimumLight: (render.minimumLight as number | undefined) ?? 0,
+        airHeight: (def.atmosphere as VehicleWorkerAtmosphere | undefined)?.maxAltitude,
         atmosphereRender: def.atmosphereRender as AtmosphereRenderConfig | undefined,
         hasTerrain: def.terrain !== undefined,
       }

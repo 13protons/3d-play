@@ -2,7 +2,7 @@
 export interface FlightMoment {
   surface: 'flying' | 'landed' | 'crashed'
   bodyId: string
-  /** The orbit closes and stays off the ground all the way round. */
+  /** The orbit closes and stays clear of ground and air all the way round. */
   orbiting: boolean
   /** It will within `ARRIVING` seconds, if the engine keeps burning. */
   arriving: boolean

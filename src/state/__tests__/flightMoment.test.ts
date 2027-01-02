@@ -9,11 +9,11 @@ const GM = 4.9e12
 const still = { p0: [0, 0, 0], p1: [0, 0, 0], v0: [0, 0, 0], v1: [0, 0, 0], t0: 0, t1: 100 }
 
 /** A craft over an airless moon, seen halfway along a straight line. */
-function moment(at: Vec, velocity: Vec, controls: Partial<VehicleControlMeta> = {}) {
+function moment(at: Vec, velocity: Vec, controls: Partial<VehicleControlMeta> = {}, airHeight?: number) {
   const along = (t: number) => at.map((x, i) => x + velocity[i] * t)
   useTrajectoriesStore.setState({
     vehicles: { craft: { id: 'craft', parentId: 'moon' } },
-    bodies: { moon: { id: 'moon', parentId: 'earth', radius: RADIUS, gm: GM, angularVelocity: 0, axialTilt: 0 } },
+    bodies: { moon: { id: 'moon', parentId: 'earth', radius: RADIUS, gm: GM, angularVelocity: 0, axialTilt: 0, airHeight } },
     curves: { moon: still, craft: { p0: along(-50), p1: along(50), v0: velocity, v1: velocity, t0: 0, t1: 100 } },
     vehicleControls: { craft: { surfaceState: 'flying', orientation: [0, 0, 0, 1], mass: 1000, currentThrust: 0, ...controls } },
     getSimTime: () => 50,
@@ -30,6 +30,13 @@ describe('flightMoment', () => {
   it('counts an orbit that stays 20 km up, and not one that dips below', () => {
     expect(moment(high, [0, circular, 0]).orbiting).toBe(true)
     expect(moment(high, [0, circular - 5, 0]).orbiting).toBe(false)
+  })
+
+  it('counts no orbit that dips into the air, on any world that has some', () => {
+    expect(moment(high, [0, circular, 0], {}, 31_000).orbiting).toBe(false)
+    expect(moment(high, [0, circular, 0], {}, 29_000).orbiting).toBe(true)
+    // Thin air leaves the 20 km in force.
+    expect(moment(high, [0, circular - 5, 0], {}, 1000).orbiting).toBe(false)
   })
 
   it('sees an orbit coming only when the engine pushes toward it', () => {
