@@ -2,6 +2,7 @@
 import { Vector3 } from 'three'
 import type { Object3D } from 'three'
 import type { Node } from 'three/webgpu'
+import { SPEED_OF_SOUND } from '../sim/vehicle/aero'
 import type { VehicleControlMeta } from '../state/trajectories'
 import { normalWorld, positionLocal, uniform, vec3 } from 'three/tsl'
 
@@ -20,8 +21,6 @@ const COLD = 290
 const BELL = 1450
 /** Seconds to get most of the way to a new temperature. */
 const [WARM_UP, COOL_DOWN] = [5, 14]
-/** Metres a second; near enough at all heights where the air heats. */
-const SOUND = 300
 
 export const bellAim = (throttle: number) => (throttle > 0 ? COLD + (BELL - COLD) * throttle ** 0.3 : COLD)
 
@@ -30,29 +29,32 @@ export const bellAim = (throttle: number) => (throttle > 0 ? COLD + (BELL - COLD
  * radius). `pressure`: of the oncoming air, Pa.
  */
 export function skinAim(pressure = 0, mach = 0): number {
-  const watts = 1.83e-4 * Math.sqrt(2 * pressure) * (mach * SOUND) ** 2
+  const watts = 1.83e-4 * Math.sqrt(2 * pressure) * (mach * SPEED_OF_SOUND) ** 2
   return Math.max(COLD, (watts / (0.9 * 5.67e-8)) ** 0.25)
 }
 
 /** `now` after `seconds` of going towards `aim`. */
 export const warmed = (now: number, aim: number, seconds: number) => aim + (now - aim) * Math.exp(-Math.max(0, seconds) / (aim > now ? WARM_UP : COOL_DOWN))
 
-/** The heat of one craft. `bell`: that of its engines when it is first seen. */
-export function craftHeat(bell = COLD) {
-  const skin = { hottest: COLD, into: new Vector3() }
+/** The heat of one craft. `from`: that of the craft it fell off, whose heat its parts keep. */
+export function craftHeat(from?: CraftHeat) {
+  const skin = { hottest: from?.skin.hottest ?? COLD, into: from?.skin.into.clone() ?? new Vector3() }
   const parts = new Map<string, Heat>()
   let last: number | null = null
   return {
+    skin,
     /** The same one for a part for as long as the craft is there, also when others are dropped. */
-    of(part: string, nozzle?: Pick<Heat, 'exitZ' | 'exitRadius'>): Heat {
+    of(part: string, nozzle = { exitZ: 0, exitRadius: 1 }): Heat {
       let heat = parts.get(part)
-      if (!heat) parts.set(part, (heat = { exitZ: 0, exitRadius: 1, ...nozzle, bell: nozzle ? bell : COLD, skin }))
+      if (!heat) parts.set(part, (heat = { bell: from?.of(part).bell ?? COLD, ...nozzle, skin }))
       return heat
     },
     /** `throttles`: of the engines that burn, by part. */
     update(time: number, { dynamicPressure, mach, airDirection }: Pick<VehicleControlMeta, 'dynamicPressure' | 'mach' | 'airDirection'>, throttles: Map<string, number>): void {
       const seconds = time - (last ?? time)
       last = time
+      // The scene was started again.
+      if (seconds < 0) for (const heat of [...parts.values()]) [heat.bell, skin.hottest] = [COLD, COLD]
       skin.hottest = warmed(skin.hottest, skinAim(dynamicPressure, mach), seconds)
       if (airDirection) skin.into.set(...airDirection)
       for (const [part, heat] of parts) heat.bell = warmed(heat.bell, bellAim(throttles.get(part) ?? 0), seconds)
@@ -60,10 +62,24 @@ export function craftHeat(bell = COLD) {
   }
 }
 
+export interface CraftHeat {
+  skin: Heat['skin']
+  of(part: string, nozzle?: Pick<Heat, 'exitZ' | 'exitRadius'>): Heat
+}
+
+/** The player's, which dropped stages take theirs from. */
+export const playerHeat: { current?: CraftHeat } = {}
+
 const NOWHERE = new Vector3()
 const heatOf = ({ object }: { object?: Object3D | null }) => object?.userData.heat as Heat | undefined
 const bell = uniform(COLD).onObjectUpdate((frame) => heatOf(frame)?.bell ?? COLD)
-const exitZ = uniform(0).onObjectUpdate((frame) => heatOf(frame)?.exitZ ?? 0)
+// In the axes of the mesh, which some models move within their part.
+const exitZ = uniform(0).onObjectUpdate(({ object }) => {
+  const heat = heatOf({ object })
+  let z = heat?.exitZ ?? 0
+  for (let inner = object; heat && inner?.parent?.userData.heat === heat; inner = inner.parent) z -= inner.position.z
+  return z
+})
 const exitRadius = uniform(1).onObjectUpdate((frame) => heatOf(frame)?.exitRadius ?? 1)
 const hottest = uniform(COLD).onObjectUpdate((frame) => heatOf(frame)?.skin.hottest ?? COLD)
 const into = uniform(new Vector3()).onObjectUpdate((frame) => heatOf(frame)?.skin.into ?? NOWHERE)
