@@ -9,6 +9,7 @@ import { Node } from 'three/webgpu'
 import type { NodeBuilder, TextureNode } from 'three/webgpu'
 import { PI, float, mix, texture, uniform, vec2, vec3 } from 'three/tsl'
 import type { BodyMeta } from '../state/trajectories'
+import { heatGlow } from './heat'
 import { DAYLIGHT } from './lighting'
 import type { Vec3 } from './lighting'
 
@@ -109,12 +110,12 @@ const reflecting = new WeakMap<MeshStandardMaterial, MeshStandardMaterial>()
 /**
  * Gives a mesh its own hold on the surroundings. From the scene alone they only reach it in frames in which it turns:
  * a craft that drifts would keep old reflections, or use a sky that is gone. The workshop shows the same materials
- * without them, so the flight takes copies.
+ * without them, so the flight takes copies. Those also glow when hot.
  */
 export function reflectSurroundings(mesh: Object3D): void {
   if (!(mesh instanceof Mesh && mesh.material instanceof MeshStandardMaterial) || 'envNode' in mesh.material) return
   const original: MeshStandardMaterial = mesh.material
   let copy = reflecting.get(original)
-  if (!copy) reflecting.set(original, (copy = Object.assign(original.clone(), { envNode: surroundings })))
+  if (!copy) reflecting.set(original, (copy = Object.assign(original.clone(), { envNode: surroundings, emissiveNode: heatGlow })))
   mesh.material = copy
 }

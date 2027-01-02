@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Euler, Matrix4, Quaternion, Sprite } from 'three'
-import type { Group, Mesh } from 'three'
+import type { Group, Mesh, Object3D } from 'three'
 import { useVehicleStore } from '../state/vehicle'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
@@ -28,6 +28,9 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
 import { Glow } from './Glow'
+import { Separation } from './Separation'
+import { Vapor } from './Vapor'
+import { craftHeat, playerHeat, type Heat } from './heat'
 import { buildFlame, burn, FLAME_MIDDLE, flameCandela, flameLight, TUBE, type Flame } from './flame'
 import { nozzleOf } from '../sim/vehicle/nozzle'
 
@@ -47,6 +50,7 @@ interface PlacedPart {
   /** Engine geometry when this part has an engine module. */
   engine?: { module: EngineModule, pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number }, flame: Flame, turned: Quaternion }
   fin?: FinModule
+  heat: Heat
 }
 
 export function Vessel({ vehicleId }: { vehicleId: string }) {
@@ -59,6 +63,11 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   const showDebug = useModeStore((s) => s.showRotationAxes)
   const parts = model?.parts
   const defs = useMemo(() => new Map<string, PartDefinition>(model?.partDefs ?? []), [model?.partDefs])
+
+  const heats = useMemo(() => craftHeat(useTrajectoriesStore.getState().debris.includes(vehicleId) ? playerHeat.current : undefined), [vehicleId])
+  useEffect(() => {
+    if (vehicleId === useTrajectoriesStore.getState().playerVehicleId) playerHeat.current = heats
+  }, [vehicleId, heats])
 
   // Resolve every part's pose once per structural change (staging), not per frame.
   const placed = useMemo<PlacedPart[]>(() => {
@@ -80,6 +89,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           meshId: def.meshId,
           farMeshId: def.farMeshId,
           lamps: def.lamps,
+          heat: heats.of(p.instanceId, engineMod && nozzleOf(def)),
           fin: def.modules.find((m) => m.kind === 'fin'),
           engine: engineMod && engineMod.kind === 'engine'
             ? {
@@ -95,7 +105,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
         }
       })
       .filter((p): p is PlacedPart => p !== null)
-  }, [parts, defs])
+  }, [parts, defs, heats])
 
   useEffect(() => () => placed.forEach((p) => p.engine?.flame.material.dispose()), [placed])
   useEffect(() => () => void (flameLight.candela.value = 0), [])
@@ -109,9 +119,9 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   useFrame(() => {
     const group = groupRef.current
     if (!group) return
-    setLayerRecursively(group, RENDER_LAYERS.vehicle)
-    group.traverse(reflectSurroundings)
-    const controls = useTrajectoriesStore.getState().vehicleControls[vehicleId]
+    prepare(group)
+    const { vehicleControls, getSimTime } = useTrajectoriesStore.getState()
+    const controls = vehicleControls[vehicleId]
     if (!controls) return
     if (allFinite(controls.orientation)) {
       const [x, y, z, w] = controls.orientation
@@ -133,6 +143,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       if (fin) fin.rotation.x = angle
     }
     const burning = [...flames.current].filter(([, { engine, mesh }]) => (mesh.visible = lit && engine.stage <= stage))
+    heats.update(getSimTime(), controls, new Map(burning.map(([id]) => [id, controls.throttle])))
     for (const [id, { mesh, engine }] of burning) {
       mesh.layers.set(RENDER_LAYERS.plume)
       burn(engine.flame, engine.module, controls.throttle, controls.pressureRatio ?? 0, burning.length === 1)
@@ -154,6 +165,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
         {placed.map((p) => (
           <group
             key={p.instanceId}
+            userData={{ heat: p.heat }}
             position={[p.position[0], p.position[1], p.position[2]]}
             quaternion={[p.quaternion[0], p.quaternion[1], p.quaternion[2], p.quaternion[3]]}
           >
@@ -189,6 +201,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             )}
           </group>
         ))}
+        <Vapor vehicleId={vehicleId} parts={placed} />
+        {model?.droppedAt !== undefined && placed.length > 0 && <Separation vehicleId={vehicleId} parts={placed} />}
       </group>
       {showDebug && (
         <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />
@@ -214,9 +228,13 @@ function normalize(v: Vec3): Vec3 {
   return m > 0 ? [v[0] / m, v[1] / m, v[2] / m] : [0, 0, 1]
 }
 
-function setLayerRecursively(object: { layers: { set: (n: number) => void }, children: unknown[] }, layer: number) {
-  // Its lamps are drawn with the flames.
+/** Made anew every frame, as models load late and swap with distance. */
+function prepare(object: Object3D, heat?: Heat) {
+  // Lamps are drawn with the flames.
   if (object instanceof Sprite) return
-  object.layers.set(layer)
-  for (const child of object.children) setLayerRecursively(child as typeof object, layer)
+  if (object.userData.ownLayer) return
+  object.layers.set(RENDER_LAYERS.vehicle)
+  reflectSurroundings(object)
+  heat = object.userData.heat ??= heat
+  for (const child of object.children) prepare(child, heat)
 }
