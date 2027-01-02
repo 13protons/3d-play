@@ -9,6 +9,7 @@ it('feels thrust and air, but not gravity or the ground', () => {
   expect(feltG({ ...flying, thrustBody: [0, 0, 4 * 9806.65] })).toBeCloseTo(4, 9)
   expect(feltG({ ...flying, thrustBody: [0, 0, 4 * 9806.65], aeroForceWorld: [0, 0, -9806.65] })).toBeCloseTo(3, 9)
   expect(feltG({ ...flying, surfaceState: 'landed', thrustBody: [0, 0, 9806.65] })).toBe(0)
+  expect(feltG({ ...flying, heldUp: true, thrustBody: [0, 0, 5000] })).toBe(0)
 })
 
 it('shakes in proportion to the g, up to a limit', () => {

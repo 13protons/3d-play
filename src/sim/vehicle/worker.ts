@@ -465,6 +465,10 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
   if (msg.type === 'stage') stage(craft)
 }
 
+/** Straight, and a second long: a frame may be drawn past its end before the next advance, and a curve without length would stand still while the planet moves on. */
+const curveUpToNow = (craft: Craft) =>
+  curveSince(craft, craft.simTime - 1, craft.stateVec.map((value, i) => i < 3 ? value - craft.stateVec[i + 3] : value))
+
 /** Ends the current stage. What falls away flies on as craft of its own, pushed off by the decouplers. */
 function stage(craft: Craft): void {
   const { structure } = craft
@@ -489,6 +493,7 @@ function stage(craft: Craft): void {
     const [position, velocity] = [mat3MulVec(toWorld, arm), mat3MulVec(toWorld, kick)]
     piece.stateVec = whole.stateVec.map((value, i) => value + (i < 3 ? position[i] : velocity[i - 3]))
     piece.resources = { dryMass: mass - built.totalFuel(), fuelMass: built.totalFuel(), mass }
+    // shortcut: on the ground every piece goes on standing straight above the craft's one contact point, give each its own once stages can hang at the side.
     piece.perch = flying ? 0 : Math.max(0, centerOfMass[2] - base - built.groundClearance())
   }
   if (jettisoned.length) part(craft, structure, push)
@@ -518,7 +523,7 @@ function stage(craft: Craft): void {
     jettisoned,
     currentStage: structure.currentStage,
     debris: debris.map(({ id, structure: built }) => ({ id, parts: built!.activeParts })),
-    curves: [craft, ...debris].map((moved) => curveSince(moved, moved.simTime, moved.stateVec)),
+    curves: [craft, ...debris].map(curveUpToNow),
   })
   for (const moved of [craft, ...debris]) emitControls(moved)
 }
@@ -681,7 +686,6 @@ function advanceSlice(
       // Producing thrust → leave the parked state; fall through to full integration below.
       // Whether it actually rises is decided by the physics, not here.
       craft.surfaceContact = { type: 'flying' }
-      craft.perch = 0
     } else if (relief && craft.footing) {
       craft.simTime = targetTime
       // shortcut: a craft that came down on coarse ground stays at that height, place it anew when more than wrecks need it
@@ -891,6 +895,8 @@ function advanceSlice(
     }
   }
 
+  // Off the stage that it stood on. Too little thrust leaves it standing there.
+  if (craft.surfaceContact.type === 'flying' && !craft.heldUp) craft.perch = 0
   return burnDeltaV
 }
 

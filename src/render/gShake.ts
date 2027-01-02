@@ -8,8 +8,8 @@ const RADIANS_PER_G = 0.0009
 const MOST_G = 12
 
 /** What the crew feels, in g: every push but gravity. Nothing on the ground. */
-export function feltG({ surfaceState, mass, thrustBody = [0, 0, 0], aeroForceWorld = [0, 0, 0], orientation }: Pick<VehicleControlMeta, 'surfaceState' | 'mass' | 'thrustBody' | 'aeroForceWorld' | 'orientation'>): number {
-  if (surfaceState !== 'flying' || !mass) return 0
+export function feltG({ surfaceState, heldUp, mass, thrustBody = [0, 0, 0], aeroForceWorld = [0, 0, 0], orientation }: Pick<VehicleControlMeta, 'surfaceState' | 'heldUp' | 'mass' | 'thrustBody' | 'aeroForceWorld' | 'orientation'>): number {
+  if (surfaceState !== 'flying' || heldUp || !mass) return 0
   return Math.hypot(...vec3Add(mat3MulVec(mat3FromQuaternion(orientation), thrustBody), aeroForceWorld)) / mass / G
 }
 
