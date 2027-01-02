@@ -159,9 +159,9 @@ const craftAt = () => {
 }
 const altitude = () => Math.hypot(...craftAt()) - RADIUS
 
-interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; stretch?: number; up?: Vec3; along?: Vec3 }
-/** Starts a craft at the Moon, `height` over the reference sphere. */
-function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, stretch = 1, up = UP, along = ALONG }: Start) {
+interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; another?: boolean; stretch?: number; up?: Vec3; along?: Vec3 }
+/** Starts a craft at the Moon, `height` over the reference sphere; and `another` a quarter of the way round. */
+function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, another = false, stretch = 1, up = UP, along = ALONG }: Start) {
   const { parts: all, partDefs, resources } = structuredClone(ascent.vehicles[0])
   // The heights asked for below are worked out for the rocket without its strakes.
   const parts = all.filter(({ defId }) => defId !== 'strake')
@@ -172,12 +172,12 @@ function start({ height, climb = 0, across = 0, parentId = 'moon', powered = fal
       ...(parentId === 'earth' && { earth: { position: { sector: [0, 0, 0], local: [0, 0, 0] }, velocity: [0, 0, 0] } }),
       moon: { position: { sector: [0, 0, 0], local: [MOON_AT, 0, 0] }, velocity: [0, 0, 0], rotationPhase: spin.rotationPhase },
     },
-    vehicles: [{
-      id: 'craft', name: 'Craft', parentId, mesh: '',
+    vehicles: [['craft', up, along] as const, ...(another ? [['another', along, up] as const] : [])].map(([id, up, along]) => ({
+      id, name: id, parentId, mesh: '',
       position: { sector: [0, 0, 0], local: up.map((value, i) => value * (RADIUS + height) + (i ? 0 : MOON_AT)) },
       velocity: up.map((value, i) => value * climb + along[i] * across),
-      ...(powered && { parts, partDefs, resources }),
-    }],
+      ...(powered && structuredClone({ parts, partDefs, resources })),
+    })),
   } as unknown as Parameters<typeof startSimWithScenario>[0])
 }
 /** Resolves once it runs; module loading takes real time, which `waitFor` lets pass along with made-up time. */
@@ -632,6 +632,40 @@ describe('after an Earth start', () => {
     }, 20)
     expect(refused).toBe(0)
     expect(altitude()).toBeGreaterThan(height - 2000)
+  })
+})
+
+describe('with two craft', () => {
+  const states = () => ['craft', 'another'].map((id) => store().vehicleControls[id].surfaceState)
+
+  it('commands go to the craft of the player, the first unless another is named', async () => {
+    await started({ height: 0, powered: true, another: true })
+    // Each on ground of its own.
+    expect(states()).toEqual(['landed', 'landed'])
+    expect(store().playerVehicleId).toBe('craft')
+    command({ type: 'set-throttle', value: 1, simTime: 0 })
+    await pass(1000)
+    expect(states()).toEqual(['flying', 'landed'])
+
+    useTrajectoriesStore.setState({ playerVehicleId: 'another' })
+    command({ type: 'set-throttle', value: 0.9, simTime: 0 })
+    await pass(1000)
+    expect(states()).toEqual(['flying', 'flying'])
+    expect(store().vehicleControls).toMatchObject({ craft: { throttle: 1 }, another: { throttle: 0.9 } })
+    expect(waiting()).toBe(false)
+  })
+
+  it('the clock waits for the ground of each, and both are gone after a stop', async () => {
+    await started({ height: 20_000, across: 1600, another: true })
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    await pass(500)
+    serving = false
+    await until(waiting)
+    serving = true
+    await until(() => !waiting())
+    const line = worker('terrain')
+    stopSim()
+    expect(line.posted.filter(({ type }) => type === 'cancel').slice(-2).map(({ id }) => id)).toEqual(['contact:craft', 'contact:another'])
   })
 })
 

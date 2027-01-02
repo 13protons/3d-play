@@ -129,9 +129,6 @@ interface BodySurfaceInfo {
 }
 const bodySurfaceMap = new Map<string, BodySurfaceInfo>()
 
-// The craft that gets the commands
-let activeVehicleId: string | null = null
-
 /** A craft as the worker last described it; not from the store, which may still show the last run. */
 interface FlownCraft {
   id: string
@@ -354,10 +351,9 @@ export async function startSimWithScenario(scenario: {
       id: v.id as string, name: v.name as string, parentId: v.parentId as string, mesh: v.mesh as string,
     }))
     useTrajectoriesStore.getState().setVehicles(vehicleMetas)
-    const firstVehicleId = vehicleMetas[0]?.id
-    if (typeof firstVehicleId === 'string') {
-      useCameraStore.getState().setFollowTarget(firstVehicleId)
-    }
+    const playerVehicleId = vehicleMetas[0].id
+    useTrajectoriesStore.setState({ playerVehicleId })
+    useCameraStore.getState().setFollowTarget(playerVehicleId)
     for (const v of vehicles as Record<string, unknown>[]) {
       if (v.parts && v.partDefs) {
         const partDefs = v.partDefs as [string, PartDefinition][]
@@ -449,7 +445,7 @@ export async function startSimWithScenario(scenario: {
       if (msg.type === 'vehicle-controls') {
         const craft = flown.get(msg.id)!
         if (msg.parentId !== craft.parentId) changeReferenceBody(craft, msg.parentId)
-        if (msg.id === activeVehicleId) useMissionStore.getState().report(msg.parentId, msg.surfaceState)
+        if (msg.id === useTrajectoriesStore.getState().playerVehicleId) useMissionStore.getState().report(msg.parentId, msg.surfaceState)
         const control: VehicleControlMeta = {
           throttle: msg.throttle,
           orientation: msg.orientation,
@@ -492,7 +488,6 @@ export async function startSimWithScenario(scenario: {
       }
     }
 
-    activeVehicleId = firstVehicleId
     for (const { id, parentId } of inits) flown.set(id, { id, parentId, curve: null, control: null, engineOn: false, now: null })
 
     vehicleWorker.postMessage({
@@ -675,7 +670,7 @@ function changeReferenceBody(craft: FlownCraft, parentId: string): void {
     vehicle.id === craft.id ? { ...vehicle, parentId } : vehicle))
   useManeuverStore.getState().clearNode(craft.id)
   useOrbitPredictionStore.getState().clearSnapshot(craft.id)
-  if (craft.id !== activeVehicleId) return
+  if (craft.id !== store.playerVehicleId) return
   warpTarget = null
   if (warpRate !== 1) applyWarp(1)
 }
@@ -764,7 +759,7 @@ function dispatchAutopilotTarget({ id, parentId }: FlownCraft, targetTime: numbe
 
 function flushCommands(): void {
   const commands = useInputStore.getState().drain()
-  const craft = activeVehicleId ? flown.get(activeVehicleId) : undefined
+  const craft = flown.get(useTrajectoriesStore.getState().playerVehicleId)
   for (const cmd of commands) {
     if (cmd.type === 'set-warp') {
       warpTarget = null
@@ -830,7 +825,6 @@ export function stopSim(options: { preserveScene?: boolean } = {}): void {
   for (const id of flown.keys()) useOrbitPredictionStore.getState().clearSnapshot(id)
   flown.clear()
   useManeuverStore.getState().reset()
-  activeVehicleId = null
   // preserveScene (the editor's restart-on-apply): keep the trajectory store
   // populated so mounted render components survive the restart. A full reset
   // unmounts every body/orbit-line and the resulting mass geometry disposal

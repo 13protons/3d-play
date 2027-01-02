@@ -35,10 +35,7 @@ import {
 export function Flight() {
   const navigate = useNavigate()
   const activeView = useModeStore((s) => s.activeView)
-  const currentThrottle = useTrajectoriesStore((s) => {
-    const firstVehicle = Object.values(s.vehicles)[0]
-    return firstVehicle ? (s.vehicleControls[firstVehicle.id]?.throttle ?? 0) : 0
-  })
+  const currentThrottle = useTrajectoriesStore((s) => s.vehicleControls[s.playerVehicleId]?.throttle ?? 0)
   const reactionWheelKeysRef = useRef(new Set<string>())
   const throttleRef = useRef(0)
   const throttleDirectionRef = useRef<ThrottleDirection>(0)
@@ -86,12 +83,10 @@ export function Flight() {
     animationFrame = requestAnimationFrame(rampThrottle)
 
     function pushRcsCommand() {
-      const firstVehicle = Object.values(useTrajectoriesStore.getState().vehicles)[0]
-      if (firstVehicle) {
-        const controls = useTrajectoriesStore.getState().vehicleControls[firstVehicle.id]
-        // The worker only needs the way to turn where engines or fins steer a craft without wheels.
-        if (controls?.reactionWheelTorque) reactionWheelTorqueRef.current = controls.reactionWheelTorque.map((torque) => torque || 1) as [number, number, number]
-      }
+      const { vehicleControls, playerVehicleId } = useTrajectoriesStore.getState()
+      const controls = vehicleControls[playerVehicleId]
+      // The worker only needs the way to turn where engines or fins steer a craft without wheels.
+      if (controls?.reactionWheelTorque) reactionWheelTorqueRef.current = controls.reactionWheelTorque.map((torque) => torque || 1) as [number, number, number]
       const [pitch, yaw, roll] = reactionWheelTorqueForKeys(reactionWheelKeysRef.current, reactionWheelTorqueRef.current)
       useInputStore.getState().push({
         type: 'set-attitude',
@@ -135,10 +130,10 @@ export function Flight() {
         useModeStore.getState().toggleView()
       }
       if (e.key === 't' || e.key === 'T') {
-        const firstVehicle = Object.values(useTrajectoriesStore.getState().vehicles)[0]
-        if (firstVehicle) {
+        const { playerVehicleId } = useTrajectoriesStore.getState()
+        if (playerVehicleId) {
           playInterface('press')
-          useAutopilotStore.getState().toggleMode(firstVehicle.id, 'damp')
+          useAutopilotStore.getState().toggleMode(playerVehicleId, 'damp')
         }
       }
       if (e.key === ' ') {

@@ -45,8 +45,7 @@ export type CraftUniforms = ReturnType<typeof craftUniforms>
 
 /** Call it every frame. */
 export function followCraft({ foot, nose, radius }: CraftUniforms): void {
-  const { vehicles, vehicleControls } = useTrajectoriesStore.getState()
-  const id = Object.keys(vehicles)[0]
+  const { playerVehicleId: id, vehicleControls } = useTrajectoriesStore.getState()
   const controls = vehicleControls[id]
   if (!controls) return
   const outline = craftOutline(useVehicleStore.getState().models[id], controls)

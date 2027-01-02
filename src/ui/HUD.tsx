@@ -134,7 +134,7 @@ function flybyAdvice({ name, impact, arrived, leaving }: { name: string; impact:
 
 /** Where the craft ends up if it just keeps coasting, so a course can be checked and corrected on the way. */
 function CoastingPass() {
-  const vesselId = useTrajectoriesStore((s) => Object.keys(s.vehicles)[0])
+  const vesselId = useTrajectoriesStore((s) => s.playerVehicleId)
   const encounter = useFlybyStore((s) => s.coasting)
   const name = useTrajectoriesStore((s) => (encounter ? s.bodies[encounter.bodyId]?.name : undefined))
   const arrived = useTrajectoriesStore((s) => encounter?.bodyId === s.vehicles[vesselId]?.parentId)
@@ -298,26 +298,26 @@ function FlightReadouts() {
 
   const traj = useTrajectoriesStore.getState()
   const simTime = traj.getSimTime()
-  const { curves, bodies, vehicles, vehicleControls } = traj
-  const firstVehicle = Object.values(vehicles)[0]
-  if (!firstVehicle) return null
+  const { curves, bodies, vehicles, playerVehicleId, vehicleControls } = traj
+  const playerVehicle = vehicles[playerVehicleId]
+  if (!playerVehicle) return null
 
-  const vehicleControl = vehicleControls[firstVehicle.id]
+  const vehicleControl = vehicleControls[playerVehicle.id]
   const throttle = vehicleControl?.throttle ?? 0
-  const vehicleCurve = curves[firstVehicle.id]
-  const parent = bodies[firstVehicle.parentId]
-  const parentCurve = curves[firstVehicle.parentId]
+  const vehicleCurve = curves[playerVehicle.id]
+  const parent = bodies[playerVehicle.parentId]
+  const parentCurve = curves[playerVehicle.parentId]
   const maneuverNodes = useManeuverStore.getState().nodes
-  const node = maneuverNodes[firstVehicle.id]
-  const deliveredDeltaV = useManeuverStore.getState().delivered[firstVehicle.id] ?? 0
-  const activeAutopilotMode = useAutopilotStore.getState().modes[firstVehicle.id] ?? 'off'
+  const node = maneuverNodes[playerVehicle.id]
+  const deliveredDeltaV = useManeuverStore.getState().delivered[playerVehicle.id] ?? 0
+  const activeAutopilotMode = useAutopilotStore.getState().modes[playerVehicle.id] ?? 'off'
   const showAttitudeDiagnostics = useModeStore.getState().showAttitudeDiagnostics
   const { coasting } = useFlybyStore.getState()
-  const approach = coasting?.bodyId === firstVehicle.parentId && coasting.seconds > 0 ? coasting : null
+  const approach = coasting?.bodyId === playerVehicle.parentId && coasting.seconds > 0 ? coasting : null
   const showFlightDebug = useModeStore.getState().showRotationAxes
   // Read here: the compiler skips this component (its hook-like store reads follow an early return), but in
   // PlanButton it cached this on the vessel id, so the answer went stale.
-  const target = transferTarget(firstVehicle.id)?.name ?? null
+  const target = transferTarget(playerVehicle.id)?.name ?? null
 
   const vehiclePosition = vehicleCurve ? evaluateCurve(vehicleCurve, simTime) : null
   const parentPosition = parentCurve ? evaluateCurve(parentCurve, simTime) : null
@@ -372,7 +372,7 @@ function FlightReadouts() {
       {showFlightDebug && vehicleControl && <FlightDebugPanel control={vehicleControl} />}
       {node && (
         <ManeuverNodePanel
-          vesselId={firstVehicle.id}
+          vesselId={playerVehicle.id}
           node={node}
           simTime={simTime}
           delivered={deliveredDeltaV}
@@ -380,7 +380,7 @@ function FlightReadouts() {
           target={target}
         />
       )}
-      {!node && vehicleControl?.surfaceState === 'flying' && <PlanButton target={target} vesselId={firstVehicle.id} parentId={firstVehicle.parentId} />}
+      {!node && vehicleControl?.surfaceState === 'flying' && <PlanButton target={target} vesselId={playerVehicle.id} parentId={playerVehicle.parentId} />}
       {vehicleControl && relativePosition && flightReadout && (
         <NavballCluster
           orientation={vehicleControl.orientation}
@@ -388,7 +388,7 @@ function FlightReadouts() {
           relativeVelocity={flightReadout.frame.navVelocity}
           orbitNormal={flightReadout.frame.orbitNormal}
           parentRotationAxis={flightReadout.parentRotationAxis}
-          onSelectMode={(mode) => useAutopilotStore.getState().toggleMode(firstVehicle.id, mode)}
+          onSelectMode={(mode) => useAutopilotStore.getState().toggleMode(playerVehicle.id, mode)}
           hasManeuverNode={!!node}
           mode={flightReadout.frame.mode}
           // The flyby counts every body's pull, so far out its low point is hundreds of km closer to the truth.

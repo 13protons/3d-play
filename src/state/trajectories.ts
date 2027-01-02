@@ -135,6 +135,8 @@ interface TrajectoriesState {
   curves: Record<string, TrajectoryCurve>
   bodies: Record<string, BodyMeta>
   vehicles: Record<string, VehicleMeta>
+  /** The craft that the player flies; empty while there is none. */
+  playerVehicleId: string
   vehicleControls: Record<string, VehicleControlMeta>
   simTime: number
   warpRate: number
@@ -166,6 +168,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   curves: {},
   bodies: {},
   vehicles: {},
+  playerVehicleId: '',
   vehicleControls: {},
   simTime: 0,
   warpRate: 1,
@@ -235,6 +238,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       curves: {},
       bodies: {},
       vehicles: {},
+      playerVehicleId: '',
       vehicleControls: {},
       simTime: 0,
       warpRate: 1,

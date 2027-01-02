@@ -33,7 +33,7 @@ export function OrbitMarkers({ vehicleId }: OrbitMarkersProps) {
     const group = groupRef.current
     if (!group || !vehicle) return
     const activeView = useModeStore.getState().activeView
-    group.visible = activeView === 'orbital' && waypoints !== null && !flybyReplacesOrbit(vehicle.parentId)
+    group.visible = activeView === 'orbital' && waypoints !== null && !flybyReplacesOrbit(vehicle)
     if (activeView !== 'orbital') return
 
     const snapshot = useOrbitPredictionStore.getState().snapshots[vehicleId]

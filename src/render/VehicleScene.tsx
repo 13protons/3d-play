@@ -11,7 +11,7 @@ import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
 import { Vessel } from './Vessel';
 import { allFinite } from './finite';
-import type { BodyMeta } from '../state/trajectories';
+import type { BodyMeta, VehicleMeta } from '../state/trajectories';
 import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
 import { computeFlightReferenceFrame, northAlongY, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
@@ -333,10 +333,8 @@ function VehicleMesh() {
   countRender('VehicleMesh');
   const groupRef = useRef<Group>(null);
   const flameRef = useRef<Mesh>(null);
-  const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const vehicleId = useTrajectoriesStore((s) => s.playerVehicleId);
   const showRotationAxes = useModeStore((s) => s.showRotationAxes);
-  const firstVehicle = Object.values(vehicles)[0];
-  const vehicleId = firstVehicle?.id;
   const hasParts = useVehicleStore((s) => (vehicleId ? !!s.models[vehicleId]?.parts : false));
 
   // Read the high-frequency control state imperatively each frame instead of
@@ -416,13 +414,10 @@ function EnableSceneLayers() {
 
 function VehicleSceneContent() {
   const tilesRef = useRef<TerrainTilesHandle>(null);
-  const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const playerVehicle = useTrajectoriesStore((s): VehicleMeta | undefined => s.vehicles[s.playerVehicleId]);
   const bodies = useTrajectoriesStore((s) => s.bodies);
 
-  const vehicleEntries = Object.values(vehicles);
-  const firstVehicle = vehicleEntries[0] as (typeof vehicleEntries)[number] | undefined;
-
-  const visibleBodyIds = firstVehicle ? getCelestialHierarchy(bodies, firstVehicle.parentId) : [];
+  const visibleBodyIds = playerVehicle ? getCelestialHierarchy(bodies, playerVehicle.parentId) : [];
 
   return (
     <>
@@ -440,18 +435,18 @@ function VehicleSceneContent() {
       />
       <EnableSceneLayers />
       <VehicleMesh />
-      {firstVehicle && (
+      {playerVehicle && (
         <VehicleSunLight
-          vehicleId={firstVehicle.id}
+          vehicleId={playerVehicle.id}
           visibleBodyIds={visibleBodyIds}
         />
       )}
-      {firstVehicle &&
+      {playerVehicle &&
         visibleBodyIds.map((id) => (
           <VehicleBody
             key={id}
             bodyId={id}
-            vehicleId={firstVehicle.id}
+            vehicleId={playerVehicle.id}
             visibleBodyIds={visibleBodyIds}
             tilesRef={tilesRef}
           />
@@ -469,7 +464,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
 
   // Cap zoom-out (reactive: re-evaluates if the parent changes), clamped to 10 km below.
   const parentRadius = useTrajectoriesStore((s) => {
-    const vehicle = Object.values(s.vehicles)[0];
+    const vehicle = s.vehicles[s.playerVehicleId];
     const parent = vehicle ? s.bodies[vehicle.parentId] : undefined;
     return parent?.radius;
   });
@@ -485,7 +480,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
 
   useFrame((_, delta) => {
     const store = useTrajectoriesStore.getState();
-    const vehicle = Object.values(store.vehicles)[0];
+    const vehicle = store.vehicles[store.playerVehicleId];
     if (!vehicle) return;
     const parent = store.bodies[vehicle.parentId];
     const vehicleCurve = store.curves[vehicle.id];

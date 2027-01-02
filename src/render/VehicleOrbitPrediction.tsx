@@ -58,7 +58,7 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
     if (!group || !vehicle) return
 
     const activeView = useModeStore.getState().activeView
-    group.visible = !flybyReplacesOrbit(vehicle.parentId) && shouldRenderVehicleOrbitPrediction(activeView, prediction?.points.length ?? 0)
+    group.visible = !flybyReplacesOrbit(vehicle) && shouldRenderVehicleOrbitPrediction(activeView, prediction?.points.length ?? 0)
     if (activeView !== 'orbital') return
 
     const store = useTrajectoriesStore.getState()
