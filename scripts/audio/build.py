@@ -211,6 +211,7 @@ def every(names): return names.split()
 INSTRUMENTS = {
     'violins': ('Strings/Violin Section/susVib', 'VlnEns_susVib_{}_v1.wav', every('G2 B2 D3 F#3 A3 C4 E4 G4 B4 D5'), 5, True),
     'cellos': ('Strings/Cello Section/susvib', 'susvib_{}_v1_1.wav', every('C1 E1 G1 B1 D2 F2 A2 C3 E3 G3 B3'), 5, True),
+    'spiccato': ('Strings/Cello Section/spic', 'spic_{}_v2_RR1.wav', every('C1 E1 G1 B1 D2 F2 A2 C3 E3 G3 B3 D4 F4'), 1.2, False),
     'bass': ('Strings/Solo Contrabass/SusVib', 'BKCtbss_SusVib_{}_v1_rr1.wav', every('F#0 A#0 D1 F#1 A1 C#2 E2'), 4, True),
     'horn': ('Brass/F Horn/sus', 'MOHorn_sus_{}.wav', every('G1_v2_1 A#1_v2_1 D2_v2_1 F2_v2_1 A2_v2_1 C3_v2_1 D4_v1_1 F4_v1_1'), 5, True),
     'harp': ('Strings/Harp', 'KSHarp_{}_mf.wav', every('D2 A2 E3 B3 F4 C5 G5 D6'), 4, False),
@@ -228,7 +229,8 @@ def named_midi(note):
 
 def heard_midi(x, lowest=24, highest=100):
     """The pitch actually in the recording (the YIN method), in MIDI note numbers."""
-    s = x[int(.4 * RATE):int(1.0 * RATE)]
+    # Short strokes are over before the usual stretch begins.
+    s = x[int(.4 * RATE):int(1.0 * RATE)] if len(x) > 1.5 * RATE else x[int(.03 * RATE):int(.4 * RATE)]
     short, long = int(RATE / 440 * 2 ** ((69 - highest) / 12)), int(RATE / 440 * 2 ** ((69 - lowest) / 12))
     n = len(s) - long
     size = 2 ** int(np.ceil(np.log2(2 * len(s))))
@@ -283,8 +285,10 @@ def instrument(name):
 if __name__ == '__main__':
     with ThreadPoolExecutor(4) as pool: list(pool.map(lambda kv: fetch(kv[0], *kv[1]), SOURCES.items()))
     sounds()
-    # A soft wooden tap. It has no pitch of its own, so it stands for one note.
+    # A soft wooden tap. It has no pitch of its own, and nor has the snare, so each stands for one note.
     tap = mix(.3, (fade_out(begin(read(fetch('vsco/Claves1_Hit_v1_rr2_Sum.wav', VSCO + 'Percussion/Claves1_Hit_v1_rr2_Sum.wav'))), .03), 0, .5))
     write('orchestra-tick', lowpass(tap, 2500), 80)
-    tick = {'tick': [{'midi': 76, 'at': 0, 'seconds': .3}]}
-    json.dump({n: instrument(n) for n in INSTRUMENTS} | tick, open(f'{OUT}/orchestra.json', 'w'))
+    snare = begin(read(fetch('vsco/Snare2-HitSN_v5_rr1_Sum.wav', VSCO + 'Percussion/Snare2-HitSN_v5_rr1_Sum.wav')))[:int(.8 * RATE)]
+    write('orchestra-snare', mix(.9, (fade_out(snare, .2), 0, .6)), 80)
+    taps = {'tick': [{'midi': 76, 'at': 0, 'seconds': .3}], 'snare': [{'midi': 60, 'at': 0, 'seconds': .9}]}
+    json.dump({n: instrument(n) for n in INSTRUMENTS} | taps, open(f'{OUT}/orchestra.json', 'w'))

@@ -13,6 +13,7 @@ interface Sample {
 
 /** The order the voices join in, where they sit, and how long they ring on. */
 export const VOICES = {
+  spiccato: { joinsAt: 0, volume: 0.5, pan: 0.2, release: 0.3 },
   piano: { joinsAt: 0, volume: 0.9, pan: -0.25, release: 0.5 },
   organ: { joinsAt: 0, volume: 0.6, pan: 0, release: 1 },
   cellos: { joinsAt: 0, volume: 0.55, pan: 0.3, release: 0.5 },
@@ -20,8 +21,9 @@ export const VOICES = {
   violins: { joinsAt: 0.15, volume: 0.4, pan: -0.4, release: 0.5 },
   bass: { joinsAt: 0.3, volume: 0.7, pan: 0.45, release: 0.4 },
   harp: { joinsAt: 0.45, volume: 0.6, pan: -0.55, release: 0.8 },
-  horn: { joinsAt: 0.6, volume: 0.7, pan: 0.15, release: 0.3 },
-  timpani: { joinsAt: 0.8, volume: 1, pan: 0.1, release: 1 },
+  horn: { joinsAt: 0.35, volume: 0.7, pan: 0.15, release: 0.3 },
+  snare: { joinsAt: 0.45, volume: 0.6, pan: -0.1, release: 0.4 },
+  timpani: { joinsAt: 0.5, volume: 1, pan: 0.1, release: 1 },
 } as const
 export type Voice = keyof typeof VOICES
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { VOICES, nearestSample, voiceFor } from '../orchestra'
 
 const samples = JSON.parse(readFileSync('public/audio/orchestra.json', 'utf8')) as Record<string, { midi: number }[]>
-const scores = ['ascent', 'drift', 'clair-de-lune'].map((name) => new Midi(readFileSync(`public/audio/${name}.mid`)))
+const scores = ['ascent', 'drift', 'clair-de-lune', 'gymnopedie-1'].map((name) => new Midi(readFileSync(`public/audio/${name}.mid`)))
 const tracks = scores.flatMap((score) => score.tracks)
 
 describe('orchestra', () => {
@@ -23,7 +23,7 @@ describe('orchestra', () => {
       const [beats, unit] = header.timeSignatures[0]?.timeSignature ?? [4, 4]
       return Math.round(durationTicks / (header.ppq * beats * (4 / unit)))
     })
-    expect(bars).toEqual([16, 96, 50])
+    expect(bars).toEqual([64, 96, 50, 78])
   })
 
   it('uses every voice', () => {

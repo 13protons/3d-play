@@ -1,77 +1,73 @@
-// Writes public/audio/ascent.mid: 16 bars in D minor, made to be faded in voice
-// by voice. Any music program can open and change the result.
+// Writes public/audio/ascent.mid: two bright, driving minutes for a launch, made
+// to be faded in voice by voice. Any music program can open and change the result.
 //   node scripts/audio/writeScore.mjs
-import { writeFileSync } from 'node:fs'
-import midi from '@tonejs/midi'
+import { band, shift } from './band.mjs'
 
-const BEAT = 60 / 66
-const score = new midi.Midi()
-score.header.setTempo(66)
-score.header.name = 'Ascent'
+const { play, tune, save } = band('Ascent', 138, ['spiccato', 'piano', 'organ', 'cellos', 'tick', 'violins', 'bass', 'harp', 'horn', 'snare', 'timpani'])
 
-const track = (name, program, channel) => {
-  const t = score.addTrack()
-  t.name = name
-  t.instrument.number = program
-  t.channel = channel
-  return (note, beat, beats, velocity) =>
-    t.addNote({ name: note, time: beat * BEAT, duration: beats * BEAT, velocity })
+// root | the chord, from its lowest note | the drum nearest the root
+const CHORDS = {
+  D: ['D', 'D3 A3 D4 F#4', 'D2'], A: ['A', 'C#3 A3 C#4 E4', 'A1'], Bm: ['B', 'B2 F#3 B3 D4', 'B1'], G: ['G', 'B2 G3 B3 D4', 'D2'],
+  'F#m': ['F#', 'C#3 F#3 A3 C#4', 'F#2'], Em: ['E', 'B2 E3 G3 B3', 'E2'], 'D/F#': ['F#', 'D3 A3 D4 F#4', 'F#2'],
+  // Borrowed from the minor: the two steps up that make the return to D shine.
+  Bb: ['A#', 'D3 F3 A#3 D4', 'A#1'], C: ['C', 'C3 G3 C4 E4', 'C2'],
 }
-const violins = track('violins', 48, 0)
-const cellos = track('cellos', 42, 1)
-const bass = track('bass', 43, 2)
-const horn = track('horn', 60, 3)
-const harp = track('harp', 46, 4)
-const piano = track('piano', 0, 5)
-const timpani = track('timpani', 47, 6)
-
-// One bar each: bass | cellos | violins | harp's rising figure
-const bars = [
-  ['D2', 'D3 A3', 'F4 A4', 'D3 A3 D4 E4 F4 A4 F4 E4'],
-  ['A#1', 'D3 F3', 'F4 A4', 'A#2 F3 A#3 D4 F4 A4 F4 D4'],
-  ['F2', 'C3 A3', 'F4 C5', 'F3 C4 F4 G4 A4 C5 A4 F4'],
-  ['E2', 'C3 G3', 'G4 C5', 'E3 C4 E4 G4 C5 E5 C5 G4'],
-  ['D2', 'D3 A3', 'A4 D5', 'D3 A3 D4 F4 A4 D5 A4 F4'],
-  ['G1', 'D3 A#3', 'A#4 D5', 'G2 D3 G3 A#3 D4 F4 D4 A#3'],
-  ['A#1', 'F3 A#3', 'A#4 F5', 'A#2 F3 A#3 D4 F4 A#4 F4 D4'],
-  ['C2', 'E3 G3', 'G4 E5', 'C3 G3 C4 D4 E4 G4 C5 G4'],
-  ['F2', 'C3 A3', 'A4 F5', 'F3 A3 C4 F4 A4 C5 A4 F4'],
-  ['E2', 'C3 G3', 'G4 E5', 'E3 G3 C4 E4 G4 C5 G4 E4'],
-  ['D2', 'D3 A3', 'A4 F5', 'D3 A3 D4 F4 A4 D5 A4 F4'],
-  ['A#1', 'D3 F3', 'A#4 D5', 'A#2 F3 A#3 D4 F4 A#4 F4 D4'],
-  ['G1', 'D3 A#3', 'A#4 D5', 'G2 D3 G3 A#3 D4 G4 D4 A#3'],
-  ['F2', 'D3 A3', 'A4 D5', 'F3 A3 D4 F4 A4 D5 A4 F4'],
-  ['A#1', 'F3 A#3', 'F4 D5', 'A#2 F3 A#3 D4 F4 A#4 F4 D4'],
-  ['C2', 'E3 G3', 'G4 C5', 'C3 G3 C4 E4 G4 C5 E5 C5'],
+const THEME = {
+  chords: 'D A Bm G D F#m G A Bm G D A Em G A A',
+  line: `D4:1.5 A4:2.5   G4:1 F#4:0.5 E4:2.5   F#4:1.5 B4:2.5   A4:1 G4:0.5 D4:2.5
+         D4:1.5 A4:2.5   C#5:1.5 A4:2.5   B4:1.5 D5:2.5   C#5:3 A4:1
+         D5:1.5 C#5:0.5 B4:2   B4:1.5 A4:0.5 G4:2   A4:1.5 F#4:0.5 D4:2   E4:3 F#4:1
+         G4:1.5 F#4:0.5 E4:1 G4:1   B4:1.5 A4:0.5 G4:1 B4:1   C#5:2 E5:2   E5:3 r:1`,
+}
+const CLIMB = {
+  chords: 'G D/F# Em Bm G D/F# A A Bb C D D Bb C A A',
+  line: `D5:4   A4:4   B4:2 G4:2   F#4:2 B4:2   D5:3 E5:1   F#5:4   E5:2 C#5:2   E5:4
+         F5:2 D5:2   G5:2 E5:2   F#5:3 A5:1   F#5:4   D5:2 F5:2   E5:2 G5:2   A5:4   E5:2 C#5:2`,
+}
+// Who leads each sixteen bars, and how hard everyone else plays
+const FORM = [
+  { part: THEME, lead: [['horn', 0.75]], drive: 0.85 },
+  { part: THEME, lead: [['violins', 0.62, 1]], drive: 0.92 },
+  { part: CLIMB, lead: [['violins', 0.62]], drive: 0.85 },
+  { part: THEME, lead: [['horn', 0.85], ['violins', 0.56, 1]], drive: 1 },
 ]
-bars.forEach(([low, mid, high, figure], bar) => {
-  const at = bar * 4
-  bass(low, at, 4, 0.55)
-  // Long notes breathe: they overlap the next bar a little.
-  for (const n of mid.split(' ')) cellos(n, at, 4.15, 0.5 + 0.02 * (bar % 8))
-  for (const n of high.split(' ')) violins(n, at, 4.15, 0.45 + 0.03 * (bar % 8))
-  figure.split(' ').forEach((n, i) => harp(n, at + i / 2, 1.5, i === 0 ? 0.6 : 0.4 + 0.03 * i))
-  timpani(low === 'C2' || low === 'E2' ? 'E2' : 'C#2', at, 2, bar % 4 === 0 ? 0.9 : 0.5)
-  if (bar % 4 === 3) [2, 2.5, 3, 3.25, 3.5, 3.75].forEach((b, i) => timpani('C#2', at + b, 1, 0.3 + 0.1 * i))
+// The beat everyone shares: three, three and two halves.
+const PUSH = [0, 1.5, 3]
+const inOctave = (root, octave) => `${root}${octave}`
+
+FORM.forEach(({ part, lead, drive }, section) => {
+  const from = section * 64
+  const leads = lead.map(([name]) => name)
+  part.chords.split(' ').forEach((name, bar) => {
+    const [root, chord, drum] = CHORDS[name]
+    const at = from + bar * 4
+    const notes = chord.split(' ')
+    const turn = bar % 8 === 7
+    // Short strings never stop: root and chord in turn, leaning on the shared beat.
+    const low = inOctave(root, 'AB'.includes(root[0]) ? 2 : 3)
+    for (let i = 0; i < 8; i++) {
+      const push = PUSH.includes(i / 2)
+      play.spiccato(push ? low : notes[1 + (i % 3)], at + i / 2, 0.4, (push ? 0.85 : 0.55) * drive)
+      // Quick doubled notes lead into the next bar.
+      if (i >= 6 || (bar % 2 === 1 && i >= 4)) play.spiccato(notes[1 + (i % 3)], at + i / 2 + 0.25, 0.2, 0.42 * drive)
+    }
+    play.organ(low.replace(/\d/, (d) => Math.max(1, d - 1)), at, 4.05, 0.42)
+    for (const n of notes.slice(0, 3)) play.cellos(n, at, 4.1, 0.36 * drive)
+    ;[2, 3, 1, 2, 3, 1, 2, 3].forEach((n, i) => play.piano(shift(notes[n], 1), at + i / 2, 0.9, (PUSH.includes(i / 2) ? 0.3 : 0.18) * drive))
+    for (const beat of [0.5, 1.5, 2.5, 3.5]) play.tick('E5', at + beat, 0.2, 0.4)
+    for (const beat of PUSH) play.bass(inOctave(root, 'DEFC'.includes(root[0]) ? 2 : 1), at + beat, beat === 3 ? 0.9 : 1.4, (beat ? 0.5 : 0.65) * drive)
+    if (!leads.includes('violins')) for (const n of notes.slice(2)) play.violins(shift(n, 1), at, 4.1, 0.34 * drive)
+    if (!leads.includes('horn')) for (const n of notes.slice(1, 3)) play.horn(n, at, 3.9, 0.36 * drive)
+    ;(bar % 4 === 3 ? [0, 1, 2, 3, 0, 1, 2, 3] : [0, 1, 2, 3, 2, 1, 2, 3]).forEach((n, i) => play.harp(shift(notes[n], bar % 4 === 3 && i > 3 ? 2 : 1), at + i / 2, 1, (0.36 + 0.02 * i) * drive))
+    for (const beat of PUSH) play.timpani(drum, at + beat, 1, (beat ? 0.5 : 0.8) * drive)
+    for (const beat of [1, 3]) play.snare('C4', at + beat, 0.3, 0.55 * drive)
+    for (const beat of [1.75, 2.5]) play.snare('C4', at + beat, 0.3, 0.22 * drive)
+    if (turn) for (let i = 0; i < 6; i++) {
+      play.snare('C4', at + 2.25 + i / 4, 0.2, 0.25 + 0.07 * i)
+      play.timpani(drum, at + 2.25 + i / 4, 0.5, 0.3 + 0.07 * i)
+    }
+  })
+  for (const [name, loud, octaves = 0] of lead) tune(name, part.line, from, loud, octaves, 0.96)
 })
 
-// Each tune: note, beats (r = rest)
-const tune = (play, line, velocity, ring = 0.98) => {
-  let beat = 0
-  for (const step of line.trim().split(/\s+/)) {
-    const [note, beats] = step.split(':')
-    if (note !== 'r') play(note, beat, Number(beats) * ring, velocity)
-    beat += Number(beats)
-  }
-}
-tune(horn, `D3:2 A3:2  A#3:3 A3:1  F3:2 C4:2  G3:4
-            D3:2 A3:2  D4:3 C4:1  A#3:2 D4:2  C4:4
-            C4:2 F4:2  E4:3 C4:1  D4:2 A3:2  A#3:4
-            A#3:2 D4:2  D4:3 C4:1  A#3:2 D4:2  C4:4`, 0.7)
-tune(piano, `r:1 A5:1.5 E5:1.5  r:2 D5:2  r:1 C5:1 A4:2  r:2 G5:2
-             r:1 F5:1.5 E5:1.5  r:2 D5:2  r:1 A#4:1 F5:2  E5:4
-             r:1 A5:1.5 F5:1.5  r:2 G5:2  r:1 F5:1 D5:2  r:4
-             r:1 D5:1.5 A#4:1.5  r:2 A4:2  r:1 F4:1 A#4:2  C5:4`, 0.5, 1.4)
-
-writeFileSync('public/audio/ascent.mid', score.toArray())
-console.log(`${score.duration.toFixed(1)} s, ${score.tracks.map((t) => `${t.name} ${t.notes.length}`).join(', ')}`)
+save('public/audio/ascent.mid')

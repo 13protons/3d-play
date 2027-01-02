@@ -18,7 +18,7 @@ A rough version of each comes before more depth on any one, and all of them shar
 - [x] **Water that looks like water:** sun, ripples, movement, depth.
 - [x] **Aerodynamics.** Forces measured from the craft's shape, and fins (`src/sim/aero`)
 - [ ] **Live aerodynamics of craft that players design from parts.**
-- [ ] **Audio:** spatial sound effects, and music. Flight has effects, heard part by part (`src/audio/craftSound.ts`); sounds and music can be tried in the Listening Room (`/_spike/audio`). Left: music in flight. Sources are credited in `CREDITS.md`, shown at `/credits`.
+- [ ] **Audio:** spatial sound effects, and music. Flight has effects, heard part by part (`src/audio/craftSound.ts`); sounds and music can be tried in the Listening Room (`/_spike/audio`). Left: music in flight (Ascent for launch, Clair de lune and Gymnopédie No. 1 once in orbit, Drift between worlds; something for tension is still missing). Sources are credited in `CREDITS.md`, shown at `/credits`.
 - [ ] **Menu and mission UI refactor.**
 - Parked until then: [`Earth terrain`](earth-terrain-followups-2026-12-31.md)
 

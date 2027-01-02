@@ -338,11 +338,12 @@ const panel: React.CSSProperties = {
 const row: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0 14px' }
 const button: React.CSSProperties = { padding: '6px 10px', background: '#1d2430', color: '#dfe7f2', border: '1px solid #3b4659', cursor: 'pointer', font: 'inherit' }
 
-/** The last two bring players in and out themselves, so every voice is let in. */
+/** All but the first bring players in and out themselves, so every voice is let in. */
 const PIECES = [
   { name: 'Ascent', file: 'ascent', follows: true },
   { name: 'Drift', file: 'drift', follows: false },
   { name: 'Clair de lune', file: 'clair-de-lune', follows: false },
+  { name: 'Gymnopédie No. 1', file: 'gymnopedie-1', follows: false },
 ]
 
 export function AudioSpikePage() {

@@ -1,31 +1,9 @@
 // Writes public/audio/drift.mid: five quiet minutes for coasting between worlds.
 // Any music program can open and change the result.
 //   node scripts/audio/writeDrift.mjs
-import { writeFileSync } from 'node:fs'
-import midi from '@tonejs/midi'
+import { band, shift } from './band.mjs'
 
-const BPM = 76
-const BEAT = 60 / BPM
-const score = new midi.Midi()
-score.header.setTempo(BPM)
-score.header.name = 'Drift'
-
-// Always the same small unevenness, as no player is a machine.
-let seed = 1969
-const uneven = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1
-
-const track = (name, program, channel) => {
-  const t = score.addTrack()
-  t.name = name
-  t.instrument.number = program
-  t.channel = channel
-  return (note, beat, beats, loud) =>
-    t.addNote({ name: note, time: Math.max(0, beat * BEAT + 0.008 * uneven()), duration: beats * BEAT, velocity: Math.min(1, loud * (1 + 0.08 * uneven())) })
-}
-const play = {
-  piano: track('piano', 0, 0), cellos: track('cellos', 42, 1), violins: track('violins', 48, 2), organ: track('organ', 19, 3),
-  harp: track('harp', 46, 4), horn: track('horn', 60, 5), bass: track('bass', 43, 6), tick: track('tick', 115, 7),
-}
+const { play, tune, save } = band('Drift', 76, ['piano', 'cellos', 'violins', 'organ', 'harp', 'horn', 'bass', 'tick'])
 
 // Two bars each: organ | cellos | violins | the repeating figure's notes, low to high
 const CHORDS = {
@@ -67,10 +45,9 @@ const FORM = [
 const FIGURE = { piano: [0, 2, 3, 2, 4, 2, 3, 2, 1, 2, 3, 2, 4, 3, 2, 3], harp: [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1] }
 /** Cellos lead an octave lower, where they sing. */
 const OCTAVES = { cellos: -1, horn: -1 }
-const shift = (note, octaves) => note.replace(/\d/, (d) => Number(d) + octaves)
 
 FORM.forEach(([name, players], section) => {
-  const [chords, tune] = PHRASES[name]
+  const [chords, line] = PHRASES[name]
   const from = section * 32
   chords.forEach((chord, c) => {
     const at = from + c * 8
@@ -89,13 +66,7 @@ FORM.forEach(([name, players], section) => {
   })
   if (!players.tune) return
   const [lead, loud] = players.tune
-  let beat = from
-  for (const step of tune.trim().split(/\s+/)) {
-    const [note, beats] = step.split(':')
-    if (note !== 'r') play[lead](shift(note, OCTAVES[lead] ?? 0), beat, Number(beats) * 1.02, loud)
-    beat += Number(beats)
-  }
+  tune(lead, line, from, loud, OCTAVES[lead])
 })
 
-writeFileSync('public/audio/drift.mid', score.toArray())
-console.log(`${score.duration.toFixed(1)} s, ${score.tracks.map((t) => `${t.name} ${t.notes.length}`).join(', ')}`)
+save('public/audio/drift.mid')
