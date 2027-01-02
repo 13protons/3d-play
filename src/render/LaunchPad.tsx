@@ -7,7 +7,9 @@ import type { BodyMeta } from '../state/trajectories'
 import { BodyMaterial } from './BodyMaterial'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { RENDER_LAYERS } from './renderLayers'
-import { padShadowMap, stillShadow, stopShadow } from './sunShadows'
+import { Glow } from './Glow'
+import { LAMPS, padLamps, placePadLamps } from './padLamps'
+import { padShadowMap, stillShadow, stopShadow, towardSun } from './sunShadows'
 
 const MODEL = '/models/launch-pad.glb'
 const FAR_MODEL = '/models/launch-pad-far.glb'
@@ -31,11 +33,15 @@ export function LaunchPad({ body, up }: { body: BodyMeta; up: Vector3 }) {
       // The picture is of the other model.
       padShadowMap.light.shadow.needsUpdate = true
     }
+    placePadLamps(groupRef.current.matrixWorld, up.dot(towardSun))
     middle.setFromMatrixPosition(groupRef.current.matrixWorld)
     if (middle.length() < SHADOW_SEEN_WITHIN) aim(padShadowMap, middle.addScaledVector(up, CASTERS.height), CASTERS.radius, groupRef.current.matrixWorld)
     else stopShadow(padShadowMap)
   })
-  useEffect(() => () => stopShadow(padShadowMap), [])
+  useEffect(() => () => {
+    stopShadow(padShadowMap)
+    padLamps.on.value = 0
+  }, [])
   return (
     <PartMeshBoundary meshId="launch-pad" fallback={null}>
       <Suspense fallback={null}>
@@ -44,6 +50,7 @@ export function LaunchPad({ body, up }: { body: BodyMeta; up: Vector3 }) {
           <PadModel url={MODEL} body={body} up={up} />
           <PadModel url={FAR_MODEL} body={body} up={up} />
         </Detailed>
+        <group rotation={[-Math.PI / 2, 0, 0]}>{LAMPS.map((lamp, i) => <Glow key={i} kind="flood" at={lamp.toArray()} />)}</group>
       </Suspense>
     </PartMeshBoundary>
   )

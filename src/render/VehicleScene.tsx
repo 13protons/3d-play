@@ -4,7 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
 import type { ReactNode, RefObject } from 'react';
 import type { Scene as WebGPUScene } from 'three/webgpu';
-import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
+import type { AmbientLight, DirectionalLight, PointLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGraphicsStore } from '../state/graphics';
 import { useModeStore } from '../state/mode';
@@ -32,6 +32,7 @@ import {
 } from './lighting';
 import { lookAround, surroundings } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
+import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
@@ -322,6 +323,19 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
   );
 }
 
+/** The launch pad's floodlights, for craft; the pad works out its own. They are always there, as their number is part of every part's shader. */
+function PadFloodlights() {
+  const groupRef = useRef<Group>(null);
+  useFrame(() => {
+    groupRef.current?.children.forEach((light, i) => {
+      light.layers.enableAll();
+      light.position.copy(padLamps.places[i].value);
+      (light as PointLight).intensity = lampStrength();
+    });
+  });
+  return <group ref={groupRef}>{LAMPS.map((_, i) => <pointLight key={i} color={LAMP_COLOR as unknown as [number, number, number]} intensity={0} />)}</group>;
+}
+
 function VehicleAmbientLight() {
   const lightRef = useRef<AmbientLight>(null);
 
@@ -487,6 +501,7 @@ function VehicleSceneContent() {
           visibleBodyIds={visibleBodyIds}
         />
       )}
+      <PadFloodlights />
       {playerVehicle &&
         visibleBodyIds.map((id) => (
           <VehicleBody
