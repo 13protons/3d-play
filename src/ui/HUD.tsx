@@ -107,8 +107,8 @@ export function HUD() {
 
       <div style={{ marginTop: 12 }}>
         <DebugMenu />
-        <VolumeButton />
-        <MusicButton />
+        <VolumeButton of="effects" label="SFX" />
+        <VolumeButton of="music" label="Music" />
       </div>
 
       {showKeyboardShortcuts && (
@@ -191,25 +191,15 @@ function controlStyle(active: boolean): CSSProperties {
  * diag, perf log) behind a single menu. The toggles are store-backed, so they
  * keep their state across opens.
  */
-function VolumeButton() {
-  const volume = useSoundStore((s) => s.volume)
-  const cycleVolume = useSoundStore((s) => s.cycleVolume)
+function VolumeButton({ of, label }: { of: 'effects' | 'music'; label: string }) {
+  const volume = useSoundStore((s) => s[of])
+  const cycle = useSoundStore((s) => s.cycle)
   return (
     <button data-sound="none" onClick={() => {
-      cycleVolume()
-      playInterface('note', VOLUMES.length - 1 - VOLUMES.indexOf(useSoundStore.getState().volume))
+      cycle(of)
+      playInterface('note', VOLUMES.length - 1 - VOLUMES.indexOf(useSoundStore.getState()[of]))
     }} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
-      Sound: {volume === 0 ? 'Off' : `${volume * 100}%`}
-    </button>
-  )
-}
-
-function MusicButton() {
-  const music = useSoundStore((s) => s.music)
-  const toggleMusic = useSoundStore((s) => s.toggleMusic)
-  return (
-    <button data-sound={music ? 'off' : 'on'} aria-pressed={music} onClick={toggleMusic} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
-      Music: {music ? 'On' : 'Off'}
+      {label}: {volume === 0 ? 'Off' : `${volume * 100}%`}
     </button>
   )
 }

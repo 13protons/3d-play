@@ -69,11 +69,11 @@ class AudioService {
 
   constructor() {
     const { game, buttons } = this
-    // Music sits under the effects, with room for it beside a full roar.
-    game.effects.gain.value = 0.8
-    const apply = ({ volume, music }: { volume: number; music: boolean }) => {
-      for (const { output, context } of [game, buttons]) output.gain.setTargetAtTime(volume, context.currentTime, 0.03)
-      game.glide(game.music.gain, music ? 0.5 : 0, 0.3)
+    const apply = ({ effects, music }: { effects: number; music: number }) => {
+      buttons.glide(buttons.effects.gain, effects)
+      // Music sits under the effects, with room for it beside a full roar.
+      game.glide(game.effects.gain, 0.8 * effects)
+      game.glide(game.music.gain, 0.5 * music, 0.3)
     }
     apply(useSoundStore.getState())
     useSoundStore.subscribe(apply)
@@ -104,7 +104,7 @@ class AudioService {
 
   /** @param roar engine power, 0–1, which music rises above */
   blend(roar: number) {
-    this.game.blend(roar, this.music.playing)
+    this.game.blend(roar, this.music.playing && useSoundStore.getState().music > 0)
   }
 
   press(file: string, volume: number, rate: number) {
