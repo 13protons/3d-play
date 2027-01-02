@@ -28,6 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
 import { Glow } from './Glow'
+import { jointOf } from './burst'
 import { Separation } from './Separation'
 import { Vapor } from './Vapor'
 import { craftHeat, playerHeat, type Heat } from './heat'
@@ -106,6 +107,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       })
       .filter((p): p is PlacedPart => p !== null)
   }, [parts, defs, heats])
+  const droppedAt = model?.droppedAt
+  const joint = useMemo(() => (parts && droppedAt !== undefined ? jointOf(parts, defs) : null), [parts, defs, droppedAt])
 
   useEffect(() => () => placed.forEach((p) => p.engine?.flame.material.dispose()), [placed])
   useEffect(() => () => void (flameLight.candela.value = 0), [])
@@ -202,7 +205,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           </group>
         ))}
         <Vapor vehicleId={vehicleId} parts={placed} />
-        {model?.droppedAt !== undefined && placed.length > 0 && <Separation vehicleId={vehicleId} parts={placed} />}
+        {joint && <Separation vehicleId={vehicleId} joint={joint} />}
       </group>
       {showDebug && (
         <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />

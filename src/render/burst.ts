@@ -1,8 +1,12 @@
 /** What is seen where two stages part: a flash, a ring of gas blown outward, and sparks. */
-import { AdditiveBlending, BufferAttribute, InstancedBufferGeometry } from 'three'
+import { AdditiveBlending, BufferAttribute, InstancedBufferGeometry, Quaternion, Vector3 } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import { cameraProjectionMatrix, cameraViewMatrix, cos, float, hash, instanceIndex, mix, modelWorldMatrix, positionGeometry, sin, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
+import type { PartInstance } from '../sim/types'
+import { resolvePartTransforms } from '../sim/vehicle/aggregation'
+import { mat3MulVec, vec3Add, type Vec3 } from '../sim/vehicle/mat3'
+import type { PartDefinition } from '../sim/vehicle/parts'
 
 const [GAS, SPARKS] = [36, 24]
 /** Seconds of the simulation. */
@@ -11,6 +15,21 @@ export const BURST_LIFE = 2.5
 const square = new InstancedBufferGeometry()
 square.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)).setIndex([0, 1, 2, 0, 2, 3])
 square.instanceCount = 1 + GAS + SPARKS
+
+/** Where a dropped piece was joined to the craft, and which way that faces, in the axes of its parts. */
+export function jointOf(parts: PartInstance[], defs: ReadonlyMap<string, PartDefinition>): { at: Vec3; turn: Quaternion; radius: number } | null {
+  const active = new Set(parts.filter((part) => part.active).map((part) => part.instanceId))
+  const first = parts.find((part) => part.active && part.parentInstanceId !== null && !active.has(part.parentInstanceId))
+  const transform = first && resolvePartTransforms(parts).get(first.instanceId)
+  const face = first && defs.get(first.defId)?.attachPoints?.find(({ id }) => id === first.myAttachPointId)
+  if (!transform || !face) return null
+  return {
+    at: vec3Add(transform.position, mat3MulVec(transform.rotation, face.position)),
+    turn: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(...mat3MulVec(transform.rotation, face.normal))),
+    // The ring starts a little outside the face.
+    radius: 0.75 * face.width,
+  }
+}
 
 /** In the plane of the joint, which is `radius` metres wide from its middle. */
 export function buildBurst(radius: number) {

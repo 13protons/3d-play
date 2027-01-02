@@ -5,7 +5,7 @@ import { useTrajectoriesStore } from '../state/trajectories'
 import { TUBE } from './flame'
 import { RENDER_LAYERS } from './renderLayers'
 import { buildCone, shoulders } from './shockCone'
-import { sunlightOn } from './sunlight'
+import { sunlight } from './surroundings'
 
 /** The clouds around one craft near Mach 1, in the frame of its parts. */
 export function Vapor({ vehicleId, parts }: { vehicleId: string; parts: Parameters<typeof shoulders>[0] }) {
@@ -15,7 +15,7 @@ export function Vapor({ vehicleId, parts }: { vehicleId: string; parts: Paramete
   useEffect(() => () => cone.material.dispose(), [cone])
   useFrame(() => {
     const controls = useTrajectoriesStore.getState().vehicleControls[vehicleId]
-    if (ref.current && controls) ref.current.visible = cone.update(controls, 0.01 + 0.7 * sunlightOn(vehicleId))
+    if (ref.current && controls) ref.current.visible = cone.update(controls, 0.01 + 0.7 * sunlight())
   })
   return (
     <group ref={ref} userData={{ ownLayer: true }} visible={false}>
