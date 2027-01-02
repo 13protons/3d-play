@@ -28,7 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
 import { Glow } from './Glow'
-import { bellAim, craftHeat, type Heat } from './heat'
+import { craftHeat, playerHeat, type Heat } from './heat'
 import { buildFlame, burn, FLAME_MIDDLE, flameCandela, flameLight, TUBE, type Flame } from './flame'
 import { nozzleOf } from '../sim/vehicle/nozzle'
 
@@ -62,8 +62,10 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
   const parts = model?.parts
   const defs = useMemo(() => new Map<string, PartDefinition>(model?.partDefs ?? []), [model?.partDefs])
 
-  // shortcut: what is dropped is taken to have just burned, hand its heat over if a cold engine is ever dropped
-  const heats = useMemo(() => craftHeat(useTrajectoriesStore.getState().debris.includes(vehicleId) ? bellAim(1) : undefined), [vehicleId])
+  const heats = useMemo(() => craftHeat(useTrajectoriesStore.getState().debris.includes(vehicleId) ? playerHeat.current : undefined), [vehicleId])
+  useEffect(() => {
+    if (vehicleId === useTrajectoriesStore.getState().playerVehicleId) playerHeat.current = heats
+  }, [vehicleId, heats])
 
   // Resolve every part's pose once per structural change (staging), not per frame.
   const placed = useMemo<PlacedPart[]>(() => {
