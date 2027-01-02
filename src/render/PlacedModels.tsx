@@ -34,5 +34,5 @@ function Placed({ placed, body }: { placed: PlacedModel; body: BodyMeta }) {
     if (groupRef.current) up.setFromMatrixColumn(groupRef.current.matrixWorld, 1).normalize()
   })
 
-  return <group ref={groupRef} position={placed.position} quaternion={turn}><Model body={body} up={up} /><DistanceLabel name={name} height={height} textOn="left" /></group>
+  return <group ref={groupRef} position={placed.position} quaternion={turn}><Model body={body} up={up} /><DistanceLabel name={name} height={height} textAt="above" /></group>
 }

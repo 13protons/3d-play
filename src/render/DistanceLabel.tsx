@@ -7,10 +7,11 @@ import { labelDistance } from './labelDistance'
 
 const place = new Vector3()
 
-const GREEN = '#39ff6a'
+/** Of an old computer screen. */
+const GREEN = '#00ff41'
 
-/** Goes where the thing is; the scene's origin is the player's craft. `textOn` keeps the pad's text clear of a stage that falls back to it. */
-export function DistanceLabel({ name, height = 0, textOn = 'right' }: { name: string; height?: number; textOn?: 'left' | 'right' }) {
+/** Goes where the thing is; the scene's origin is the player's craft. `textAt` keeps the pad's text clear of a stage that falls back to it. */
+export function DistanceLabel({ name, height = 0, textAt = 'below' }: { name: string; height?: number; textAt?: 'above' | 'below' }) {
   const anchorRef = useRef<Group>(null)
   const targetRef = useRef<HTMLDivElement>(null)
   const distanceRef = useRef<HTMLDivElement>(null)
@@ -24,21 +25,22 @@ export function DistanceLabel({ name, height = 0, textOn = 'right' }: { name: st
     <group ref={anchorRef} position={[0, height, 0]}>
       {/* Under the instruments and menus. */}
       <Html center zIndexRange={[0, 0]} style={{ pointerEvents: 'none' }}>
-        <div ref={targetRef} style={{ display: 'none', position: 'relative', width: 28, height: 28 }}>
+        <div ref={targetRef} style={{ display: 'none', position: 'relative', width: 32, height: 32 }}>
           {/* Dark under the green, so that it also shows on bright ground. */}
-          <svg viewBox="0 0 28 28" width={28} height={28} fill="none" style={{ display: 'block' }}>
-            {([['rgba(0,0,0,0.6)', 4], [GREEN, 1.5]] as const).map(([color, width]) => (
-              <path key={color} stroke={color} strokeWidth={width} d="M2 9V2H9M19 2H26V9M26 19V26H19M9 26H2V19" />
+          <svg viewBox="0 0 32 32" width={32} height={32} fill="none" style={{ display: 'block' }}>
+            {([['rgba(0,0,0,0.7)', 4, 'square'], [GREEN, 2.5, 'butt']] as const).map(([color, width, cap]) => (
+              <path key={color} stroke={color} strokeWidth={width} strokeLinecap={cap} d="M9 3.9A14 14 0 0 1 23 3.9M28.1 9A14 14 0 0 1 28.1 23M23 28.1A14 14 0 0 1 9 28.1M3.9 23A14 14 0 0 1 3.9 9" />
             ))}
           </svg>
           <div
             style={{
               position: 'absolute',
-              top: 2,
-              [textOn === 'right' ? 'left' : 'right']: 34,
-              textAlign: textOn === 'right' ? 'left' : 'right',
+              [textAt === 'below' ? 'top' : 'bottom']: 35,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              textAlign: 'center',
               color: GREEN,
-              font: '10px/12px monospace',
+              font: '9px/10px monospace',
               whiteSpace: 'nowrap',
               textShadow: '0 0 2px #000, 0 0 2px #000, 0 0 4px #000',
             }}
