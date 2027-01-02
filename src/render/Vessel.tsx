@@ -28,6 +28,7 @@ import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
 import { Glow } from './Glow'
+import { Vapor } from './Vapor'
 import { bellAim, craftHeat, type Heat } from './heat'
 import { buildFlame, burn, FLAME_MIDDLE, flameCandela, flameLight, TUBE, type Flame } from './flame'
 import { nozzleOf } from '../sim/vehicle/nozzle'
@@ -197,6 +198,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             )}
           </group>
         ))}
+        <Vapor vehicleId={vehicleId} parts={placed} />
       </group>
       {showDebug && (
         <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />
@@ -226,6 +228,7 @@ function normalize(v: Vec3): Vec3 {
 function prepare(object: Object3D, heat?: Heat) {
   // Lamps are drawn with the flames.
   if (object instanceof Sprite) return
+  if (object.userData.ownLayer) return
   object.layers.set(RENDER_LAYERS.vehicle)
   reflectSurroundings(object)
   heat = object.userData.heat ??= heat
