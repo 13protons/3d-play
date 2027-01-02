@@ -609,6 +609,21 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
 })
 
 describe('after an Earth start', () => {
+  it('lands on the very lowest ground, though the bounds of the Moon come late', async () => {
+    real.level = -3000
+    serving = false
+    await started({ height: -2990, parentId: 'earth' })
+    await pass(2000)
+    expect([waiting(), state()]).toEqual([true, 'flying'])
+    // For the one step it flew before it was known to be at the Moon.
+    expect(complaints.mock.calls.splice(0)).toHaveLength(1)
+    serving = true
+    const states = new Set<string>()
+    await until(() => !!states.add(state()).has('landed'))
+    expect([...states]).toEqual(['flying', 'landed'])
+    expect(altitude()).toBeCloseTo(-3000, 1)
+  })
+
   it.each([25_000, 50_000])('keeps 1000x for a Moon orbit at %i m over high ground, at 30 frames a second', async (height) => {
     real.level = 8000
     frame = 1000 / 30
@@ -637,10 +652,6 @@ describe('after an Earth start', () => {
 
 describe('with two craft', () => {
   const states = () => ['craft', 'another'].map((id) => store().vehicleControls[id].surfaceState)
-  /** The worker says so once when a craft that the clock does not wait for lacks ground. */
-  const expectMissingGround = () => {
-    expect(complaints.mock.calls.splice(0)).toEqual([['Ground under the craft is missing, using the finest that is held']])
-  }
 
   it('commands go to the craft of the player, the first unless another is named', async () => {
     await started({ height: 0, powered: true, another: true })
@@ -670,7 +681,6 @@ describe('with two craft', () => {
     const line = worker('terrain')
     stopSim()
     expect(line.posted.filter(({ type }) => type === 'cancel').slice(-2).map(({ id }) => id)).toEqual(['contact:craft', 'contact:another'])
-    expectMissingGround()
   })
 
   it('another craft low over missing ground neither stops the clock nor slows warp', async () => {
@@ -686,12 +696,15 @@ describe('with two craft', () => {
     expect(waited).toBe(false)
     expect(store().warpRate).toBe(1000)
     expect(advances().at(-1)! - from).toBeGreaterThan(200)
-    expect(states()).toEqual(['flying', 'flying'])
     // It fell through, and is put on the ground once that comes.
+    expect(states()).toEqual(['flying', 'crashed'])
     serving = true
     command({ type: 'set-warp', rate: 1, simTime: 0 })
-    await until(() => states()[1] === 'crashed')
-    expectMissingGround()
+    const height = () => {
+      const [at, moonAt] = [store().curves.another.p1, store().curves.moon.p1]
+      return Math.hypot(at[0] - moonAt[0], at[1] - moonAt[1], at[2] - moonAt[2]) - RADIUS
+    }
+    await until(() => Math.abs(height() - GROUND) < 1)
   })
 })
 
@@ -809,7 +822,7 @@ describe('the ground asked for', () => {
   it('sends ground again to a worker that forgot it while the craft was away', async () => {
     await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     // Held and forgotten as the vehicle worker does it.
-    const relief = { held: new HeldGround('moon', RADIUS, -3000, 4000), radius: RADIUS, spin }
+    const relief = { held: new HeldGround('moon', RADIUS, -3000, 4000), radius: RADIUS, lowest: -3000, spin }
     const over = (direction: Vec3) => direction.map((value) => value * (RADIUS + GROUND + 3)) as Vec3
     const craft: Craft = { bodyId: 'moon', time: 0, position: over(UP), velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true }
     const visit = async (position: Vec3) => {

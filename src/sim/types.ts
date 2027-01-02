@@ -166,6 +166,8 @@ export type VehicleWorkerInbound =
       bodyCurves: TrajectoryCurve[]
       /** Planned burns in progress, by craft: the engine cuts once `remaining` m/s is delivered. */
       burns?: Record<string, PlannedBurn>
+      /** The craft whose ground the clock waits for; the others may lack theirs. Without it, all are waited for. */
+      playerId?: string
     }
   | { type: 'set-warp'; rate: number }
   | { type: 'set-throttle'; id: string; value: number }

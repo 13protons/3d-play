@@ -538,6 +538,63 @@ describe('on ground with relief', () => {
     errors.mockRestore()
   })
 
+  it.each([5, 300, 1600, -1600])('wrecks one that fell below all ground, moving up at %d m/s, and puts it on the ground that comes', (rate) => {
+    start(at(PLACE, -200_000), falling(-rate), [])
+    advance()
+    expect(surfaceState()).toBe('crashed')
+    const coarse = tilesOf(slope(10)).filter(({ id }) => id.lod < 12)
+    send({ type: 'ground', id: 'craft', tiles: coarse })
+    advance()
+    const tiles = tilesOf(slope(10))
+    send({ type: 'ground', id: 'craft', tiles })
+    advance()
+    expectWreck(tiles)
+  })
+
+  it('never takes a craft on the very lowest ground for one that fell through', () => {
+    const tiles = tilesOf(flat(LOWEST))
+    start(above(2, LOWEST), falling(1), tiles)
+    fly(6)
+    expect(surfaceState()).toBe('landed')
+    expectStanding(tiles)
+    // Too little power to lift off, then enough.
+    throttle(0.01)
+    fly(1, STEP, () => { expect(surfaceState()).toBe('flying') })
+    throttle(1)
+    fly(2, STEP, () => { expect(surfaceState()).toBe('flying') })
+    expect(altitude(centre())).toBeGreaterThan(LOWEST + clearance())
+  })
+
+  it('says that ground is missing only for the craft that the clock waits for', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (const [playerId, times] of [['another', 0], ['craft', 1]] as const) {
+      start(at(PLACE, -2050), falling(1), [])
+      send({ type: 'advance', targetTime: STEP, bodyCurves: [moonCurve(0, STEP)], playerId })
+      expect(errors).toHaveBeenCalledTimes(times)
+    }
+    errors.mockRestore()
+  })
+
+  it('does not sink on through ever thicker air once it is below all ground', () => {
+    const density = vi.fn(() => 1.225)
+    const rocket = structuredClone(ascent.vehicles[0])
+    send({
+      type: 'init', bodyCurves: [earthCurve], bodyGMs: [['earth', 3.986e14]],
+      bodySurfaces: [['earth', 6_371_000, 7.292e-5, 23.44, { loadRadiusMultiplier: 1, model: 'exponential', get surfaceDensity() { return density() }, scaleHeight: 8500, maxAltitude: 140_000 }]],
+      bodyGround: [['earth', 0, 23.44, -11_000, 9000]],
+      vehicles: [{
+        id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_391_000, 0, 0] }, velocity: [0, 0, 2000],
+        aero: rocket.aero as VehicleAero, resources: { ...rocket.resources, mass: 1e5 },
+        parts: rocket.parts as unknown as PartInstance[], partDefs: rocket.partDefs as unknown as [string, PartDefinition][],
+      }],
+    })
+    send({ type: 'set-warp', rate: 100_000 })
+    // One frame.
+    send({ type: 'advance', targetTime: 1666, bodyCurves: [earthCurve] })
+    expect(surfaceState()).toBe('crashed')
+    expect(density.mock.calls.length).toBeLessThan(20_000)
+  })
+
   it('lets a craft that starts in the ground climb out of it', () => {
     start(at(PLACE, -2050), falling(-20), tilesOf(flat(-2000)))
     advance()
@@ -660,7 +717,7 @@ describe('on ground with relief', () => {
   it('does not move a craft that has not moved, however often its footing is found again', () => {
     const k = 2 * Math.PI / 8
     for (let phase = 0; phase < 8; phase++) {
-      const relief = { held: drawn(tilesOf((direction) => -2000 + 0.25 / k * Math.sin(k * (downhillOf(direction) - phase)), 3)), radius: RADIUS, spin }
+      const relief = { held: drawn(tilesOf((direction) => -2000 + 0.25 / k * Math.sin(k * (downhillOf(direction) - phase)), 3)), radius: RADIUS, lowest: LOWEST, spin }
       const craft = { startTime: 0, endTime: 1 / 144, clearance: 3, thrustProducing: true, speedThreshold: 10 }
       const settle = (state: GroundState, footing: Footing | null) => {
         const outcome = meetGround(relief, { ...craft, start: state, end: state, footing })

@@ -635,6 +635,7 @@ function dispatchVehicle(targetTime: number): void {
     targetTime,
     bodyCurves: latestOrbitalCurves,
     burns,
+    playerId: playerCraft()?.id,
   } satisfies VehicleWorkerInbound)
 }
 

@@ -55,10 +55,12 @@ import {
   forgetFarGround,
   fromGroundState,
   meetGround,
+  seeFooting,
   standingState,
   startFooting,
   toGroundState,
   tooFast,
+  wreckBelowGround,
 } from './terrainContact'
 
 let bodyGMs = new Map<string, number>()
@@ -464,6 +466,7 @@ function advanceCraft(craft: Craft, msg: Extract<VehicleWorkerInbound, { type: '
   const burn = msg.burns?.[craft.id]
   if (targetTime <= craft.simTime) return { curve: curveSince(craft, craft.simTime, craft.stateVec) }
 
+  for (const relief of craft.reliefs.values()) relief.mayLack = msg.playerId !== undefined && craft.id !== msg.playerId
   const startTime = craft.simTime
   const startState = new Float64Array(craft.stateVec)
   const turns = craft.structure && !shouldStabilizeAngularVelocityForWarp(warpRate) && (craft.airTables.has(craft.structure.currentStage) || craft.structure.fins.length > 0)
@@ -608,6 +611,8 @@ function advanceSlice(
       craft.surfaceContact = { type: 'flying' }
     } else if (relief && craft.footing) {
       craft.simTime = targetTime
+      // shortcut: a craft that came down on coarse ground stays at that height, place it anew when more than wrecks need it
+      if (craft.footing.unseen) craft.footing = seeFooting(relief, craft.footing, craft.structure?.groundClearance() ?? 0)
       standOnGround(craft, relief, craft.footing, evaluateCurve(parentCurve, craft.simTime), evaluateCurveVelocity(parentCurve, craft.simTime))
       craft.orientation = rotateOrientationAroundWorldAxis(
         craft.orientation,
@@ -710,9 +715,10 @@ function advanceSlice(
   craft.simTime = targetTime
 
   if (relief && parentCurve) {
-    const outcome = meetGround(relief, {
+    const end = groundState(relief, stateVec, parentCurve, craft.simTime)
+    const met = meetGround(relief, {
       start: groundState(relief, prevState, parentCurve, prevTime),
-      end: groundState(relief, stateVec, parentCurve, craft.simTime),
+      end,
       startTime: prevTime,
       endTime: craft.simTime,
       clearance: craft.structure?.groundClearance() ?? 0,
@@ -720,6 +726,8 @@ function advanceSlice(
       footing: craft.footing,
       speedThreshold: LANDING_SPEED_THRESHOLD,
     })
+    const wreck = met.type === 'flying' && !met.held && wreckBelowGround(relief, end)
+    const outcome = wreck ? { type: 'crashed' as const, footing: wreck, time: craft.simTime } : met
     craft.footing = outcome.footing
     const parentPosition = evaluateCurve(parentCurve, craft.simTime)
     const parentVelocity = evaluateCurveVelocity(parentCurve, craft.simTime)
@@ -837,7 +845,7 @@ function setBodyGround(craft: Craft, bodies: BodyGround[]): void {
     const surface = bodySurfaces.get(id)
     if (!surface || highest <= lowest) continue
     const spin = { rotationPhase, axialTilt, angularVelocity: surface.angularVelocity }
-    craft.reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, spin })
+    craft.reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, lowest, spin })
   }
 }
 
