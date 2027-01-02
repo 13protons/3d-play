@@ -338,12 +338,13 @@ const panel: React.CSSProperties = {
 const row: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0 14px' }
 const button: React.CSSProperties = { padding: '6px 10px', background: '#1d2430', color: '#dfe7f2', border: '1px solid #3b4659', cursor: 'pointer', font: 'inherit' }
 
-/** All but the first bring players in and out themselves, so every voice is let in. */
+/** All but Ascent bring players in and out themselves, so every voice is let in. */
 const PIECES = [
-  { name: 'Ascent', file: 'ascent', follows: true },
-  { name: 'Drift', file: 'drift', follows: false },
-  { name: 'Clair de lune', file: 'clair-de-lune', follows: false },
-  { name: 'Gymnopédie No. 1', file: 'gymnopedie-1', follows: false },
+  { name: 'Ascent', file: 'ascent.mid', follows: true },
+  { name: 'Affirmations', file: 'affirmations.ogg', follows: false },
+  { name: 'Drift', file: 'drift.mid', follows: false },
+  { name: 'Clair de lune', file: 'clair-de-lune.mid', follows: false },
+  { name: 'Gymnopédie No. 1', file: 'gymnopedie-1.mid', follows: false },
 ]
 
 export function AudioSpikePage() {
@@ -425,12 +426,22 @@ export function AudioSpikePage() {
     setMusic(!music)
   }
 
+  /** Music already playing starts over, so it always meets the launch at the same place. */
+  function launch(ride: boolean) {
+    flight.begin('launch', ride)
+    if (!stage || !music) return
+    stage.orchestra.stop()
+    stage.orchestra.play()
+  }
+
   async function choosePiece({ name, file, follows }: (typeof PIECES)[number]) {
     if (!stage) return
     try {
-      const response = await fetch(`/audio/${file}.mid`)
+      const response = await fetch(`/audio/${file}`)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      stage.orchestra.setScore(await response.arrayBuffer())
+      const bytes = await response.arrayBuffer()
+      if (file.endsWith('.mid')) stage.orchestra.setScore(bytes)
+      else await stage.orchestra.setRecording(bytes)
       flight.settings.follow = follows
       if (!follows) flight.settings.intensity = 1
       setScoreName(name)
@@ -494,8 +505,8 @@ export function AudioSpikePage() {
           <>
             <strong>Fly</strong>
             <div style={row}>
-              <button style={button} onClick={() => flight.begin('launch', false)}>Launch, from the ground</button>
-              <button style={button} onClick={() => flight.begin('launch', true)}>Launch, riding along</button>
+              <button style={button} onClick={() => launch(false)}>Launch, from the ground</button>
+              <button style={button} onClick={() => launch(true)}>Launch, riding along</button>
               <button style={button} onClick={() => flight.begin('flyby', false)}>Fly past</button>
               <button style={button} onClick={() => flight.begin('flyby', false, 680)}>Fly past at Mach 2</button>
               <button style={button} onClick={() => flight.begin('parked', false)}>Back to the pad</button>

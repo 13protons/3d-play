@@ -44,10 +44,13 @@ export function nearestSample<T extends { midi: number }>(samples: readonly T[],
   return samples.reduce((best, s) => (Math.abs(s.midi - midi) < Math.abs(best.midi - midi) ? s : best))
 }
 
+/** Finished recordings are already as loud as they go; this leaves room for the engine. */
+const RECORDING_VOLUME = 0.7
+
 /** Notes are handed to the audio clock this far ahead, so a slow frame can't be heard. */
 const AHEAD = 1.5
 
-/** Plays a MIDI score on recorded instruments, over and over. */
+/** Plays a MIDI score on recorded instruments, or a finished recording, over and over. */
 export class Orchestra {
   private readonly mixer: Mixer
   private readonly samples: Record<Voice, Sample[]>
@@ -56,6 +59,8 @@ export class Orchestra {
   private readonly muted = new Set<Voice>()
   private readonly playing = new Set<AudioBufferSourceNode>()
   private notes: { voice: Voice; midi: number; time: number; duration: number; velocity: number }[] = []
+  /** Played whole in place of the notes, when set. */
+  private recording: AudioBuffer | null = null
   private length = 0
   private timer: ReturnType<typeof setInterval> | undefined
   private startedAt = 0
@@ -115,11 +120,26 @@ export class Orchestra {
     if (notes.length === 0) throw new Error('That file has no notes to play.')
     const wasPlaying = this.timer !== undefined
     this.stop()
+    this.recording = null
     this.notes = notes
     // Repeat on a bar line, letting the last notes ring over the start.
     const [beats, unit] = score.header.timeSignatures[0]?.timeSignature ?? [4, 4]
     const bar = score.header.ppq * beats * (4 / unit)
     this.length = score.header.ticksToSeconds(Math.max(1, Math.round(score.durationTicks / bar)) * bar)
+    if (wasPlaying) this.play()
+  }
+
+  /**
+   * shortcut: holds the whole recording unpacked, about 100 MB for five minutes; stream it before it goes into flight
+   * @param file the bytes of an audio file; rejects if it isn't one
+   */
+  async setRecording(file: ArrayBuffer) {
+    const recording = await this.mixer.context.decodeAudioData(file)
+    const wasPlaying = this.timer !== undefined
+    this.stop()
+    this.recording = recording
+    this.notes = [{ voice: 'piano', midi: 60, time: 0, duration: recording.duration, velocity: 1 }]
+    this.length = recording.duration
     if (wasPlaying) this.play()
   }
 
@@ -171,6 +191,20 @@ export class Orchestra {
 
   private sound(note: Orchestra['notes'][number], when: number) {
     const { context } = this.mixer
+    if (this.recording) {
+      const whole = context.createBufferSource()
+      whole.buffer = this.recording
+      const gain = context.createGain()
+      gain.gain.value = RECORDING_VOLUME
+      whole.connect(gain).connect(this.swell)
+      whole.onended = () => {
+        this.playing.delete(whole)
+        gain.disconnect()
+      }
+      whole.start(when)
+      this.playing.add(whole)
+      return
+    }
     const sample = nearestSample(this.samples[note.voice], note.midi)
     const { release } = VOICES[note.voice]
     const source = context.createBufferSource()
