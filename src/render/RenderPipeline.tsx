@@ -118,7 +118,7 @@ export function RenderPipeline({
   // For the craft, which only the flight view draws.
   useEffect(() => {
     if (!air) return
-    setSky(air.sky, air.dullSky, air.clearness)
+    setSky(air.sky, air.dullSky)
     return () => setSky(null)
   }, [air])
 

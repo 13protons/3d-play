@@ -231,12 +231,12 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
   var glow = scene.rgb * clamp((scene.a - 1.0) / max(dot(scene.rgb, lum), 1e-5), 0.0, 1.0);
   // Under 1 it is how much still shows of what is behind smoke, which the haze leaves alone too, and of the air there.
   let clear = min(scene.a, 1.0);
-  // Before the sky there are only smoke, flames and stars, and those see to the air themselves (see MagnitudeStars.tsx).
-  if (depth <= 0.0) { return vec4<f32>(scene.rgb + L * clear, 1.0); }
   // shortcut: a flame just as bright as the smoke behind it is dense cancels out, and is dimmed like the ground there;
   // keep smoke in a picture of its own if that is seen
   glow = max(glow, scene.rgb * (1.0 - clear));
   var color = scene.rgb - glow;
+  // Stars, which a bright sky has already hidden (see MagnitudeStars.tsx), and the ground's share of pixels along the horizon.
+  if (depth <= 0.0) { return vec4<f32>(color * T + L * clear + glow, 1.0); }
   let d = near * far / (near + depth * (far - near)) * rayLen * 0.001;
   let span = aSpan(h, mu, ground);
   if (d < span.y * 1.05 || ground) {
@@ -394,5 +394,5 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
       ;(mesh.material as NodeMaterial).dispose()
     }
   }
-  return { node: haze(sceneColor, depth.r), haze, sunlight, sky: skyView.texture, dullSky: dullSky.texture, clearness: viewT.texture, update, dispose }
+  return { node: haze(sceneColor, depth.r), haze, sunlight, sky: skyView.texture, dullSky: dullSky.texture, update, dispose }
 }

@@ -673,6 +673,8 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
   return (
     <OrbitControls
       ref={controlsRef}
+      // It would slide the craft out of view, with no way back.
+      enablePan={false}
       minDistance={VEHICLE_VIEW_MIN_DISTANCE}
       maxDistance={maxDistance}
     />
