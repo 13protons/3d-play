@@ -1,5 +1,14 @@
 /** Every part a craft can be built from. Scenarios name them by `defId`. */
-import type { PartDefinition } from '../sim/vehicle/parts'
+import type { AttachPoint, PartDefinition } from '../sim/vehicle/parts'
+
+/** Faces at both ends of a part that is centred on its length. */
+const ends = (length: number, width: number): AttachPoint[] => [
+  { id: 'top', position: [0, 0, length / 2], normal: [0, 0, 1], width },
+  { id: 'bottom', position: [0, 0, -length / 2], normal: [0, 0, -1], width },
+]
+
+/** The edge of a fin that lies on a wall. */
+const root = (span: number, chord: number): AttachPoint[] => [{ id: 'root', position: [-span / 2, 0, 0], normal: [-1, 0, 0], width: chord }]
 
 const booster: PartDefinition = {
   id: 'booster',
@@ -12,6 +21,8 @@ const booster: PartDefinition = {
     { kind: 'tank', capacity: 90000 },
   ],
   render: { shape: 'cylinder', radius: 2, length: 12, color: '#b8bcc4' },
+  attachPoints: ends(12, 4),
+  wall: { radius: 2, length: 12 },
 }
 
 const capsule: PartDefinition = {
@@ -22,6 +33,8 @@ const capsule: PartDefinition = {
   dragArea: 1,
   modules: [{ kind: 'reactionWheel', torque: [10000, 10000, 5000] }],
   render: { shape: 'cone', radius: 1.6, length: 4, color: '#e8b060' },
+  // It has a pointed top.
+  attachPoints: [{ id: 'bottom', position: [0, 0, -2], normal: [0, 0, -1], width: 3.2 }],
 }
 
 const definitions: PartDefinition[] = [
@@ -45,6 +58,8 @@ const definitions: PartDefinition[] = [
       { kind: 'tank', capacity: 30000 },
     ],
     render: { shape: 'cylinder', radius: 1.6, length: 8, color: '#d8dce4' },
+    attachPoints: ends(8, 3.2),
+    wall: { radius: 1.6, length: 8 },
   },
   capsule,
   { ...capsule, id: 'capsule-without-wheels', modules: [] },
@@ -54,6 +69,7 @@ const definitions: PartDefinition[] = [
     inertia: [100, 0, 0, 0, 100, 0, 0, 0, 2],
     modules: [{ kind: 'fin', span: 0.8, chord: 5 }],
     render: { shape: 'box', radius: 0.4, length: 5, color: '#b8bcc4' },
+    attachPoints: root(0.8, 5),
   },
   {
     id: 'fin',
@@ -61,6 +77,7 @@ const definitions: PartDefinition[] = [
     inertia: [35, 0, 0, 0, 35, 0, 0, 0, 35],
     modules: [{ kind: 'fin', span: 2, chord: 2, steerRange: 15 }],
     render: { shape: 'box', radius: 1, length: 2, color: '#c0522d' },
+    attachPoints: root(2, 2),
   },
 
   // The Mercury kit, see src/parts/README.md. Weights and strengths are estimates after the Thor and Atlas.
@@ -74,10 +91,8 @@ const definitions: PartDefinition[] = [
     dragArea: 7,
     modules: [{ kind: 'tank', capacity: 95000 }],
     render: { shape: 'cylinder', radius: 1.5, length: 15, color: '#d8d6cc' },
-    attachPoints: [
-      { id: 'top', position: [0, 0, 7.5], normal: [0, 0, 1], width: 3 },
-      { id: 'bottom', position: [0, 0, -7.5], normal: [0, 0, -1], width: 3 },
-    ],
+    attachPoints: ends(15, 3),
+    wall: { radius: 1.5, length: 15 },
     strength: { landingSpeed: 6, pull: 2_000_000, push: 5_000_000, bend: 1_500_000 },
     heatLimit: 600,
   },

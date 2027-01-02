@@ -52,3 +52,17 @@ Each part comes in up to three versions:
 - The mission *Mercury Kit, First Stage* flies the parts made so far.
 
 `first-stage` on the page stacks the tank on the engine, to check the joint.
+
+## Joining parts
+
+`src/sim/vehicle/joints.ts` has the rule: two faces hold where they touch and lie flat against each other, however the part is turned about the joint. A part's faces (`attachPoints`) and round `wall` are in the catalogue. Try them at `/_spike/parts?part=workshop`: the markers turn green where the part would stick, and red where it is not flat.
+
+## KTX2 textures, measured
+
+Textures are WebP, which is small to download but fills the graphics card unpacked. KTX2 stays packed there. The booster engine and large tank together, with smaller copies for distance included:
+
+- **WebP (now):** 332 KB to download, 16.8 MB on the card.
+- **KTX2, ETC1S at quality 255:** 524 KB, 2.1 MB where the card takes ETC2 (Macs, phones), 4.2 MB where it takes BC7 (most PCs). Side by side we saw no difference, normals included. At quality 128 it is 350 KB.
+- **KTX2, UASTC:** 1.8 to 2.1 MB, 4.2 MB. Closer to the source than we need.
+
+Sizes on the card are worked out, not read from it. The decoder is another 245 KB, once. Textures are shared, so this grows with the kinds of part, not with their number. Before using it: `useGLTF` and the loader in `src/sim/aero/shapes.ts` both need a `KTX2Loader`, or the craft loses its measured air.

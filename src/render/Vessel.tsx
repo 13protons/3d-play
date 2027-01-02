@@ -10,9 +10,8 @@
  * / CoM-pivoted / vehicle-layer group, so its markers line up with the craft.
  */
 
-import { Suspense, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Detailed, useGLTF } from '@react-three/drei'
 import { AdditiveBlending, DoubleSide, Matrix4, Quaternion } from 'three'
 import type { Group, Mesh } from 'three'
 import { useVehicleStore } from '../state/vehicle'
@@ -25,28 +24,15 @@ import { RENDER_LAYERS } from './renderLayers'
 import { countRender } from './perfCounters'
 import { allFinite } from './finite'
 import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
-import { partMeshUrl, usesBakedMesh } from './partMesh'
-import { PartMeshBoundary } from './PartMeshBoundary'
+import { FIN_THICKNESS } from './partMesh'
+import { PartModel } from './PartModel'
 import { createPlumeTexture } from './plume'
-import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './partEnvMap'
 import { nozzleOf } from '../sim/vehicle/nozzle'
 
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
 
-/** Metres. */
-const FIN_THICKNESS = 0.1
-
-/** Metres. A metre is then about 14 pixels on a screen 1080 pixels high. shortcut: taller screens show the change more, go by pixels if it is seen */
-const FAR_MESH_DISTANCE = 80
-
 const PLUME_TEXTURE = createPlumeTexture()
 
-/**
- * Something for the part metals to reflect. Scoped to the baked parts' own
- * materials rather than scene.environment so the planet, terrain and sky are
- * untouched — see partEnvMap.ts.
- */
-const PART_ENV_MAP = createPartEnvMap()
 
 interface PlacedPart {
   instanceId: string
@@ -163,10 +149,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
                 <boxGeometry args={[p.fin.span, FIN_THICKNESS, p.fin.chord]} />
                 <meshStandardMaterial color={p.render.color ?? '#cccccc'} />
               </mesh>
-            ) : usesBakedMesh(p) ? (
-              <BakedPart meshId={p.meshId!} farMeshId={p.farMeshId} render={p.render} />
             ) : (
-              <PartShape render={p.render} />
+              <PartModel meshId={p.meshId} farMeshId={p.farMeshId} render={p.render} />
             )}
             {p.engine && (() => {
               const { exitZ, exitRadius } = p.engine.nozzle
@@ -201,61 +185,6 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
         <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />
       )}
     </group>
-  )
-}
-
-/**
- * A baked .glb part loaded by meshId. Materials travel with the asset.
- * Suspense covers loading; the boundary covers failure, degrading to the same
- * primitive an un-baked part would render. Keyed on meshId so a cached load
- * failure can't retry-loop.
- */
-function BakedPart({ meshId, farMeshId, render }: { meshId: string; farMeshId?: string; render: PartRender }) {
-  return (
-    <PartMeshBoundary key={meshId} meshId={meshId} fallback={<PartShape render={render} />}>
-      <Suspense fallback={null}>
-        {farMeshId ? (
-          <Detailed distances={[0, FAR_MESH_DISTANCE]}>
-            <BakedPartMesh meshId={meshId} />
-            <BakedPartMesh meshId={farMeshId} />
-          </Detailed>
-        ) : (
-          <BakedPartMesh meshId={meshId} />
-        )}
-      </Suspense>
-    </PartMeshBoundary>
-  )
-}
-
-/** Loads and clones the baked .glb; suspends while loading (see BakedPart's boundary). */
-function BakedPartMesh({ meshId }: { meshId: string }) {
-  const { scene } = useGLTF(partMeshUrl(meshId))
-  const object = useMemo(() => {
-    const clone = scene.clone(true)
-    // glTF carries no environment, so the baked metals arrive with envMap null.
-    // Attach ours here, per loaded asset, instead of scene-wide.
-    applyPartEnvMap(clone, PART_ENV_MAP, PART_ENV_MAP_INTENSITY)
-    return clone
-  }, [scene])
-  return <primitive object={object} />
-}
-
-/** A single part's mesh, oriented so its length runs along the part's local +Z. */
-function PartShape({ render }: { render: PartRender }) {
-  const radius = render.radius ?? 1.5
-  const length = render.length ?? 4
-  const color = render.color ?? '#cccccc'
-  return (
-    <mesh rotation={[Math.PI / 2, 0, 0]}>
-      {render.shape === 'box' ? (
-        <boxGeometry args={[radius * 2, length, radius * 2]} />
-      ) : render.shape === 'cone' ? (
-        <coneGeometry args={[radius, length, 16]} />
-      ) : (
-        <cylinderGeometry args={[radius, radius, length, 16]} />
-      )}
-      <meshStandardMaterial color={color} />
-    </mesh>
   )
 }
 

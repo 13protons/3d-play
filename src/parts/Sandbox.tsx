@@ -8,6 +8,7 @@ import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from '../render/partEnvMap'
 import { partMeshUrl } from '../render/partMesh'
 import { PART_IDS, PART_SPECS, type PartId } from './builders/assemblies'
+import { Workshop } from './Workshop'
 import { exportGroupToGlb, loadParamsFromRepo, saveGroupToRepo, saveParamsToRepo } from './builders/exportGlb'
 
 function isPartId(value: string | null): value is PartId {
@@ -25,9 +26,12 @@ const KIT_VIEWS: Record<string, string[]> = {
   'first-stage-far': ['large-tank-far', 'booster-engine-far'],
 }
 const KIT_IDS = Object.keys(KIT_VIEWS)
+/** Joins parts by their attach points. */
+const WORKSHOP = 'workshop'
 
 export function PartsSandboxPage() {
   const [search] = useSearchParams()
+  if (search.get('part') === WORKSHOP) return <Workshop><PartButtons active={WORKSHOP} /></Workshop>
   const kitId = KIT_IDS.find((id) => id === search.get('part'))
   return kitId ? <KitPage id={kitId} /> : <BuilderPage />
 }
@@ -35,8 +39,8 @@ export function PartsSandboxPage() {
 function PartButtons({ active }: { active: string }) {
   const [, setSearch] = useSearchParams()
   return (
-    <div style={{ display: 'flex', gap: 6 }}>
-      {[...PART_IDS, ...KIT_IDS].map((id) => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {[...PART_IDS, ...KIT_IDS, WORKSHOP].map((id) => (
         <button
           key={id}
           onClick={() => setSearch({ part: id }, { replace: true })}

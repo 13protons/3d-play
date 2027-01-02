@@ -7,3 +7,6 @@ export function partMeshUrl(meshId: string): string {
 export function usesBakedMesh(def: { meshId?: string }): boolean {
   return typeof def.meshId === 'string' && def.meshId.length > 0
 }
+
+/** Metres. */
+export const FIN_THICKNESS = 0.1

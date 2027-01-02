@@ -96,7 +96,7 @@ export interface PartRender {
   color?: string
 }
 
-/** A flat face that another part can be joined to. They hold where the two faces lie against each other. */
+/** A flat face that another part can be joined to, see joints.ts. */
 export interface AttachPoint {
   id: string
   /** Middle of the face, from the part's own (m). */
@@ -135,8 +135,10 @@ export interface PartDefinition {
   dragArea?: number
   modules: PartModule[]
   render?: PartRender
-  // shortcut: these are only recorded, until joints follow from attach points and parts can break.
   attachPoints?: AttachPoint[]
+  /** Round wall about the part's Z, which takes a face anywhere along it. Joints name it `side`. */
+  wall?: { radius: number; length: number }
+  // shortcut: these two are only recorded, until parts can break.
   strength?: PartStrength
   /** Kelvin. */
   heatLimit?: number

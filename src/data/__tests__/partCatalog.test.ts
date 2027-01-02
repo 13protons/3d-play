@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { Matrix4, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
-import type { PartDefinition } from '../../sim/vehicle/parts'
 import { resolvePartTransforms } from '../../sim/vehicle/aggregation'
+import { holds, jointsBetween } from '../../sim/vehicle/joints'
 import type { PartInstance } from '../../sim/types'
 import { PART_CATALOG, partDefsFor } from '../partCatalog'
 
@@ -28,17 +29,24 @@ describe('the parts catalogue', () => {
     for (const id of [meshId, farMeshId ?? meshId]) expect(existsSync(`${models}${id}.glb`)).toBe(true)
   })
 
-  it.each([...PART_CATALOG.values()].filter(({ attachPoints }) => attachPoints))('$id is joined at its ends', ({ attachPoints, render }: PartDefinition) => {
-    for (const { position, normal, width } of attachPoints!) {
-      expect(position[2]).toBeCloseTo(normal[2] * render!.length! / 2, 9)
-      expect(width).toBe(render!.radius! * 2)
+  it.each([...PART_CATALOG.values()])('$id is joined at its surface', ({ attachPoints, wall, render, modules }) => {
+    const fin = modules.find((mod) => mod.kind === 'fin')
+    for (const { position, normal } of attachPoints!) {
+      const half = fin ? fin.span / 2 : render!.length! / 2
+      expect(position).toEqual(normal.map((way) => way * half))
     }
+    if (wall) expect(wall).toEqual({ radius: render!.radius, length: render!.length })
   })
 
-  it('stacks the kit\'s first stage face to face', () => {
-    const parts = crafts.find(([name]) => name === 'mercury-first-stage.json')![1]
-    const places = resolvePartTransforms(parts)
-    const face = (part: string, point: string) => places.get(part)!.position[2] + PART_CATALOG.get(parts.find(({ instanceId }) => instanceId === part)!.defId)!.attachPoints!.find(({ id }) => id === point)!.position[2]
-    expect(face('engine', 'top')).toBeCloseTo(face('tank', 'bottom'), 9)
+  it.each(crafts)('joins every part of %s where it says, and flat', (_, parts) => {
+    const placed = new Map([...resolvePartTransforms(parts)].map(([id, { position, rotation: [a, b, c, d, e, f, g, h, i] }]) => {
+      const rotation = new Quaternion().setFromRotationMatrix(new Matrix4().set(a, b, c, 0, d, e, f, 0, g, h, i, 0, 0, 0, 0, 1))
+      return [id, { def: PART_CATALOG.get(parts.find(({ instanceId }) => instanceId === id)!.defId)!, position: new Vector3(...position), rotation }]
+    }))
+    for (const { instanceId, parentInstanceId, parentAttachPointId, myAttachPointId } of parts) {
+      if (!parentInstanceId) continue
+      const joint = jointsBetween(placed.get(parentInstanceId)!, placed.get(instanceId)!).find(({ parentPoint, myPoint }) => parentPoint.id === parentAttachPointId && myPoint.id === myAttachPointId)
+      expect(joint && holds(joint), instanceId).toBe(true)
+    }
   })
 })
