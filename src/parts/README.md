@@ -81,6 +81,18 @@ Each part comes in up to three versions:
 
 `first-stage` on the page stacks the tank on the engine, to check the joint.
 
+## The launch pad
+
+Made in Blender by `scripts/parts/launch_pad.py`, which says how to build it at its top, and drawn by
+`src/render/LaunchPad.tsx`. It is not a part: it has files of its own in `public/models/`, and wears the planet's
+material, so it holds no metal, roughness or normals.
+
+- **Near:** `launch-pad.glb`, 2,375 triangles, one draw call. One 1K texture for everything, and one of plain concrete
+  laid over it in metres.
+- **Far:** `launch-pad-far.glb`, 168 triangles and a 512 texture, from 300 m away.
+- The sizes of its concrete repeat `BLOCK` and `SLAB` in `src/sim/terrain/launchPad.ts`: change both together. What
+  stands on the deck has no collision. The script stops if anything over the ring comes within 4.75 m of the middle.
+
 ## Joining parts
 
 `src/sim/vehicle/joints.ts` has the rule: two faces hold where they touch and lie flat against each other, however the part is turned about the joint. A part's faces (`attachPoints`) and round `wall` are in the catalogue. Try them at `/_spike/parts?part=workshop`: the markers turn green where the part would stick, and red where it is not flat.
