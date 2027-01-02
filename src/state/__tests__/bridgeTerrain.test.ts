@@ -17,6 +17,7 @@ import { pauseSim, resumeSim, startSimWithScenario, stepSim, stopSim } from '../
 import { closeContact, isGroundReady, lookAhead, openContact, type Craft } from '../contactGround'
 import { useInputStore } from '../input'
 import { closeTerrain, isGroundInTrouble, terrain } from '../terrain'
+import { useMissionStore } from '../mission'
 import { useTrajectoriesStore } from '../trajectories'
 
 // Minutes of flight with three real workers: over a second each, and several on a busy machine.
@@ -716,6 +717,24 @@ describe('with two craft', () => {
       return [id, last]
     }))
     expect(last).toEqual({ 'contact:craft': player !== 'craft', 'contact:another': player !== 'another' })
+  })
+
+  it('only the one of the player drops warp at another body, and counts for the mission', async () => {
+    await started({ height: 2_000_000, another: true })
+    useMissionStore.getState().start({ title: '', landOn: 'moon' })
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    await pass(100)
+    const says = (id: string, change: object) =>
+      worker('vehicle').onmessage!({ data: { ...store().vehicleControls[id], type: 'vehicle-controls', id, parentId: 'moon', ...change } })
+    says('another', { parentId: 'earth' })
+    expect(store().vehicles.another.parentId).toBe('earth')
+    expect(store().warpRate).toBe(1000)
+    says('craft', { parentId: 'earth' })
+    expect(store().warpRate).toBe(1)
+    says('another', { surfaceState: 'crashed' })
+    expect(useMissionStore.getState().status).toBe('active')
+    says('craft', { surfaceState: 'crashed' })
+    expect(useMissionStore.getState().status).toBe('failed')
   })
 })
 
