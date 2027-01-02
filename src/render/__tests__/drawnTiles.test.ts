@@ -7,7 +7,7 @@ import { TerrainClient } from '../../sim/terrain/client'
 import type { TerrainReply, TerrainTile } from '../../sim/terrain/messages'
 import { heightAt, TILE_STRIDE } from '../../sim/terrain/tile'
 import { DrawnTiles, parentBlend } from '../terrain/drawnTiles'
-import { TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
+import { TILE_INDEX, TILE_VERTICES, VERTEX_NUMBERS } from '../terrain/tileMesh'
 import type { PackedTile } from '../terrain/tileMesh'
 
 const RADIUS = 1_737_400
@@ -43,7 +43,10 @@ function view() {
       for (const mesh of tiles.group.children as Mesh[]) {
         const position = mesh.geometry.getAttribute('position') as InterleavedBufferAttribute
         const slot = mesh.geometry.getAttribute('slot')
-        for (let vertex = 0; vertex < position.count; vertex += TILE_VERTICES) {
+        const index = mesh.geometry.index!
+        for (let i = 0; i < mesh.geometry.drawRange.count; i += TILE_INDEX.length) {
+          const vertex = index.getX(i) - TILE_INDEX[0]
+          expect(index.getX(i + TILE_INDEX.length - 1)).toBe(vertex + TILE_INDEX[TILE_INDEX.length - 1])
           const key = position.getX(vertex)
           if (key && slot.getX(vertex) >= 0 && places[slot.getX(vertex) * 8 + 5] && mesh.visible) keys.push(key)
         }
