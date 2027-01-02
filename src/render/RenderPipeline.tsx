@@ -3,12 +3,11 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { RenderPipeline as WebGPURenderPipeline } from 'three/webgpu'
 import { HalfFloatType } from 'three'
 import type { Node, WebGPURenderer } from 'three/webgpu'
-import { float, pass, rtt, vec3, vec4 } from 'three/tsl'
-import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js'
-import { lensflare } from 'three/examples/jsm/tsl/display/LensflareNode.js'
+import { pass, rtt, vec3, vec4 } from 'three/tsl'
 import { useCameraStore } from '../state/camera'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
+import { buildGlare } from './glare'
 import { buildGodRays, type GodRaysControls } from './godRays'
 import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
@@ -33,10 +32,6 @@ const GOD_RAYS_SCALE = 0.5
  *    the brightest stars (~8×, see MagnitudeStars). The threshold sits above the brightest
  *    non-emissive content — the daytime sky and the on-surface atmosphere rim peak near
  *    1.0–1.4 — so the lit ground no longer blooms into a white wash. Wanted in both views.
- *  - `withLensFlare`: samples that bloom to throw ghosts pivoting around screen-centre. Only
- *    sensible standing on the ground (vehicle view); in the orbital map it keys off the bright
- *    HUD markers / node glyphs / orbit lines and smears them into ghosts, so it stays off.
- *    Implies bloom (the flare reads the bloom texture as its bright-source input).
  *  - `withGodRays`: a soft glow around the sun's projected
  *    position, occluded by scene depth (see godRays.ts). The sun's screen uv and an
  *    off-screen fade are updated per frame from the sim state before the pipeline renders.
@@ -48,13 +43,11 @@ const GOD_RAYS_SCALE = 0.5
  */
 export function RenderPipeline({
   withBloom = false,
-  withLensFlare = false,
   withGodRays = false,
   reversedDepth = false,
   godRaysOrigin = 'follow',
 }: {
   withBloom?: boolean
-  withLensFlare?: boolean
   withGodRays?: boolean
   /** Set when this canvas renders with a reversed-Z depth buffer (vehicle view). */
   reversedDepth?: boolean
@@ -80,7 +73,7 @@ export function RenderPipeline({
     return parent?.atmosphereRender ? parent : undefined
   })
 
-  const { pipeline, disposables, godRays, raysTexture, air } = useMemo(() => {
+  const { pipeline, disposables, godRays, raysTexture, air, glare } = useMemo(() => {
     const pipeline = new WebGPURenderPipeline(gl)
     // MSAA belongs here, where there are edges; the canvas only receives a full-screen quad.
     const scenePass = pass(scene, camera, { samples: 4 })
@@ -104,31 +97,14 @@ export function RenderPipeline({
       // The air dims the glow as it dims the sun, or the glow outshines a sun setting in dust.
       output = output.add(vec4(air ? glow.mul(air.sunlight as unknown as Node<'vec3'>) : glow, 0))
     }
-    if (!withBloom && !withLensFlare) {
-      pipeline.outputNode = output
-      return { pipeline, disposables, godRays, raysTexture, air }
-    }
-    const bloomPass = bloom(sceneColor, 0.8, 0.8, 2.0)
-    disposables.push(bloomPass)
-    output = output.add(bloomPass)
-    if (withLensFlare) {
-      const flare = lensflare(bloomPass, {
-        ghostTint: vec3(1.0, 0.85, 0.55),
-        // @types/three TSL gap: LensflareNodeParams types these as Node, but they accept bare
-        // numbers at runtime (wrapped by the node internally). Wrap with float() to satisfy tsc.
-        threshold: float(0.7),
-        ghostSamples: float(4),
-        ghostSpacing: float(0.25),
-        ghostAttenuationFactor: float(25),
-      })
-      disposables.push(flare)
-      // @types/three TSL gap: LensflareNode (a TempNode) lacks the Node<"color"> extension
-      // members the .add() overload wants. Cast to Node — it is a valid colour-producing node.
-      output = output.add(flare as unknown as Node<'color'>)
+    const glare = withBloom ? buildGlare(rawColor, scenePass.getTextureNode('depth'), air && air.haze) : null
+    if (glare) {
+      disposables.push(glare)
+      output = output.add(glare.node)
     }
     pipeline.outputNode = output
-    return { pipeline, disposables, godRays, raysTexture, air }
-  }, [gl, scene, camera, withBloom, withLensFlare, withGodRays, reversedDepth, airBody])
+    return { pipeline, disposables, godRays, raysTexture, air, glare }
+  }, [gl, scene, camera, withBloom, withGodRays, reversedDepth, airBody])
 
   useEffect(
     () => () => {
@@ -150,7 +126,8 @@ export function RenderPipeline({
       Math.ceil(size.width * dpr * GOD_RAYS_SCALE),
       Math.ceil(size.height * dpr * GOD_RAYS_SCALE),
     )
-  }, [raysTexture, size, dpr])
+    glare?.setSize(Math.floor(size.width * dpr), Math.floor(size.height * dpr))
+  }, [raysTexture, glare, size, dpr])
 
   useFrame(() => {
     if (godRays && raysTexture) {

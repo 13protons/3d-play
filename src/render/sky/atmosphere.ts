@@ -319,8 +319,10 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     [viewT, quad(wgslFn(viewTransmittanceWgsl, [common])({ px, h }))],
   ]
   perFrame.push([dullSky, quad(wgslFn(dullSkyWgsl)({ px, tS, sS: sampler(tS) }))])
-  const node = wgslFn(compositeWgsl, [common])({
-    scene: sceneColor, depth: depth.r, suv: uv(), right, camUp, fwd, up, sun, h, near, far, exposure: float(EXPOSURE),
+  const composite = wgslFn(compositeWgsl, [common])
+  /** What is left of a colour at a depth, with the air in front of it. */
+  const haze = (scene: Node, at: Node) => composite({
+    scene, depth: at, suv: uv(), right, camUp, fwd, up, sun, h, near, far, exposure: float(EXPOSURE),
     tS, sS: sampler(tS), tV, sV: sampler(tV), tT, sT: sampler(tT),
   })
 
@@ -376,5 +378,5 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
       ;(mesh.material as NodeMaterial).dispose()
     }
   }
-  return { node, sunlight, sky: skyView.texture, dullSky: dullSky.texture, update, dispose }
+  return { node: haze(sceneColor, depth.r), haze, sunlight, sky: skyView.texture, dullSky: dullSky.texture, update, dispose }
 }
