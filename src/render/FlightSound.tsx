@@ -12,9 +12,6 @@ import { flightMoment } from '../state/flightMoment'
 import { useTrajectoriesStore, type VehicleControlMeta } from '../state/trajectories'
 import { useVehicleStore, type VehicleModel } from '../state/vehicle'
 
-/** Faster than this, minutes pass in a moment and steady sounds make no sense. */
-const FASTEST_HEARD_WARP = 4
-
 /** A craft without parts is heard as one point. */
 const ONE_BODY: SoundPart[] = [{ id: 'body', at: [0, 0, 0], mass: 1000, thrust: 1, drag: 1, radius: 1 }]
 
@@ -105,7 +102,8 @@ export function FlightSound({ paused }: { paused: boolean }) {
         turning = servoSpeeds(servoAngles(before), servoAngles(controls), (now - readAt) / 1000)
         readAt = now
       }
-      const steady = store.warpRate <= FASTEST_HEARD_WARP
+      // Any faster, and minutes pass in a moment.
+      const steady = store.warpRate === 1
       // An empty tank is silent whatever the throttle says.
       const burning = steady && controls.surfaceState !== 'crashed' && controls.currentThrust !== 0
       const power = burning ? controls.throttle : 0
@@ -128,7 +126,8 @@ export function FlightSound({ paused }: { paused: boolean }) {
         // The view stands upright near the ground; the craft may not.
         const upright = camera.up.clone().applyQuaternion(turn.clone().invert()).toArray()
         if (controls.surfaceState === 'crashed') craft.strike(crash(sounding, upright))
-        if (controls.surfaceState === 'landed') craft.strike([{ file: 'touchdown', at: [0, 0, 0], after: 0, rate: 1, volume: 1 }])
+        // The ground may hold it while its engine still runs.
+        if (!before.heldUp && (controls.heldUp || controls.surfaceState === 'landed')) craft.strike([{ file: 'touchdown', at: [0, 0, 0], after: 0, rate: 1, volume: 1 }])
       }
       before = controls
     })

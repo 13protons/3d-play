@@ -31,7 +31,7 @@ export type Voice = keyof typeof VOICES
 
 /** The voice for a track of any MIDI file: by its name, or by its standard instrument number. */
 export function voiceFor(name: string, program: number): Voice {
-  const named = (Object.keys(VOICES) as Voice[]).find((voice) => name.toLowerCase().startsWith(voice))
+  const named = (Object.keys(VOICES) as Voice[]).find((voice) => name.toLowerCase().split(/[^a-z]/)[0] === voice)
   if (named) return named
   if (program === 47) return 'timpani'
   if (program === 46 || (program >= 24 && program < 32)) return 'harp'
@@ -55,19 +55,21 @@ const AHEAD = 1.5
 export class Orchestra {
   private readonly mixer: Mixer
   private readonly samples: Record<Voice, Sample[]>
-  private readonly buffers: Record<Voice, AudioBuffer>
+  private readonly buffers: Partial<Record<Voice, AudioBuffer>>
   private readonly buses: Record<Voice, GainNode>
   private readonly muted = new Set<Voice>()
   private readonly playing = new Set<AudioBufferSourceNode>()
   private notes: { voice: Voice; midi: number; time: number; duration: number; velocity: number }[] = []
   private length = 0
+  /** When the last note has died away, in seconds from the start. */
+  private rings = 0
   private timer: ReturnType<typeof setInterval> | undefined
   private startedAt = 0
   private next = 0
   private intensity = 0
   private once = false
 
-  private constructor(mixer: Mixer, samples: Record<Voice, Sample[]>, buffers: Record<Voice, AudioBuffer>) {
+  private constructor(mixer: Mixer, samples: Record<Voice, Sample[]>, buffers: Partial<Record<Voice, AudioBuffer>>) {
     this.mixer = mixer
     this.samples = samples
     this.buffers = buffers
@@ -91,15 +93,14 @@ export class Orchestra {
     ) as Record<Voice, GainNode>
   }
 
-  static async load(mixer: Mixer): Promise<Orchestra> {
-    const voices = Object.keys(VOICES) as Voice[]
+  /** @param voices all that its scores will use */
+  static async load(mixer: Mixer, voices = Object.keys(VOICES) as Voice[]): Promise<Orchestra> {
     const [samples, ...buffers] = await Promise.all([
       fetch('/audio/orchestra.json').then((r) => r.json() as Promise<Record<Voice, Sample[]>>),
       ...voices.map((voice) => mixer.load(`orchestra-${voice}`)),
     ])
-    const byVoice = Object.fromEntries(voices.map((voice, i) => [voice, buffers[i]])) as Record<Voice, AudioBuffer>
-    const orchestra = new Orchestra(mixer, samples, byVoice)
-    return orchestra
+    const byVoice = Object.fromEntries(voices.map((voice, i) => [voice, buffers[i]])) as Partial<Record<Voice, AudioBuffer>>
+    return new Orchestra(mixer, samples, byVoice)
   }
 
   /** @param file the bytes of a .mid file; throws if it isn't one */
@@ -113,18 +114,22 @@ export class Orchestra {
       })
       .sort((a, b) => a.time - b.time)
     if (notes.length === 0) throw new Error('That file has no notes to play.')
-    const wasPlaying = this.timer !== undefined
-    this.stop()
-    this.notes = notes
     // Repeat on a bar line, letting the last notes ring over the start.
     const [beats, unit] = score.header.timeSignatures[0]?.timeSignature ?? [4, 4]
     const bar = score.header.ppq * beats * (4 / unit)
-    this.length = score.header.ticksToSeconds(Math.max(1, Math.round(score.durationTicks / bar)) * bar)
+    const length = score.header.ticksToSeconds(Math.max(1, Math.round(score.durationTicks / bar)) * bar)
+    // Repeats of no length would never stop being scheduled.
+    if (!(length >= 0.1)) throw new Error('That file has no tempo or metre to play by.')
+    const wasPlaying = this.timer !== undefined
+    this.stop()
+    this.notes = notes
+    this.length = length
+    this.rings = notes.reduce((end, { voice, time, duration }) => Math.max(end, time + Math.max(duration, 2) + 2 * VOICES[voice].release), length)
     if (wasPlaying) this.play()
   }
 
   get ended() {
-    return this.once && this.timer !== undefined && this.mixer.context.currentTime > this.startedAt + this.length
+    return this.once && this.timer !== undefined && this.mixer.context.currentTime > this.startedAt + this.rings
   }
 
   /** @param once stop after the last note, and not start over */
@@ -179,7 +184,7 @@ export class Orchestra {
     const sample = nearestSample(this.samples[note.voice], note.midi)
     const { release } = VOICES[note.voice]
     const source = context.createBufferSource()
-    source.buffer = this.buffers[note.voice]
+    source.buffer = this.buffers[note.voice]!
     source.playbackRate.value = 2 ** ((note.midi - sample.midi) / 12)
     if (sample.loop) {
       source.loop = true

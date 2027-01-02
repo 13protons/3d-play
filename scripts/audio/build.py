@@ -5,6 +5,9 @@
 Needs numpy and ffmpeg. Missing recordings are downloaded into <raw-folder>,
 except the two from Freesound, which asks scripts to stay away: download those by
 hand from the pages in CREDITS.md and save them as shuttle.mp3 and canaveral.mp3.
+
+affirmations.mp3 is not made here. It is the download from its page in CREDITS.md, through
+    ffmpeg -i <download> -map 0:a -map_metadata 0 -c:a libmp3lame -q:a 2 public/audio/affirmations.mp3
 """
 import json, os, re, subprocess, sys, urllib.parse
 from concurrent.futures import ThreadPoolExecutor

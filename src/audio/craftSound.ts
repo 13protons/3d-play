@@ -17,7 +17,7 @@ const SERVO_REACH = 60
 /** Servos turning flat out: clear over a throttled engine, a hint under a full one. */
 const SERVO_LOUDNESS: Record<string, number> = { 'servo-fin': 1.5, 'servo-engine': 0.7 }
 /** Played the moment they are needed, so fetched ahead. */
-const HITS = ['staging-bolts', 'staging-clamp', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
+export const HITS = ['staging-bolts', 'staging-clamp', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
 /** Air thinner than this carries no boom worth hearing. */
 const THINNEST_BOOM = 0.01
 

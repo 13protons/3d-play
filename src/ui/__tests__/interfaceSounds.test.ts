@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { existsSync } from 'node:fs'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { WARP_RATES } from '../../sim/warp'
-import { motorRate, soundFor } from '../interfaceSounds'
+import { HITS } from '../../audio/craftSound'
+import { motorRate, playTimeSpeed, SOUNDS, soundFor, startInterfaceSounds } from '../interfaceSounds'
+
+const press = vi.hoisted(() => vi.fn())
+vi.mock('../../audio/service', () => ({ audio: () => ({ press, prepare() {} }) }))
+afterAll(() => vi.unstubAllGlobals())
 
 interface Fake {
   tag: string
@@ -44,4 +50,19 @@ describe('soundFor', () => {
     expect(at('button', { 'data-sound': 'confirm', 'aria-pressed': 'true' })).toBe('confirm')
     expect(at('button', {}, { tag: 'div', attributes: { 'data-sound': 'none' } })).toBeNull()
   })
+})
+
+describe('playTimeSpeed', () => {
+  it('runs the motor up for faster time and down for slower', () => {
+    vi.stubGlobal('AudioContext', class {})
+    vi.stubGlobal('document', { addEventListener() {} })
+    startInterfaceSounds()
+    playTimeSpeed(5, 1)
+    playTimeSpeed(1, 5)
+    expect(press.mock.calls.map(([file, , rate]) => [file, rate])).toEqual([['time-faster', motorRate(1)], ['time-slower', motorRate(0)]])
+  })
+})
+
+it('has a file for every button sound and every hit', () => {
+  for (const file of [...Object.values(SOUNDS).flat(), ...HITS]) expect(existsSync(`public/audio/${file}.ogg`), file).toBe(true)
 })

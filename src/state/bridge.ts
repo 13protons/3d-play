@@ -450,6 +450,7 @@ export async function startSimWithScenario(scenario: {
           angularVelocity: msg.angularVelocity,
           attitudeTargetKind: msg.attitudeTargetKind,
           surfaceState: msg.surfaceState,
+          heldUp: msg.heldUp,
           groundClearance: msg.groundClearance,
           reactionWheelTorque: msg.reactionWheelTorque,
           commandedTorque: msg.commandedTorque,

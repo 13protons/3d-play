@@ -61,7 +61,7 @@ describe('MusicPlayer', () => {
   const setup = () => {
     const gain = { value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} }
     const context = { currentTime: 0, createMediaElementSource: () => ({ connect() {} }) }
-    const element = { paused: true, ended: false, currentTime: 0, getAttribute: () => null, pause() { this.paused = true }, async play() { this.paused = false } }
+    const element = { paused: true, ended: false, loop: true, error: null as unknown, src: '', currentTime: 0, getAttribute: () => null, pause() { this.paused = true }, async play() { this.paused = false } }
     vi.stubGlobal('Audio', function () { return element })
     vi.stubGlobal('fetch', async (url: string) => ({ ok: true, arrayBuffer: async () => url }))
     const orchestra = { ended: false, setIntensity() {}, setScore: vi.fn(), play: vi.fn(), stop: vi.fn() }
@@ -79,6 +79,7 @@ describe('MusicPlayer', () => {
     arrive()
     await flush()
     expect(orchestra.setScore.mock.calls).toEqual([['/audio/clair-de-lune.mid']])
+    expect(orchestra.play).toHaveBeenCalledWith(true)
     expect(player.playing).toBe(true)
   })
 
@@ -102,8 +103,30 @@ describe('MusicPlayer', () => {
     expect([element.paused, player.playing, ended.mock.calls.length]).toEqual([true, false, 0])
     player.play('affirmations.mp3')
     await flush()
+    expect(element.loop).toBe(false)
     element.ended = true
     await vi.advanceTimersByTimeAsync(200)
     expect([player.playing, ended.mock.calls.length]).toEqual([false, 1])
+  })
+
+  it('tells of a piece that cannot be played as of one that ended, and fetches it afresh next time', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { player, element } = setup()
+    const ended = (player.onEnded = vi.fn())
+    player.play('affirmations.mp3')
+    await flush()
+    element.error = { code: 2 }
+    await vi.advanceTimersByTimeAsync(200)
+    expect([player.playing, ended.mock.calls.length, error.mock.calls.length]).toEqual([false, 1, 1])
+    element.getAttribute = () => '/audio/affirmations.mp3' as unknown as null
+    element.src = ''
+    player.play('affirmations.mp3')
+    expect(element.src).toBe('/audio/affirmations.mp3')
+
+    element.error = null
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404 }))
+    player.play('drift.mid')
+    await flush()
+    expect(ended).toHaveBeenCalledTimes(2)
   })
 })

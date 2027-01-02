@@ -60,7 +60,7 @@ describe('flight music', () => {
 
   it('celebrates an orbit round each new body, once', () => {
     const moon = { ...orbit, bodyId: 'moon' }
-    expect(fly([[orbit, 30], [coast, 30], [moon, 220, 'ends'], [{ ...moon, burning: true }, 10], [moon, 130]])).toEqual([
+    expect(fly([[orbit, 30], [coast, 30], [{ ...moon, burning: true }, 10], [moon, 210, 'ends'], [{ ...moon, burning: true }, 10], [moon, 130]])).toEqual([
       '7 gymnopedie-1', '30 stop', '37 drift', '60 stop', '61 clair-de-lune', '400 gymnopedie-1',
     ])
   })
@@ -90,6 +90,27 @@ describe('flight music', () => {
 
   it('takes no dip or turn on the way up for a final approach', () => {
     expect(fly([[pad, 1], [climb, 310, 'ends'], [falling, 30], [climb, 60], [orbit, 30]])).toEqual(['8 affirmations', '401 clair-de-lune'])
+  })
+
+  it('lets a piece that ends while it fades delay nothing', () => {
+    const director = new MusicDirector()
+    const starts: string[] = []
+    const run = (flight: FlightMoment, seconds: number) => {
+      for (let t = 0; t < seconds; t += 0.25) {
+        const { start } = director.step(flight, 0.25)
+        if (start) starts.push(start.file)
+      }
+    }
+    run(orbit, 10)
+    run(coast, 2)
+    director.ended()
+    run(coast, 10)
+    expect(starts).toEqual(['gymnopedie-1.mid', 'drift.mid'])
+  })
+
+  it('does not celebrate falling into an orbit without a burn', () => {
+    const home: FlightMoment = { ...orbit, bodyId: 'moon' }
+    expect(fly([[home, 20, 'ends'], [{ ...coast, bodyId: 'moon' }, 30], [orbit, 30]])).toEqual(['7 gymnopedie-1', '27 drift', '50 stop', '57 gymnopedie-1'])
   })
 
   it('cuts dead for a crash', () => {

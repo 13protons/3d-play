@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { Midi } from '@tonejs/midi'
-import { describe, expect, it } from 'vitest'
-import { VOICES, nearestSample, voiceFor } from '../orchestra'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CUES } from '../flightMusic'
+import type { Mixer } from '../mixer'
+import { Orchestra, VOICES, nearestSample, voiceFor } from '../orchestra'
+import { FLIGHT_VOICES } from '../player'
 
 const samples = JSON.parse(readFileSync('public/audio/orchestra.json', 'utf8')) as Record<string, { midi: number }[]>
 const scores = ['ascent', 'drift', 'clair-de-lune', 'gymnopedie-1', 'bach-prelude-1', 'chopin-prelude-4', 'allegretto'].map((name) => new Midi(readFileSync(`public/audio/${name}.mid`)))
@@ -35,5 +38,54 @@ describe('orchestra', () => {
     expect(voiceFor('', 33)).toBe('bass')
     expect(voiceFor('Lead', 81)).toBe('violins')
     expect(voiceFor('', 4)).toBe('piano')
+    expect(voiceFor('Bassoon', 70)).toBe('clarinet')
+  })
+
+  it('loads for flight the voices its scores use, and no more', () => {
+    const files = Object.values(CUES).map(({ file }) => file).filter((file) => file.endsWith('.mid'))
+    const used = files.flatMap((file) => new Midi(readFileSync(`public/audio/${file}`)).tracks.map((track) => track.name))
+    expect([...new Set(used)].sort()).toEqual([...FLIGHT_VOICES].sort())
+  })
+})
+
+describe('Orchestra', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  /** An orchestra on a clock that is moved by hand, where every audio node accepts anything. */
+  async function seated() {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', async () => ({ json: async () => samples }))
+    const node = (): unknown => new Proxy(() => {}, { get: (_, key) => (key === 'getChannelData' ? () => [] : key === 'value' ? 1 : node()), apply: () => node(), set: () => true })
+    const context = new Proxy({ currentTime: 0, sampleRate: 1 }, { get: (own, key) => (key in own ? own[key as 'currentTime'] : node()) })
+    const orchestra = await Orchestra.load({ context, tune: node(), glide() {}, load: async () => ({}) } as unknown as Mixer)
+    return { orchestra, context }
+  }
+
+  it('ends a piece once its last note has died away, and never a repeating one', async () => {
+    const { orchestra, context } = await seated()
+    const file = readFileSync('public/audio/bach-prelude-1.mid')
+    orchestra.setScore(file as unknown as ArrayBuffer)
+    orchestra.play(true)
+    // Its last note is let go at 127.4 s.
+    context.currentTime = 127.9
+    expect(orchestra.ended).toBe(false)
+    context.currentTime = 133
+    expect(orchestra.ended).toBe(true)
+    orchestra.stop()
+    orchestra.play()
+    context.currentTime = 1000
+    expect(orchestra.ended).toBe(false)
+    orchestra.stop()
+  })
+
+  it('refuses a score without a length, which would be scheduled forever', async () => {
+    const { orchestra } = await seated()
+    const score = new Midi()
+    score.addTrack().addNote({ midi: 60, time: 0, duration: 1 })
+    score.header.timeSignatures.push({ ticks: 0, timeSignature: [0, 4] })
+    expect(() => orchestra.setScore(score.toArray().buffer as ArrayBuffer)).toThrow()
   })
 })

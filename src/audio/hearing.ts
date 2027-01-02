@@ -104,8 +104,8 @@ const CATCH_UP = 0.03
  * @param approach change in distance due to the source moving, in metres
  */
 export function nextDelay(current: number, actual: number, approach: number, dt: number): number {
-  // shortcut: a source closing faster than sound would play backwards, so it is
-  // held just below that; a real sonic boom needs its own sound.
+  // shortcut: this is the shift for moving ears, close enough for a slow source. One that
+  // recedes faster than sound plays backwards; put right before the game gets outside views.
   const moved = current + Math.max(-0.9 * dt, approach / SOUND_SPEED)
   const error = actual - moved
   return Math.max(0, moved + Math.sign(error) * Math.min(Math.abs(error), CATCH_UP * dt))

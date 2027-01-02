@@ -29,7 +29,7 @@ interface Cue {
 /** Moments are first heard for themselves, this many seconds. */
 const PAUSE = 7
 
-/** What each situation sounds like. One that is not here is silent. */
+/** What each situation sounds like. */
 export const CUES: Record<Situation, Cue> = {
   // Its pause is the wait to be sure of a launch.
   liftoff: { file: 'affirmations.mp3', after: 0, fadeIn: 6, clears: 4 },
@@ -97,8 +97,10 @@ export class MusicDirector {
     return action
   }
 
-  /** The piece came to its own end. */
+  /** The piece came to its own end, or could not be played. */
   ended() {
+    // It was fading already, and what comes next is decided.
+    if (!this.sounding) return
     this.sounding = false
     if (this.situation === 'reachedOrbit') this.situation = 'orbit'
     this.wait = (this.situation && CUES[this.situation].again) ?? null
@@ -133,8 +135,8 @@ export class MusicDirector {
     if (this.orbited !== flight.bodyId && !flight.away) {
       if (flight.orbiting) {
         this.orbited = flight.bodyId
-        // A mission that begins in orbit hasn't earned the moment.
-        return first ? 'orbit' : 'reachedOrbit'
+        // A mission that begins in orbit hasn't earned the moment, nor has a fall into one from another world.
+        return first || this.settled >= SETTLED ? 'orbit' : 'reachedOrbit'
       }
       if (flight.arriving) return null
     }

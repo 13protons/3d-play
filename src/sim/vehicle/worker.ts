@@ -157,6 +157,7 @@ function emitControls(): void {
     angularVelocity,
     attitudeTargetKind: attitudeTarget.kind,
     surfaceState: surfaceContact.type,
+    heldUp,
     groundClearance: structure?.groundClearance(),
     reactionWheelTorque: attitude?.reactionWheelTorque,
     commandedTorque,

@@ -43,7 +43,9 @@ describe('separate', () => {
 
   it('spreads the bolts round the rim, whichever way the joint faces', () => {
     for (const axis of [[0, 1, 0], [0, 0, 1], [1, 0, 0]] as const) {
-      for (const { at } of separate({ at: [1, 2, 3], axis, radius: 5 }, steady).filter((h) => h.file === 'staging-bolts')) {
+      const rim = separate({ at: [1, 2, 3], axis, radius: 5 }, steady).filter((h) => h.file === 'staging-bolts')
+      expect(new Set(rim.map(({ at }) => at.map((x) => x.toFixed(2)).join())).size).toBe(rim.length)
+      for (const { at } of rim) {
         const out = [at[0] - 1, at[1] - 2, at[2] - 3]
         expect(Math.hypot(...out)).toBeCloseTo(5)
         expect(out[0] * axis[0] + out[1] * axis[1] + out[2] * axis[2]).toBeCloseTo(0)

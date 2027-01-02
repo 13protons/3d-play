@@ -13,7 +13,7 @@ NASA and the other people and agencies named here do not endorse this game.
 
 ## Music
 
-- ['Affirmations' by Scott Buckley](https://www.scottbuckley.com.au/library/affirmations/) - released under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). www.scottbuckley.com.au. Converted to a smaller file, and faded under the engines.
+- ['Affirmations' by Scott Buckley](https://www.scottbuckley.com.au/library/affirmations/) - released under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). www.scottbuckley.com.au. Converted to a smaller file; faded in and out, and raised as the engines get louder.
 - Ascent and Drift were written for this game.
 - Claude Debussy, Clair de lune (1905): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=1778), public domain. The opening 50 bars, with loudness, tempo and pedal added.
 - Erik Satie, Gymnopédie No. 1 (1888): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=37), public domain. Loudness, tempo and pedal added, with low strings and organ the second time.

@@ -1,7 +1,7 @@
 import { audio } from '../audio/service'
 import { WARP_RATES } from '../sim/warp'
 
-const SOUNDS = {
+export const SOUNDS = {
   press: ['click-1', 'click-2', 'click-3', 'click-4'],
   on: ['switch-on'],
   off: ['switch-off'],

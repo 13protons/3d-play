@@ -125,8 +125,10 @@ export function Flight() {
       }
       if (e.key === ']' || e.key === '[') {
         const rate = e.key === ']' ? nextWarpRate(warpRate) : prevWarpRate(warpRate)
-        if (rate === warpRate || rate > maxWarpRate) playInterface('denied')
-        else useInputStore.getState().push({ type: 'set-warp', rate, simTime })
+        const denied = rate === warpRate || rate > maxWarpRate
+        if (denied) playInterface('denied')
+        // Sent even then, as any press ends an automatic warp.
+        useInputStore.getState().push({ type: 'set-warp', rate: denied ? warpRate : rate, simTime })
       }
       if (e.key === 'm' || e.key === 'M') {
         playInterface('press')

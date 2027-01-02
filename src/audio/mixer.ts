@@ -22,7 +22,7 @@ export class Mixer {
   readonly tune = this.context.createGain()
   /** The music as a whole, raised when there is a roar to be heard over. */
   private readonly swell = this.context.createGain()
-  readonly output = this.context.createGain()
+  private readonly output = this.context.createGain()
   /** Dips the middle of the effects, where tunes live, so a roar and music can share the air. */
   private readonly room = this.context.createBiquadFilter()
   private readonly files = new Map<string, Promise<AudioBuffer>>()

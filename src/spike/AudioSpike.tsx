@@ -122,6 +122,7 @@ class Stage {
   private playing = false
   private readonly craft: CraftSound
   private readonly placed = new Map<number, PlacedSound>()
+  private readonly stops = new Map<number, () => void>()
   private engineCount = 0
   /** Seconds left to turn, by kind of servo. */
   private readonly turning = { 'servo-fin': 0, 'servo-engine': 0 }
@@ -195,11 +196,16 @@ class Stage {
     const spot = new PlacedSound(this.mixer, 20)
     this.placed.set(id, spot)
     void this.mixer.load(file).then((buffer) => {
-      if (this.placed.get(id) === spot) this.mixer.loop(buffer, spot.input).gain.gain.value = 1
+      if (this.placed.get(id) !== spot) return
+      const { gain, stop } = this.mixer.loop(buffer, spot.input)
+      gain.gain.value = 1
+      this.stops.set(id, stop)
     })
   }
 
   remove(id: number) {
+    this.stops.get(id)?.()
+    this.stops.delete(id)
     this.placed.get(id)?.remove()
     this.placed.delete(id)
   }
@@ -376,6 +382,8 @@ const PIECES = [
 
 export function AudioSpikePage() {
   const timeSpeed = useRef(1)
+  /** Counts choices, so a score that loads late can't replace a newer one. */
+  const choices = useRef(0)
   const [flight] = useState(() => new Flight())
   const readout = useRef<HTMLDivElement>(null)
   const guiHost = useRef<HTMLDivElement>(null)
@@ -463,11 +471,14 @@ export function AudioSpikePage() {
 
   async function choosePiece({ name, file, follows }: (typeof PIECES)[number]) {
     if (!stage) return
+    const choice = ++choices.current
     try {
       if (file.endsWith('.mid')) {
         const response = await fetch(`/audio/${file}`)
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        stage.setTune(stage.orchestra, await response.arrayBuffer())
+        const score = await response.arrayBuffer()
+        if (choice !== choices.current) return
+        stage.setTune(stage.orchestra, score)
       } else {
         stage.recording.open(file)
         stage.setTune(stage.recording)
@@ -483,6 +494,7 @@ export function AudioSpikePage() {
 
   async function openScore(file: File | undefined) {
     if (!stage || !file) return
+    choices.current++
     try {
       stage.setTune(stage.orchestra, await file.arrayBuffer())
       setScoreName(file.name)

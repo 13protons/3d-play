@@ -79,8 +79,9 @@ describe('hearing', () => {
 
 describe('servoSpeeds', () => {
   it('goes by how fast each one turns, either way, and is still when it only holds', () => {
-    const speeds = servoSpeeds([['fin', 0], ['engine', 0, 0], ['held', 0.1]], [['fin', -0.013], ['engine', 0.3, 0.4], ['held', 0.1001], ['new', 1]], 0.1)
+    const speeds = servoSpeeds([['fin', 0], ['engine', 0, 0], ['held', 0.1], ['pitch', 0, 0]], [['fin', -0.013], ['engine', 0.3, 0.4], ['held', 0.1001], ['new', 1], ['pitch', 0, 0.013]], 0.1)
     expect(speeds.get('fin')).toBeCloseTo(0.5)
+    expect(speeds.get('pitch')).toBeCloseTo(0.5)
     expect(speeds.get('engine')).toBe(1)
     expect(speeds.get('held')).toBe(0)
     expect(speeds.get('new')).toBe(0)

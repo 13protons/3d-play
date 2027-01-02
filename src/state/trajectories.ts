@@ -14,6 +14,8 @@ export interface VehicleControlMeta {
   angularVelocity: [number, number, number]
   attitudeTargetKind: AttitudeTarget['kind']
   surfaceState: 'flying' | 'landed' | 'crashed'
+  /** Flying by its engine, but too weakly to leave the ground. */
+  heldUp?: boolean
   /** Height of the tracked point above the base, metres; 0 for a point-mass craft. */
   groundClearance?: number
   reactionWheelTorque?: [number, number, number]

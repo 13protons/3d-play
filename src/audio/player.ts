@@ -1,5 +1,8 @@
 import type { Mixer } from './mixer'
-import { Orchestra } from './orchestra'
+import { Orchestra, type Voice } from './orchestra'
+
+/** The instruments in the scores of `CUES`; the others would only cost memory. */
+export const FLIGHT_VOICES: Voice[] = ['piano', 'organ', 'cellos', 'tick', 'violins', 'bass', 'harp', 'horn']
 
 /** A finished recording, streamed: unpacked whole, five minutes would take 100 MB. */
 export class Recording {
@@ -13,11 +16,16 @@ export class Recording {
 
   open(file: string) {
     const url = `/audio/${file}`
-    if (this.element.getAttribute('src') !== url) this.element.src = url
+    if (this.element.error || this.element.getAttribute('src') !== url) this.element.src = url
   }
 
   get ended() {
     return this.wanted && this.element.ended
+  }
+
+  /** Why it can't be played, if it can't. */
+  get error() {
+    return this.wanted ? this.element.error : null
   }
 
   play(once = false) {
@@ -49,7 +57,7 @@ const LOOK = 0.1
 /** Plays one piece at a time, from a score or a recording. The newest request wins, and plays once it can. */
 export class MusicPlayer {
   readonly recording: Recording
-  /** Told when a piece comes to its own end, but not when it is stopped. */
+  /** Told when a piece comes to its own end or can't be played, but not when it is stopped. */
   onEnded: (() => void) | null = null
   private readonly mixer: Mixer
   private instruments: Promise<Orchestra> | null = null
@@ -68,7 +76,7 @@ export class MusicPlayer {
   /** Fetches the instruments ahead of the first score. */
   prepare(): Promise<Orchestra> {
     if (!this.instruments) {
-      this.instruments = Orchestra.load(this.mixer)
+      this.instruments = Orchestra.load(this.mixer, FLIGHT_VOICES)
       this.instruments.then(
         (orchestra) => orchestra.setIntensity(1),
         () => (this.instruments = null), // the next score tries again
@@ -82,7 +90,12 @@ export class MusicPlayer {
   }
 
   play(file: string, fadeIn = 0) {
-    this.start(file, fadeIn).catch((error) => console.error('Music did not load', error))
+    const started = this.start(file, fadeIn)
+    const { request } = this
+    started.catch((error) => {
+      console.error('Music did not load', error)
+      if (request === this.request) this.onEnded?.()
+    })
   }
 
   stop(fade: number) {
@@ -97,7 +110,9 @@ export class MusicPlayer {
 
   private look() {
     if (this.mixer.context.currentTime >= this.silentAt) this.silence()
-    if (!this.current?.ended) return
+    const error = this.current === this.recording && this.recording.error
+    if (error) console.error('Music did not load', error)
+    if (!error && !this.current?.ended) return
     this.silence()
     this.onEnded?.()
   }

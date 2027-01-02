@@ -3,6 +3,7 @@ import { ARRIVING, fallTime, type FlightMoment } from '../audio/flightMusic'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { toBodyFixed } from '../sim/terrain/bodyFrame'
 import { heightAt } from '../sim/terrain/tile'
+import { vec3Sub } from '../sim/vehicle/mat3'
 import { computeFlightReferenceFrame, rotationAxisFromAxialTilt, type Vec3 } from '../sim/vehicle/referenceFrame'
 import { highestGround } from './contactGround'
 import { groundUnder } from './terrain'
@@ -20,8 +21,6 @@ export function groundHeightBelow(body: BodyMeta, relativePosition: Vec3, simTim
   return tile ? heightAt(tile, direction) : null
 }
 
-const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-
 /** What the flight is doing now; null until the craft and its body are known. */
 export function flightMoment(): FlightMoment | null {
   const { vehicles, vehicleControls, bodies, curves, getSimTime, warpRate } = useTrajectoriesStore.getState()
@@ -33,8 +32,8 @@ export function flightMoment(): FlightMoment | null {
   if (!controls || !path || !bodyPath) return null
 
   const time = getSimTime()
-  const position = minus(evaluateCurve(path, time), evaluateCurve(bodyPath, time))
-  const velocity = minus(evaluateCurveVelocity(path, time), evaluateCurveVelocity(bodyPath, time))
+  const position = vec3Sub(evaluateCurve(path, time), evaluateCurve(bodyPath, time))
+  const velocity = vec3Sub(evaluateCurveVelocity(path, time), evaluateCurveVelocity(bodyPath, time))
   const input = {
     relativePosition: position,
     relativeVelocity: velocity,
@@ -54,7 +53,7 @@ export function flightMoment(): FlightMoment | null {
   const up = velocity[0] * radialOut[0] + velocity[1] * radialOut[1] + velocity[2] * radialOut[2]
   const ground = body.hasTerrain ? (groundHeightBelow(body, position, time) ?? 0) : 0
   return {
-    surface: controls.surfaceState,
+    surface: controls.heldUp ? 'landed' : controls.surfaceState,
     bodyId: body.id,
     orbiting: circles(orbit),
     arriving: thrust > 0 && circles(computeFlightReferenceFrame(soon).orbit),

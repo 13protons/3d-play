@@ -80,10 +80,12 @@ class AudioService {
     // Browsers keep a page silent until the player does something.
     const wake = () => {
       void buttons.context.resume()
-      if (!this.paused) this.resume()
+      this.settle()
     }
     window.addEventListener('pointerdown', wake)
     window.addEventListener('keydown', wake)
+    // The game stands still in a hidden tab.
+    document.addEventListener('visibilitychange', () => this.settle())
   }
 
   /** The game's own clock for sound, in seconds. It stands still while paused or not yet allowed to play. */
@@ -118,14 +120,17 @@ class AudioService {
 
   setPaused(paused: boolean) {
     this.paused = paused
-    if (!paused) return this.resume()
-    void this.game.context.suspend()
-    this.music.recording.hold()
+    this.settle()
   }
 
-  private resume() {
-    void this.game.context.resume()
-    this.music.recording.resume()
+  private settle() {
+    if (this.paused || document.hidden) {
+      void this.game.context.suspend()
+      this.music.recording.hold()
+    } else {
+      void this.game.context.resume()
+      this.music.recording.resume()
+    }
   }
 }
 

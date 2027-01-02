@@ -186,11 +186,6 @@ function controlStyle(active: boolean): CSSProperties {
   return { ...controlBaseStyle, background: active ? 'rgba(255,255,255,0.25)' : '#1a1a2e' }
 }
 
-/**
- * Collapses the dev controls (follow target, view, rotation axis, attitude
- * diag, perf log) behind a single menu. The toggles are store-backed, so they
- * keep their state across opens.
- */
 function VolumeButton({ of, label }: { of: 'effects' | 'music'; label: string }) {
   const volume = useSoundStore((s) => s[of])
   const cycle = useSoundStore((s) => s.cycle)
@@ -205,6 +200,11 @@ function VolumeButton({ of, label }: { of: 'effects' | 'music'; label: string })
   )
 }
 
+/**
+ * Collapses the dev controls (follow target, view, rotation axis, attitude
+ * diag, perf log) behind a single menu. The toggles are store-backed, so they
+ * keep their state across opens.
+ */
 function DebugMenu() {
   const [open, setOpen] = useState(false)
   const bodies = useTrajectoriesStore((s) => s.bodies)

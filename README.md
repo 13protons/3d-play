@@ -47,6 +47,7 @@ npm run build
 - `src/sim/`: physics, run in web workers: planets, vehicle, terrain, and one that measures the air on a craft. No rendering code.
 - `src/state/`: Zustand stores, and `bridge.ts`, which owns the clock and drives the workers.
 - `src/render/`, `src/ui/`: the 3D scene and the HUD.
+- `src/audio/`: sound effects and music. `scripts/audio/` makes the files they play.
 - `public/data/`: scenarios and bodies as JSON.
 - [`.claude/skills/self-review`](.claude/skills/self-review/SKILL.md): the seven reviews a branch gets before it merges.
 - [`src/parts/README.md`](src/parts/README.md): making rocket parts.
