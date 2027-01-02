@@ -50,7 +50,7 @@ describe('hills drawn from the seed', () => {
   it('leaves the sea, and ground the maps know in detail, alone', () => {
     expect(at(place(MOUNTAINS[0], MOUNTAINS[1]), 0)).toBe(0)
     // Detail that changes the ground by under 3 m was not kept, so gentle hills show through there.
-    expect(Math.abs(at(padFrame(manifest.terrain.launchPad).up, 23))).toBeLessThan(6)
+    expect(Math.abs(at(padFrame(manifest.terrain.launchPad).up, manifest.terrain.launchPad.height))).toBeLessThan(6)
     for (let i = 0; i < 2000; i++) expect(at(place(MOUNTAINS[0] + i * 0.1, MOUNTAINS[1]), 5)).toBeGreaterThan(-5)
   })
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
@@ -34,6 +34,7 @@ import { lookAround, surroundings } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
 import { FLAME_COLOR, flameLight } from './flame';
 import { Smoke } from './Smoke';
+import { Loading } from './Loading';
 import { WarmUp } from './WarmUp';
 import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
@@ -511,7 +512,7 @@ function VehicleSceneContent() {
       <VehicleMesh />
       <NearbyCraft />
       <Smoke />
-      <WarmUp />
+      <WarmUp tilesRef={tilesRef} />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}
@@ -522,13 +523,15 @@ function VehicleSceneContent() {
       <FlameLight />
       {playerVehicle &&
         visibleBodyIds.map((id) => (
-          <VehicleBody
-            key={id}
-            bodyId={id}
-            vehicleId={playerVehicle.id}
-            visibleBodyIds={visibleBodyIds}
-            tilesRef={tilesRef}
-          />
+          // The others are far off, and may come later.
+          <Suspense key={id} fallback={id === playerVehicle.parentId ? <Loading /> : null}>
+            <VehicleBody
+              bodyId={id}
+              vehicleId={playerVehicle.id}
+              visibleBodyIds={visibleBodyIds}
+              tilesRef={tilesRef}
+            />
+          </Suspense>
         ))}
     </>
   );

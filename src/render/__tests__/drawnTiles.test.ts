@@ -98,6 +98,22 @@ describe('DrawnTiles', () => {
     expect(tiles.group.children.length).toBeLessThanOrEqual(4)
   })
 
+  it('tells how far off the drawn ground looks, leaving out what is behind the horizon', () => {
+    const { tiles, arrive } = view()
+    const eye: Vec3 = [0, 0, RADIUS + 5000]
+    expect(tiles.errorRadians(eye)).toBe(Infinity)
+    const level = { ...tile(2), heightError: 0, minHeight: -1e4, maxHeight: 1e4 }
+    const behind = { ...tile(3), id: { ...tile(3).id, face: 'nz' as const }, heightError: 1e6 }
+    const all = () => ({ tiles: [tile(1), level, behind], maxErrorRadians: 0.001 })
+    for (let i = 0; i < 2; i++) {
+      tiles.show(all)
+      arrive()
+    }
+    tiles.show(all)
+    // 1 m, from 5 km up.
+    expect(tiles.errorRadians(eye)).toBeCloseTo(1 / 5000, 6)
+  })
+
   it('leaves out tiles that are not in sight', () => {
     const { tiles, arrive, drawn } = view()
     for (let i = 0; i < 2; i++) {

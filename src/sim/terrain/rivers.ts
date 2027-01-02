@@ -1,4 +1,4 @@
-import { tileAt, tileEdgeMeters, tileKey, tileParent } from './cube'
+import { CUBE_FACES, tileAt, tileEdgeMeters, tileParent } from './cube'
 import type { TileId, Vec3 } from './cube'
 import { tilePoint, TILE_SEGMENTS } from './tile'
 
@@ -25,6 +25,15 @@ const PIECES = 48
 const MEETING = 4
 /** Metres of ground above the sea over which a river's water comes down to it. */
 const DELTA = 5
+
+/**
+ * Points of a circle around what has to be in a cell, in its radii. When all of the first `SURE` lie in one cell, so does
+ * it. Otherwise the corner of another cell can reach in between them, and it takes the rest.
+ */
+const AROUND = [[1.1, 8], [1.1, 32], [0.8, 32], [0.4, 32]].flatMap(([ring, points]) => Array.from({ length: points }, (_, i) => [ring * Math.cos(i * 2 * Math.PI / points), ring * Math.sin(i * 2 * Math.PI / points)]))
+const SURE = 8
+/** A tile no finer than the cells, as a number: one is asked for at every point of ground, and a text would take far longer. */
+const cellKey = ({ face, lod, x, y }: TileId) => (((CUBE_FACES.indexOf(face) * 16 + lod) * 256) + x) * 256 + y
 
 const smooth = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x) }
 const unit = ([x, y, z]: Vec3): Vec3 => { const length = Math.hypot(x, y, z); return [x / length, y / length, z / length] }
@@ -135,28 +144,26 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     return unit(place.map((value, k) => value * radius + meets * (end[k] - points[last][k] * radius)) as Vec3).map((value) => value * radius) as Vec3
   }
 
-  const cells = new Map<string, { id: TileId; waters: (Stretch | Lake)[] }>()
+  const cells = new Map<number, { id: TileId; waters: (Stretch | Lake)[] }>()
   /** What reaches a tile no finer than the cells. */
-  const bounds = new Map<string, Reaching>()
+  const bounds = new Map<number, Reaching>()
   function settle(water: Stretch | Lake): void {
+    const { middle: [x, y, z], reach } = water
     const up = unit(water.middle)
     const east = unit(cross(Math.abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up))
     const north = cross(up, east)
-    const found = new Set<string>()
-    // Eight points around the circle that holds it: when all lie in one cell, so does it. Otherwise the corner of
-    // another cell can reach in between them, and it takes more.
-    for (const [ring, points] of [[1.1, 8], [1.1, 32], [0.8, 32], [0.4, 32]]) {
-      if (points > 8 && found.size === 1) break
-      for (let i = 0; i < points; i++) {
-        const angle = i * 2 * Math.PI / points
-        const id = tileAt(bodyId, up.map((value, k) => value * radius + ring * water.reach * (Math.cos(angle) * east[k] + Math.sin(angle) * north[k])) as Vec3, CELL_LOD)
-        const key = tileKey(id, '')
-        if (found.has(key)) continue
-        found.add(key)
-        const held = cells.get(key)
-        if (held) held.waters.push(water)
-        else cells.set(key, { id, waters: [water] })
-      }
+    const found: number[] = []
+    for (let i = 0; i < AROUND.length; i++) {
+      if (i === SURE && found.length === 1) break
+      const a = reach * AROUND[i][0]
+      const b = reach * AROUND[i][1]
+      const id = tileAt(bodyId, [x + a * east[0] + b * north[0], y + a * east[1] + b * north[1], z + a * east[2] + b * north[2]], CELL_LOD)
+      const key = cellKey(id)
+      if (found.includes(key)) continue
+      found.push(key)
+      const held = cells.get(key)
+      if (held) held.waters.push(water)
+      else cells.set(key, { id, waters: [water] })
     }
   }
   courses.forEach((course, index) => {
@@ -191,19 +198,27 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     settle({ middle, reach: size + wander + valley, valley, width: 2 * size, low: halves / 2, high: halves / 2, waves: Float64Array.from(waves) })
   }
 
-  for (const { id, waters } of cells.values()) {
+  let level = [...cells.values()].map(({ id, waters }) => {
     const own: Reaching = { lowest: Infinity, highest: -Infinity, widths: [] }
     for (const water of waters) include(own, water)
-    for (let tile: TileId | null = id; tile; tile = tileParent(tile)) {
-      const key = tileKey(tile, '')
-      const all = bounds.get(key)
-      bounds.set(key, all ? {
-        lowest: Math.min(all.lowest, own.lowest),
-        highest: Math.max(all.highest, own.highest),
-        widths: Array.from({ length: Math.max(all.widths.length, own.widths.length) }, (_, i) => Math.max(all.widths[i] ?? 0, own.widths[i] ?? 0)),
-      } : own)
+    bounds.set(cellKey(id), own)
+    return id
+  })
+  while (level.length) level = level.flatMap((id) => {
+    const above = tileParent(id)
+    if (!above) return []
+    const own = bounds.get(cellKey(id))!
+    const all = bounds.get(cellKey(above))
+    if (!all) {
+      // Not spread, which would fill the sizes that are missing with undefined.
+      bounds.set(cellKey(above), { ...own, widths: own.widths.slice() })
+      return [above]
     }
-  }
+    all.lowest = Math.min(all.lowest, own.lowest)
+    all.highest = Math.max(all.highest, own.highest)
+    for (let i = 0; i < Math.max(all.widths.length, own.widths.length); i++) all.widths[i] = Math.max(all.widths[i] ?? 0, own.widths[i] ?? 0)
+    return []
+  })
 
   function lineOf(stretch: Stretch): Float64Array {
     if (stretch.line) return stretch.line
@@ -269,7 +284,7 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
 
   return {
     carve(direction, smallestFeature, land, coast) {
-      const waters = cells.get(tileKey(tileAt(bodyId, direction, CELL_LOD), ''))?.waters
+      const waters = cells.get(cellKey(tileAt(bodyId, direction, CELL_LOD)))?.waters
       if (!waters) return null
       const scale = radius / Math.hypot(...direction)
       const [x, y, z] = [direction[0] * scale, direction[1] * scale, direction[2] * scale]
@@ -302,9 +317,9 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
       return { bed: land + (profile - land) * share * (profile < land ? 1 : 1 - atSea * rivers / sum), water, aside }
     },
     reaching(id) {
-      if (id.lod <= CELL_LOD) return bounds.get(tileKey(id, '')) ?? null
+      if (id.lod <= CELL_LOD) return bounds.get(cellKey(id)) ?? null
       const up = id.lod - CELL_LOD
-      const waters = cells.get(tileKey({ ...id, lod: CELL_LOD, x: id.x >> up, y: id.y >> up }, ''))?.waters
+      const waters = cells.get(cellKey({ ...id, lod: CELL_LOD, x: id.x >> up, y: id.y >> up }))?.waters
       if (!waters) return null
       const [x, y, z] = unit(tilePoint(id, TILE_SEGMENTS / 2, TILE_SEGMENTS / 2)).map((value) => value * radius)
       const around = 0.75 * tileEdgeMeters(radius, id.lod)

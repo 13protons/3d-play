@@ -33,6 +33,6 @@
     "hills": true,
     "rivers": "/data/bodies/earth/rivers.bin",
     "lakes": "/data/bodies/earth/lakes.bin",
-    "launchPad": { "latitude": 8.6215495, "longitude": 180, "height": 23 }
+    "launchPad": { "latitude": 8.37895, "longitude": 180.11724, "height": 14 }
   }
 }

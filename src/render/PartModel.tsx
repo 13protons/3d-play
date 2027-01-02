@@ -4,6 +4,7 @@ import { Detailed, useGLTF } from '@react-three/drei'
 import { DoubleSide, FrontSide, Mesh } from 'three'
 import type { Material } from 'three'
 import type { PartRender } from '../sim/vehicle/parts'
+import { Loading } from './Loading'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { partMeshUrl, usesBakedMesh } from './partMesh'
 
@@ -24,7 +25,7 @@ export function PartModel({ meshId, farMeshId, render }: { meshId?: string; farM
 function BakedPart({ meshId, farMeshId, render }: { meshId: string; farMeshId?: string; render: PartRender }) {
   return (
     <PartMeshBoundary key={meshId} meshId={meshId} fallback={<PartShape render={render} />}>
-      <Suspense fallback={null}>
+      <Suspense fallback={<Loading />}>
         {farMeshId ? (
           <Detailed distances={[0, FAR_MESH_DISTANCE]}>
             <BakedPartMesh meshId={meshId} />

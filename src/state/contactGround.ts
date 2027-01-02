@@ -72,6 +72,7 @@ interface ContactBody extends GroundBody {
   lowest: number
   highest: number
   known: boolean
+  asked: boolean
   /** The true bounds, from when the terrain server says them until the vehicle worker is told. */
   late: { lowest: number; highest: number } | null
 }
@@ -112,16 +113,13 @@ const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2])
 const unit = (v: Vec3) => vec3Scale(v, 1 / length(v))
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 
-/** Learns the bounds of each body's ground, waiting only for those that craft are at. */
+/** Waits for the bounds of the ground that craft are at. Other bodies are asked about once a craft gets there: opening one takes the terrain worker long. */
 export async function openContact(wanted: GroundBody[], craftBodyIds: string[], isCurrent: () => boolean): Promise<void> {
   await Promise.all(wanted.map(async (body) => {
-    const answer = describe(body.id, isCurrent)
-    const bounds = craftBodyIds.includes(body.id) ? await answer : null
+    const bounds = craftBodyIds.includes(body.id) ? await describe(body.id, isCurrent) : null
     if (!isCurrent()) return
     const { lowest, highest } = bounds ?? { lowest: -LOOSEST_BOUND * body.radius, highest: LOOSEST_BOUND * body.radius }
-    const contact: ContactBody = { ...body, lowest, highest, known: bounds !== null, late: null }
-    bodies.set(body.id, contact)
-    if (!bounds) void answer.then((late) => { contact.late = late })
+    bodies.set(body.id, { ...body, lowest, highest, known: bounds !== null, asked: bounds !== null, late: null })
   }))
 }
 
@@ -189,6 +187,10 @@ export function lookAhead(craftId: string, craft: Craft | null, isPlayer = true)
   if (!body) {
     cancelGround(interestOf(craftId))
     return []
+  }
+  if (!body.asked) {
+    body.asked = true
+    void describe(body.id, () => bodies.get(body.id) === body).then((late) => { body.late = late })
   }
   const { time, position, velocity, acceleration, flying } = craft
   const eye = toBodyFixed(position, body.spin, time)

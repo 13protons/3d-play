@@ -159,40 +159,6 @@ function MainRoute() {
 
 function MissionRoute() {
   const { scenarioId } = useParams();
-  const enterFlight = useModeStore((s) => s.enterFlight);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
-
-  useEffect(() => {
-    if (!scenarioId || !isKnownScenarioId(scenarioId)) return;
-    const missionScenarioId = scenarioId;
-
-    let cancelled = false;
-
-    async function launchMission() {
-      setStatus('loading');
-      stopSim();
-      try {
-        await startSim(missionScenarioId);
-        if (!cancelled) {
-          enterFlight(missionScenarioId);
-          setStatus('ready');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          console.error(error);
-          setStatus('failed');
-        }
-      }
-    }
-
-    void launchMission();
-
-    return () => {
-      cancelled = true;
-      stopSim();
-    };
-  }, [enterFlight, scenarioId]);
-
   if (!scenarioId || !isKnownScenarioId(scenarioId)) {
     return (
       <NotFound
@@ -201,23 +167,16 @@ function MissionRoute() {
       />
     );
   }
-
-  if (status === 'failed') {
-    return (
-      <NotFound
-        title='Mission failed to load'
-        detail={`Could not load ${scenarioId}.`}
-      />
-    );
-  }
-
-  if (status === 'loading') return <LoadingMission scenarioId={scenarioId} />;
-
-  return <Flight />;
+  return <FlightLaunch id={scenarioId} prepare={prepareMission} />;
 }
 
 /** Loads what is to be flown, and returns how to start it. */
 type Prepare = (id: string) => Promise<() => Promise<unknown>>;
+
+/** The craft can fly by then, so a picture or model that does not come must not keep the player out for longer. */
+const SCENE_PATIENCE_MS = 15_000;
+
+const prepareMission: Prepare = async (id) => () => startSim(id);
 
 async function prepareScene(id: string) {
   const draft = loadScene(id);
@@ -235,28 +194,33 @@ async function prepareShip(id: string) {
 /** Flies something the player made. */
 function PlayRoute({ prepare }: { prepare: Prepare }) {
   const { id } = useParams();
+  return <FlightLaunch id={id!} prepare={prepare} />;
+}
+
+/** Starts a flight, behind the loading screen until its first view is complete. */
+function FlightLaunch({ id, prepare }: { id: string; prepare: Prepare }) {
   const enterFlight = useModeStore((s) => s.enterFlight);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const scene = useTrajectoriesStore((s) => s.scene);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!id) return;
     let cancelled = false;
+    let patience: ReturnType<typeof setTimeout> | undefined;
 
     async function start() {
-      setStatus('loading');
+      setFailed(false);
       stopSim();
+      // The view draws nothing unless it is the active one.
+      enterFlight(id);
       try {
-        const launch = await prepare(id!);
+        const launch = await prepare(id);
         if (cancelled) return;
         await launch();
-        if (!cancelled) {
-          enterFlight(id!);
-          setStatus('ready');
-        }
+        if (!cancelled) patience = setTimeout(() => useTrajectoriesStore.setState({ scene: 'ready' }), SCENE_PATIENCE_MS);
       } catch (error) {
         if (!cancelled) {
           console.error(error);
-          setStatus('failed');
+          setFailed(true);
         }
       }
     }
@@ -264,15 +228,18 @@ function PlayRoute({ prepare }: { prepare: Prepare }) {
     void start();
     return () => {
       cancelled = true;
+      clearTimeout(patience);
       stopSim();
     };
   }, [enterFlight, id, prepare]);
 
-  if (status === 'failed') {
-    return <NotFound title='Flight failed to load' detail={`Could not fly ${id}.`} />;
-  }
-  if (status === 'loading') return <LoadingMission scenarioId={id ?? ''} />;
-  return <Flight />;
+  if (failed) return <NotFound title='Flight failed to load' detail={`Could not load ${id}.`} />;
+  return (
+    <>
+      {scene !== 'loading' && <Flight />}
+      {scene !== 'ready' && <LoadingMission scenarioId={id} />}
+    </>
+  );
 }
 
 function LoadingMission({ scenarioId }: { scenarioId: string }) {
@@ -321,11 +288,13 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <div
       style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 30,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        height: '100vh',
         background: '#0a0a12',
         color: 'white',
         fontFamily: 'monospace',
