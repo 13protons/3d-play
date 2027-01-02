@@ -4,7 +4,7 @@ import type { Quaternion, Vec3 } from './controls'
 import { mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Sub } from './mat3'
 
 /** m/s. shortcut: the same at any height, upgrade when atmospheres have temperatures */
-const SPEED_OF_SOUND = 320
+export const SPEED_OF_SOUND = 320
 
 export interface InlineAtmosphere {
   loadRadiusMultiplier: number
