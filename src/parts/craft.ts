@@ -25,7 +25,7 @@ export function shipOf(name: string, craft: BuiltPart[]): Ship {
     format: FORMAT,
     name,
     parts: craft.map(({ id, def, position, rotation, joint, settings }): ShipPart => {
-      if (!joint) return { id, part: def.id, ...settings }
+      if (!joint) return { id, part: def.id, ...(rotation.angleTo(new Quaternion()) > 1e-6 && { rotation: rotation.toArray() as ShipPart['rotation'] }), ...settings }
       const parent = byId.get(joint.parent)!
       const back = parent.rotation.clone().invert()
       const turned = back.clone().multiply(rotation)

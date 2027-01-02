@@ -34,7 +34,7 @@ it.each(places.flatMap((place) => [0, 75, 180, -120].map((turn) => [...place, tu
   expect(joint.parentPoint.id).toBe(wall ? 'side' : 'bottom')
   const put: BuiltPart = { id: 'put', def, ...joinedPose(joint, held), joint: { parent: 'tank', parentPoint: joint.parentPoint.id, myPoint: joint.myPoint.id } }
   const [, after] = craftOf(shipOf('Test', [tank, put]))
-  // The file starts from the tank standing straight in the middle.
-  expect(after.position.applyQuaternion(tank.rotation).add(tank.position).distanceTo(put.position)).toBeLessThan(0.002)
-  expect(tank.rotation.clone().multiply(after.rotation).angleTo(put.rotation)).toBeLessThan(1e-4)
+  // The file puts the first part in the middle, turned as it was.
+  expect(after.position.add(tank.position).distanceTo(put.position)).toBeLessThan(0.002)
+  expect(after.rotation.angleTo(put.rotation)).toBeLessThan(1e-4)
 })

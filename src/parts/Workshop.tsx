@@ -70,6 +70,7 @@ export function Workshop({ children }: { children: ReactNode }) {
   const [from, setFrom] = useState<string | null>(null)
   /** What the camera looks at: the middle of the ship as it was opened. */
   const [middle, setMiddle] = useState<[number, number, number]>([0, 0, 0])
+  const [loading, setLoading] = useState(false)
   const [news, setNews] = useState('')
   const [, setSearch] = useSearchParams()
   const navigate = useNavigate()
@@ -88,15 +89,17 @@ export function Workshop({ children }: { children: ReactNode }) {
   async function open(choice: string) {
     if ((held || craft !== kept) && !window.confirm('Leave the ship you are building? What you have not saved will be lost.')) return
     const [whose, id] = choice.split(':')
+    setSearch({ part: 'workshop', ...(whose === 'mine' && { ship: id }) }, { replace: true })
+    setLoading(true)
     try {
       const ship = whose === 'mine' ? loadShip(id) : await loadBuiltInShip(id)
       if (!ship) throw new Error('That ship is no longer there.')
       show(ship)
       setFrom(whose === 'mine' ? id : null)
-      setSearch({ part: 'workshop', ...(whose === 'mine' && { ship: id }) }, { replace: true })
     } catch (error) {
       setNews(said(error))
     }
+    setLoading(false)
   }
 
   /** Where it was saved, or null if it was not. */
@@ -134,6 +137,8 @@ export function Workshop({ children }: { children: ReactNode }) {
     try {
       deleteShip(from)
       setFrom(null)
+      // What is on screen is now the only copy.
+      setKept([])
       setNews('Deleted. The ship is still here until you leave.')
       setSearch({ part: 'workshop' }, { replace: true })
     } catch (error) {
@@ -184,7 +189,7 @@ export function Workshop({ children }: { children: ReactNode }) {
 
   const lit = sticks ? STICKS : TILTED
   return (
-    <div style={{ position: 'absolute', inset: 0, background: '#15171c', color: '#cfe', fontFamily: 'monospace' }}>
+    <div inert={loading} style={{ position: 'absolute', inset: 0, background: '#15171c', color: '#cfe', fontFamily: 'monospace' }}>
       <Canvas camera={{ position: [10, -45, 6], up: [0, 0, 1], near: 0.1, far: 500, fov: 45 }} gl={makeWebGPURenderer()}>
         <directionalLight position={[5, -5, 4]} intensity={3} />
         <ambientLight intensity={0.15} />

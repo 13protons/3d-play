@@ -127,11 +127,11 @@ export default function App() {
       />
       <Route
         path='/play/:id'
-        element={<PlayRoute launch={launchScene} />}
+        element={<PlayRoute prepare={prepareScene} />}
       />
       <Route
         path='/fly/:id'
-        element={<PlayRoute launch={launchShip} />}
+        element={<PlayRoute prepare={prepareShip} />}
       />
       <Route
         path='/mission/:scenarioId'
@@ -216,21 +216,24 @@ function MissionRoute() {
   return <Flight />;
 }
 
-async function launchScene(id: string) {
+/** Loads what is to be flown, and returns how to start it. */
+type Prepare = (id: string) => Promise<() => Promise<unknown>>;
+
+async function prepareScene(id: string) {
   const draft = loadScene(id);
   if (!draft) throw new Error(`No saved scene: ${id}`);
   const meta = await loadBodyResolveMeta(Object.keys(draft.bodies));
-  await startSimWithScenario(resolveScene(draft, meta));
+  return () => startSimWithScenario(resolveScene(draft, meta));
 }
 
-async function launchShip(id: string) {
+async function prepareShip(id: string) {
   const ship = loadShip(id);
   if (!ship) throw new Error(`No saved ship: ${id}`);
-  await startSim(shipTestMission, ship);
+  return () => startSim(shipTestMission, ship);
 }
 
 /** Flies something the player made. */
-function PlayRoute({ launch }: { launch: (id: string) => Promise<void> }) {
+function PlayRoute({ prepare }: { prepare: Prepare }) {
   const { id } = useParams();
   const enterFlight = useModeStore((s) => s.enterFlight);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -243,7 +246,9 @@ function PlayRoute({ launch }: { launch: (id: string) => Promise<void> }) {
       setStatus('loading');
       stopSim();
       try {
-        await launch(id!);
+        const launch = await prepare(id!);
+        if (cancelled) return;
+        await launch();
         if (!cancelled) {
           enterFlight(id!);
           setStatus('ready');
@@ -261,7 +266,7 @@ function PlayRoute({ launch }: { launch: (id: string) => Promise<void> }) {
       cancelled = true;
       stopSim();
     };
-  }, [enterFlight, id, launch]);
+  }, [enterFlight, id, prepare]);
 
   if (status === 'failed') {
     return <NotFound title='Flight failed to load' detail={`Could not fly ${id}.`} />;

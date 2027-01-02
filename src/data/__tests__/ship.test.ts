@@ -55,6 +55,18 @@ describe('ship files', () => {
     expect(withChoice('decoupler', { cuts: 0 })).toMatchObject({ pod: { stage: 1 }, 'tank-1': { stage: 0 }, 'booster-engine': { stage: 0 }, interstage: { cuts: undefined } })
   })
 
+  it('light a section on the nose in its own turn, not on the pad', () => {
+    const { parts } = SHIPS.mercury
+    const tower = stagesOf(...parts, { id: 'ring', part: 'decoupler-ring', on: 'pod', at: 'top', by: 'bottom' },
+      { id: 'tower', part: 'upper-engine', on: 'ring', at: 'top', by: 'top' })
+    expect(tower).toMatchObject({ 'booster-engine': { lights: 0 }, tower: { stage: 1, lights: 1 }, 'upper-engine': { stage: 1, lights: 1 } })
+  })
+
+  it('cut a joint when one of its two decouplers asks, not when the other would by itself', () => {
+    const lower: ShipPart[] = [{ id: 'ring', part: 'decoupler-ring', on: 'capsule', at: 'bottom', by: 'top', cuts: 1 }, { ...tank, on: 'ring', at: 'bottom', by: 'top' }]
+    expect(stagesOf({ id: 'capsule', part: 'capsule' }, ...lower)).toMatchObject({ capsule: { stage: 2 }, ring: { stage: 1, cuts: 1 }, tank: { stage: 1 } })
+  })
+
   it('say what is wrong with them', () => {
     expect(() => assembleShip({ format: 2, name: 'Test', parts: [tank] })).toThrow('format 2')
     expect(() => assemble({ ...tank, part: 'warp-drive' })).toThrow('warp-drive')

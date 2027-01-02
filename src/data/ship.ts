@@ -22,9 +22,11 @@ export interface ShipPart {
   height?: number
   /** Degrees it is turned about the joint. */
   turn?: number
+  /** Of the first part only: how it is turned (a quaternion), with the ship standing nose up along +Z. */
+  rotation?: [number, number, number, number]
   /** Kilograms. Full without it. */
   fuel?: number
-  /** The stage its engine lights in, counted from 0. Without it, once nothing is left below its section. */
+  /** The stage its engine lights in, counted from 0. Without it, once nothing farther from the crew hangs on its section. */
   lights?: number
   /** The stage at whose end its decoupler cuts. Without it, the sections farthest from the crew go first. */
   cuts?: number
@@ -91,7 +93,8 @@ function setStages(parts: PartInstance[], chosen: ShipPart[]): void {
   const drops = new Map([[kept, Infinity]])
   const clear = new Map<string, number>()
   for (const { section, on, cutters } of hanging) {
-    const cut = Math.min(...cutters.map(({ instanceId }) => byId.get(instanceId)!.chosen.cuts ?? deepest - depth.get(section)!))
+    const asked = cutters.flatMap(({ instanceId }) => byId.get(instanceId)!.chosen.cuts ?? [])
+    const cut = asked.length ? Math.min(...asked) : deepest - depth.get(section)!
     // One that has gone by then has nothing left to push.
     if (cut < drops.get(on)!) for (const part of cutters) part.cuts = cut
     drops.set(section, Math.min(cut, drops.get(on)!))
@@ -99,7 +102,9 @@ function setStages(parts: PartInstance[], chosen: ShipPart[]): void {
   }
   for (const part of parts) {
     if (!PART_CATALOG.get(part.defId)!.modules.some(({ kind }) => kind === 'engine')) continue
-    part.lights = byId.get(part.instanceId)!.chosen.lights ?? clear.get(sections.get(part.instanceId)!) ?? 0
+    const section = sections.get(part.instanceId)!
+    // One with nothing beyond it, such as an escape tower on the nose, waits for those as far out as itself.
+    part.lights = byId.get(part.instanceId)!.chosen.lights ?? clear.get(section) ?? Math.min(deepest - depth.get(section)!, drops.get(section)!)
   }
   const last = Math.max(0, ...[...drops.values()].filter(Number.isFinite).map((stage) => stage + 1), ...parts.map(({ lights = 0 }) => lights))
   for (const part of parts) part.stage = Math.min(last, drops.get(sections.get(part.instanceId)!)!)
@@ -131,7 +136,7 @@ export function assembleShip({ format, name, parts }: Ship): { parts: PartInstan
       parentInstanceId: on ?? null,
       parentAttachPointId: at ?? null,
       myAttachPointId: by ?? 'root',
-      ...(parentPart ? jointPose(ship, parentPart) : { localPosition: [0, 0, 0], localRotation: [0, 0, 0, 1] }),
+      ...(parentPart ? jointPose(ship, parentPart) : { localPosition: [0, 0, 0], localRotation: ship.rotation ?? [0, 0, 0, 1] }),
       ...(filled !== undefined && { fuel: filled }),
       // Until setStages.
       stage: 0,

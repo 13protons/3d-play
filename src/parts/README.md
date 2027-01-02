@@ -30,8 +30,9 @@ It holds only what was chosen when building:
 - On a tank's wall, `at` is `side`, with `angle` (degrees round it from +X) and `height` (metres up from its middle).
 - `turn` is degrees about the joint, and `fuel` is kilograms in a tank that is not full.
 - Positions, weight and total fuel are worked out by `src/data/ship.ts`, so don't write them down.
+- `rotation`, a quaternion, is for a first part that does not stand upright. The ship's nose is along +Z.
 - Stages are worked out too. Decouplers part a ship into sections; those farthest from the crew drop first, and an
-  engine lights once nothing is left below its section. It burns only the fuel of its own section.
+  engine lights once nothing farther out hangs on its section. It burns only the fuel of its own section.
 - To differ from that, an engine can have `lights` and a decoupler `cuts`, both a stage counted from 0. So a
   booster and the engine above it can burn together, and side boosters can drop at different times.
 - `format` is raised when older files would be read wrongly. Upgrade those in `ship.ts`.
