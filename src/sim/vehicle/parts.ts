@@ -100,6 +100,13 @@ export interface PartRender {
   color?: string
 }
 
+/** A small light on the outside of a part: red ones flash so that the craft can be seen, green ones are always on. */
+export interface PartLamp {
+  kind: 'red' | 'green'
+  /** From the part's own origin (m). */
+  position: Vec3
+}
+
 /** A flat face that another part can be joined to, see joints.ts. */
 export interface AttachPoint {
   id: string
@@ -141,6 +148,7 @@ export interface PartDefinition {
   /** People ride in it, so it is what flies to the end. */
   crew?: true
   render?: PartRender
+  lamps?: PartLamp[]
   attachPoints?: AttachPoint[]
   /** Round wall about the part's Z, which takes a face anywhere along it. Joints name it `side`. */
   wall?: { radius: number; length: number }

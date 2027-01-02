@@ -34,6 +34,7 @@ import type { BodyMeta } from '../state/trajectories'
 import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
 import { LOW_SUN_LIFT, DAYLIGHT } from './lighting'
+import { lampLight } from './padLamps'
 import { craftShadowMap, padShadowMap } from './sunShadows'
 import type { Relief } from './terrain/drawnTiles'
 import { SURFACE, TILE_VERTICES } from './terrain/tileMesh'
@@ -375,6 +376,8 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     const sky = mix(float(body.minimumLight), 1, day.mul(coverage.oneMinus()))
     lit = reflectOnWater(vec3(lit), { ...wet, up, sunDirection, sunlight, sky, relief })
   }
+
+  if (standing) lit = vec3(lit).add(vec3(albedo).mul(lampLight(positionWorld, vec3(own))))
 
   const atmosphere = body.atmosphereRender
   if (atmosphere && rim !== 'none') {

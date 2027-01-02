@@ -12,13 +12,13 @@
 
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, DoubleSide, Matrix4, Quaternion } from 'three'
+import { AdditiveBlending, DoubleSide, Matrix4, Quaternion, Sprite } from 'three'
 import type { Group, Mesh } from 'three'
 import { useVehicleStore } from '../state/vehicle'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
-import type { FinModule, PartDefinition, PartRender } from '../sim/vehicle/parts'
+import type { FinModule, PartDefinition, PartLamp, PartRender } from '../sim/vehicle/parts'
 import { type Mat3, type Vec3, mat3MulVec, vec3Add } from '../sim/vehicle/mat3'
 import { RENDER_LAYERS } from './renderLayers'
 import { countRender } from './perfCounters'
@@ -26,6 +26,7 @@ import { allFinite } from './finite'
 import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
 import { FIN_THICKNESS } from './partMesh'
 import { PartModel } from './PartModel'
+import { Glow } from './Glow'
 import { createPlumeTexture } from './plume'
 import { nozzleOf } from '../sim/vehicle/nozzle'
 
@@ -41,6 +42,7 @@ interface PlacedPart {
   render: PartRender
   meshId?: string
   farMeshId?: string
+  lamps?: PartLamp[]
   /** Engine geometry when this part has an engine module. */
   engine?: { pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number } }
   fin?: FinModule
@@ -76,6 +78,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           render,
           meshId: def.meshId,
           farMeshId: def.farMeshId,
+          lamps: def.lamps,
           fin: def.modules.find((m) => m.kind === 'fin'),
           engine: engineMod && engineMod.kind === 'engine'
             ? {
@@ -138,6 +141,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             position={[p.position[0], p.position[1], p.position[2]]}
             quaternion={[p.quaternion[0], p.quaternion[1], p.quaternion[2], p.quaternion[3]]}
           >
+            {p.lamps?.map(({ kind, position }, i) => <Glow key={i} kind={kind} at={position} />)}
             {p.fin ? (
               <mesh
                 castShadow
@@ -207,6 +211,8 @@ function normalize(v: Vec3): Vec3 {
 }
 
 function setLayerRecursively(object: { layers: { set: (n: number) => void }, children: unknown[] }, layer: number) {
+  // Its lamps are drawn with the flames.
+  if (object instanceof Sprite) return
   object.layers.set(layer)
   for (const child of object.children) setLayerRecursively(child as typeof object, layer)
 }
