@@ -474,6 +474,7 @@ export async function startSimWithScenario(scenario: {
           airDirection: msg.airDirection,
           airMeasured: msg.airMeasured,
           finAngles: msg.finAngles,
+          gimbalAngles: msg.gimbalAngles,
         }
         vehicleControl = control
         useTrajectoriesStore.getState().setVehicleControl(msg.id, control)

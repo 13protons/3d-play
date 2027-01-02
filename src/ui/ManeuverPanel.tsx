@@ -89,8 +89,8 @@ export function ManeuverPanel(props: ManeuverPanelProps) {
           <Row>
             <span style={{ color: DIM }}>Step</span>
             <span style={{ display: 'flex', gap: 4 }}>
-              {STEPS.map((s) => (
-                <button key={s} type="button" aria-pressed={s === step} onClick={() => setStep(s)} style={{ ...button, width: 34, color: s === step ? GOLD : 'white', borderColor: s === step ? GOLD : 'rgba(255,255,255,0.2)' }}>{s}</button>
+              {STEPS.map((s, i) => (
+                <button key={s} type="button" aria-pressed={s === step} data-sound="note" data-step={i} onClick={() => setStep(s)} style={{ ...button, width: 34, color: s === step ? GOLD : 'white', borderColor: s === step ? GOLD : 'rgba(255,255,255,0.2)' }}>{s}</button>
               ))}
             </span>
           </Row>

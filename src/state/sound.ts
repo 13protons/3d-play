@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-const VOLUMES = [1, 0.5, 0.25, 0]
+export const VOLUMES = [1, 0.5, 0.25, 0]
 
 interface SoundState {
   /** 0–1. */

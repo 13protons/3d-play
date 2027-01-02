@@ -9,12 +9,18 @@ import { Mixer, PlacedSound } from '../audio/mixer'
 import { Orchestra, VOICES, type Voice } from '../audio/orchestra'
 import { crash, separate, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
+import { creditsPath } from '../appRoutes'
+import { WARP_RATES } from '../sim/warp'
+import { playInterface, type InterfaceSound } from '../ui/interfaceSounds'
 import { airAt, airRush, SOUND_SPEED } from '../audio/hearing'
 
 const ENGINES = { 'Artemis II, at the pad': 'engine-near-artemis', 'Space Shuttle': 'engine-near-shuttle' }
 const AIRS = { 'Steam vent, open': 'air-vent', 'Steam vents, small': 'air-fumaroles', 'Falcon 9 pad after launch': 'air-pad' }
 /** Joint radii to compare, in metres. */
 const STAGINGS = { 'staging: small, 0.5 m': 0.5, 'staging: lifter, 1.6 m': 1.6, 'staging: heavy, 5 m': 5 }
+const BUTTONS: Record<string, InterfaceSound> = { 'button (4 kinds)': 'press', 'switch on': 'on', 'switch off': 'off', confirm: 'confirm', "can't": 'denied' }
+/** Seconds a servo turns for when tried. */
+const SERVO_TURN = 0.6
 const PLACEABLE = ['thruster', 'air-vent', 'air-fumaroles', 'air-pad', 'engine-near-artemis', 'engine-near-shuttle', 'engine-deep']
 const ENGINE_Y = 2
 /** How far out a cluster's engines sit, in metres: wide, to make them easy to tell apart. */
@@ -24,12 +30,6 @@ interface Placed {
   id: number
   file: string
   at: Vec3
-}
-interface Credit {
-  by: string
-  what: string
-  licence: string
-  url: string
 }
 type Vec3 = [number, number, number]
 type Motion = 'parked' | 'launch' | 'flyby'
@@ -100,12 +100,12 @@ function partsWith(engines: number): SoundPart[] {
   const body = (id: string, y: number, mass: number, drag: number): SoundPart => ({ id, at: [0, y, 0], mass, thrust: 0, drag, radius: 1.6 })
   return [
     body('booster', 8, 6000, 1),
-    body('upper', 18, 2000, 1),
+    { ...body('upper', 18, 2000, 1), servo: 'servo-fin' },
     body('capsule', 24, 1200, 3),
     ...Array.from({ length: engines }, (_, i): SoundPart => {
       const angle = (2 * Math.PI * i) / engines
       const out = engines > 1 ? ENGINE_SPREAD : 0
-      return { id: `engine-${i}`, at: [out * Math.cos(angle), ENGINE_Y, out * Math.sin(angle)], mass: 800, thrust: 1, drag: 0, radius: 0.6 }
+      return { id: `engine-${i}`, at: [out * Math.cos(angle), ENGINE_Y, out * Math.sin(angle)], mass: 800, thrust: 1, drag: 0, radius: 0.6, servo: 'servo-engine' }
     }),
   ]
 }
@@ -117,6 +117,8 @@ class Stage {
   private readonly craft: CraftSound
   private readonly placed = new Map<number, PlacedSound>()
   private engineCount = 0
+  /** Seconds left to turn, by kind of servo. */
+  private readonly turning = { 'servo-fin': 0, 'servo-engine': 0 }
 
   private constructor(mixer: Mixer, orchestra: Orchestra, craft: CraftSound) {
     this.mixer = mixer
@@ -139,6 +141,7 @@ class Stage {
       this.engineCount = s.engines
       this.craft.setParts(partsWith(s.engines))
     }
+    for (const kind of Object.keys(this.turning) as (keyof typeof this.turning)[]) this.turning[kind] -= dt
     this.craft.update(
       {
         power: s.throttle,
@@ -147,6 +150,7 @@ class Stage {
         mach: s.speed / SOUND_SPEED,
         heading: new THREE.Vector3(0, 1, 0).applyQuaternion(at.turn).toArray(),
         strain: s.ride ? s.strain : 0,
+        turning: new Map(partsWith(s.engines).map(({ id, servo }) => [id, servo && this.turning[servo] > 0 ? 1 : 0])),
         carried: s.ride,
         hull: s.hull,
         engine: s.engine,
@@ -175,6 +179,10 @@ class Stage {
   remove(id: number) {
     this.placed.get(id)?.remove()
     this.placed.delete(id)
+  }
+
+  turn(servo: keyof typeof this.turning) {
+    this.turning[servo] = SERVO_TURN
   }
 
   /** The booster drops off at a joint this wide. */
@@ -341,10 +349,8 @@ export function AudioSpikePage() {
   const [scoreName, setScoreName] = useState('Ascent (written for this game)')
   const [placed, setPlaced] = useState<Placed[]>([])
   const [chosen, setChosen] = useState<number | null>(null)
-  const [credits, setCredits] = useState<Credit[]>([])
 
   useEffect(() => {
-    void fetch('/audio/credits.json').then((r) => r.json()).then(setCredits)
     return () => void mixer.current?.context.close()
   }, [])
 
@@ -441,7 +447,7 @@ export function AudioSpikePage() {
           onMoved={(id, at) => setPlaced((all) => all.map((p) => (p.id === id ? { ...p, at } : p)))}
         />
       </Canvas>
-      <div style={panel}>
+      <div style={panel} data-sound="none">
         {!stage && (
           <>
             <button style={{ ...button, width: '100%', padding: 12 }} onClick={() => void start()}>
@@ -475,7 +481,23 @@ export function AudioSpikePage() {
                   {file.replace('-', ': ')}
                 </button>
               ))}
-              <button style={button} onClick={() => void stage.mixer.load('click').then((b) => stage.mixer.once(b, stage.mixer.effects))}>button click</button>
+            </div>
+            <strong>Servos</strong>
+            <div style={row}>
+              <button style={button} onClick={() => stage.turn('servo-fin')}>fin turns</button>
+              <button style={button} onClick={() => stage.turn('servo-engine')}>engines swing</button>
+            </div>
+            <strong>Buttons</strong>
+            <div style={row}>
+              {Object.entries(BUTTONS).map(([name, sound]) => (
+                <button key={name} style={button} onClick={() => playInterface(sound)}>{name}</button>
+              ))}
+            </div>
+            <strong>Time speed, a note each</strong>
+            <div style={row}>
+              {WARP_RATES.map((rate, i) => (
+                <button key={rate} style={button} onClick={() => playInterface('note', i)}>{rate}x</button>
+              ))}
             </div>
             <strong>Place a sound in the world</strong>
             <div style={row}>
@@ -504,16 +526,7 @@ export function AudioSpikePage() {
             <p>{scoreName}</p>
           </>
         )}
-        <details>
-          <summary>Where the sounds come from</summary>
-          <ul style={{ paddingLeft: 18 }}>
-            {credits.map((c) => (
-              <li key={c.url}>
-                <a href={c.url} style={{ color: '#9cc9ff' }}>{c.by}</a>: {c.what}. {c.licence}.
-              </li>
-            ))}
-          </ul>
-        </details>
+        <a href={creditsPath} style={{ color: '#9cc9ff' }}>Where the sounds come from</a>
       </div>
       <div ref={guiHost} style={{ position: 'absolute', top: 12, right: 12 }} />
       <div ref={readout} style={{ position: 'absolute', bottom: 12, left: 330, color: '#9fb0c8', font: '13px system-ui, sans-serif' }} />

@@ -1,10 +1,10 @@
-"""Cut the recordings into the files the game plays, and write their credits.
+"""Cut the recordings into the files the game plays. Their sources are in CREDITS.md.
 
     python3 -I scripts/audio/build.py <raw-folder> [public/audio]
 
 Needs numpy and ffmpeg. Missing recordings are downloaded into <raw-folder>,
 except the two from Freesound, which asks scripts to stay away: download those by
-hand from the pages in CREDITS and save them as shuttle.mp3 and canaveral.mp3.
+hand from the pages in CREDITS.md and save them as shuttle.mp3 and canaveral.mp3.
 """
 import json, os, re, subprocess, sys, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +17,7 @@ NASA = 'https://images-assets.nasa.gov/audio/'
 ARTEMIS = 'KSC-20260401-AU-LMM01-0001-Artemis_II_Live_Launch_Coverage_'
 FALCON = 'KSC-20250226-AU-ILW01-0002-SpaceX_CLPS_IM-2_Live_Launch_Coverage_PadMic-1_PadMic-2'
 CREW = 'KSC-20261001-AU-LMM01-0001-SpaceX_Crew_13_Live_Launch_Coverage_%s_Landing-M26153'
+SELFIE = 'JPL-20210625-M2020f-0001-Taking%20a%20Selfie%20on%20Mars%20UHD'
 NPS = 'https://www.nps.gov/nps-audiovideo/legacy/mp3/'
 VSCO = 'https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/'
 
@@ -33,19 +34,14 @@ SOURCES = {
     # The booster coming back: three cracks, then its engine.
     'boom.wav': (nasa(CREW % 'NASA_Causeway_Gantry'), 248.2, 3),
     'landing.wav': (nasa(CREW % 'Pad_UCS3'), 246.5, 16),
+    # Perseverance's arm turning on Mars: first a dry whir, then motors that sing.
+    'arm.wav': (f'https://images-assets.nasa.gov/video/{SELFIE}/{SELFIE}~orig.mp4', 89, 20.2),
     'vent.mp3': (NPS + 'imr/avElement/yell-050101NorrisGeyserBasinPorcelainBasinOverlookingHurricaneVentBinaural0101.mp3', 0, 97),
     'growler.mp3': (NPS + 'imr/avElement/yell-NorrisBlackGrowler.mp3', 0, 31),
     'fumaroles.mp3': (NPS + 'imr/avElement/yell-NorrisPorcelainBasinFumarolesSmall.mp3', 0, 59),
     'cannon.mp3': (NPS + 'nri/avElement/nri-cannon.mp3', 0, 2),
     'thunder.mp3': (NPS + 'nri/avElement/nri-Thunder.mp3', 0, 46),
 }
-CREDITS = [
-    {'by': 'NASA', 'what': 'Artemis II and IM-2 launches, and the sonic booms of the Crew-13 booster coming back, from microphones at Kennedy Space Center', 'licence': 'US government work, not under copyright in the US; NASA does not endorse this game', 'url': 'https://images.nasa.gov'},
-    {'by': 'US National Park Service', 'what': 'Steam vents at Yellowstone, cannon, thunder', 'licence': 'Public domain', 'url': 'https://www.nps.gov/subjects/sound/gallery.htm'},
-    {'by': 'Versilian Studios / Sam Gossner', 'what': 'VSCO 2 Community Edition: the orchestra, and the metal hits', 'licence': 'CC0 1.0', 'url': 'https://github.com/sgossner/VSCO-2-CE'},
-    {'by': 'klangfabrik', 'what': 'shuttlelaunch.wav, from NASA recordings', 'licence': 'CC0 1.0', 'url': 'https://freesound.org/people/klangfabrik/sounds/220127/'},
-    {'by': 'felix.blume', 'what': 'Rocket Launch Rumble at Canaveral', 'licence': 'CC0 1.0', 'url': 'https://freesound.org/people/felix.blume/sounds/613855/'},
-]
 
 
 def run(*args, stdin=None):
@@ -120,21 +116,29 @@ def faster(x, by):
     return np.interp(np.arange(0, len(x) - 1, by), np.arange(len(x)), x)
 
 
+def begin(x):
+    """Recordings wait a moment before the hit; the game's hits must not."""
+    return x[max(0, int(np.argmax(np.abs(x) > .1 * np.abs(x).max())) - int(.005 * RATE)):]
+
+
 def mix(seconds, *parts):
     """parts: (sound, starts at, loudness of its peak)"""
     out = np.zeros(int(seconds * RATE))
     for x, at, peak in parts:
-        # Recordings wait a moment before the hit; the game's hits must not.
-        x = x[max(0, int(np.argmax(np.abs(x) > .1 * np.abs(x).max())) - int(.005 * RATE)):]
+        x = begin(x)
         i = int(at * RATE); x = x[:len(out) - i]
         out[i:i + len(x)] += x / np.abs(x).max() * peak
-    n = int(0.3 * RATE); out[-n:] *= np.linspace(1, 0, n)
+    n = int(min(.3, seconds / 3) * RATE); out[-n:] *= np.linspace(1, 0, n)
     return out
 
 
 def lowpass(x, hz):
     spectrum = np.fft.rfft(x)
     return np.fft.irfft(spectrum / np.sqrt(1 + (np.fft.rfftfreq(len(x), 1 / RATE) / hz) ** 4), len(x))
+
+
+def highpass(x, hz):
+    return x - lowpass(x, hz)
 
 
 def fade_out(x, seconds):
@@ -157,7 +161,7 @@ def sounds():
     write_loop('buffet', loop(steady(lowpass(roar, 300)) * np.interp(np.arange(len(roar)) * 11 / RATE, np.arange(len(beats)), beats)), -17, 96)
     write('sonic-boom', mix(2.9, (raw('boom.wav', channel=1), 0, .9)), 128)
     hit = {n: read(fetch(f'vsco/{os.path.basename(p)}', VSCO + urllib.parse.quote(p))) for n, p in {
-        'anvil': 'Percussion/Anvil_Hit1_v3_Sum.wav', 'click': 'VSCO 1 Percussion/drums/snare/drum2/sfx_click.wav',
+        'anvil': 'Percussion/Anvil_Hit1_v3_Sum.wav',
         'scrape': 'VSCO 1 Percussion/varMetal/Cymbals/susp/susp_FX_scrape_1.wav', 'gong': 'VSCO 1 Percussion/varMetal/Gong/gong_hit_f.wav'}.items()}
     cannon, thunder, steam = raw('cannon.mp3'), raw('thunder.mp3', 0, 12), raw('growler.mp3', 5, 3)
     write('staging-bolts', mix(3, (cannon, 0, .8), (faster(hit['anvil'], .6), 0.01, .35), (fade_out(steam, .5), .05, .3)), 96)
@@ -173,7 +177,29 @@ def sounds():
     write('debris', mix(5, *((faster(hit['anvil'], chance.uniform(.45, 1.5)), t, .5 * np.exp(-t / 1.5) * chance.uniform(.3, 1)) for t in falls)), 96)
     write('touchdown', mix(2.5, (faster(cannon, .4), 0, .6), (faster(hit['anvil'], .35), .03, .22), (fade_out(steam, .4), .1, .1)), 96)
     write('hull-creak', mix(4, (faster(hit['scrape'], .35), 0, .6)), 96)
-    write('click', mix(.5, (hit['click'], 0, .5)), 96)
+    arm = highpass(raw('arm.wav'), 200)
+    write_loop('servo-fin', loop(steady(arm[int(1 * RATE):int(3.25 * RATE)], .2), .4), -22, 96)
+    write_loop('servo-engine', loop(steady(faster(arm[int(16 * RATE):int(20 * RATE)], .6), .5), .8), -22, 96)
+    interface()
+
+
+def interface():
+    """Buttons: dry and short, so that many in a row don't tire the ear."""
+    tap = {n: read(fetch(f'vsco/{os.path.basename(p)}', VSCO + urllib.parse.quote(p))) for n, p in {
+        'click': 'VSCO 1 Percussion/drums/snare/drum2/sfx_click.wav', 'claves': 'Percussion/Claves1_Hit_v1_rr1_Sum.wav',
+        'rim': 'Percussion/Snare2-taps_v2_rr1_Sum.wav', 'rim2': 'Percussion/Snare2-taps_v2_rr2_Sum.wav',
+        'drum': 'Percussion/Snare2-HitNS_v1_rr1_Sum.wav', 'bar': 'Percussion/Marimba/Marimba_hit_Outrigger_G4_loud_01.wav'}.items()}
+    dry = lambda name, by=1, seconds=.02: fade_out(begin(faster(tap[name], by)), seconds)
+    write('click-1', mix(.35, (dry('click'), 0, .5)), 96)
+    write('click-2', mix(.35, (dry('claves', 1.5, .008), 0, .3), (dry('click', 1.3), 0, .3)), 96)
+    write('click-3', mix(.35, (dry('rim', 1.2), 0, .4), (dry('click', 1.6), .004, .2)), 96)
+    write('click-4', mix(.35, (dry('rim2', .9), 0, .4), (dry('claves', 2, .006), .002, .2)), 96)
+    # Two contacts, as in a real switch: the second higher going on, lower going off.
+    write('switch-on', mix(.4, (dry('click', .9), 0, .35), (dry('claves', 1.5, .012), .055, .4)), 96)
+    write('switch-off', mix(.4, (dry('claves', 1.3, .012), 0, .35), (dry('click', .7), .055, .4)), 96)
+    write('confirm', mix(.6, (dry('drum', .6, .05), 0, .5), (dry('click'), 0, .3), (dry('claves', 1.2, .02), .07, .35)), 96)
+    write('denied', mix(.5, (dry('drum', .8, .03), 0, .45), (dry('drum', .7, .03), .1, .45)), 96)
+    write('note', mix(1.2, (fade_out(begin(tap['bar']), .35), 0, .5), (dry('click'), 0, .12)), 96)
 
 
 # --- The orchestra ------------------------------------------------------------
@@ -257,4 +283,3 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(4) as pool: list(pool.map(lambda kv: fetch(kv[0], *kv[1]), SOURCES.items()))
     sounds()
     json.dump({n: instrument(n) for n in INSTRUMENTS}, open(f'{OUT}/orchestra.json', 'w'))
-    json.dump(CREDITS, open(f'{OUT}/credits.json', 'w'), indent=2)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { airAt, airRush, engineMix, heard, insideCone, nextDelay, sideStrain, throughHull, transonicShake, voiceLevel } from '../hearing'
+import { airAt, airRush, engineMix, heard, insideCone, nextDelay, sideStrain, throughHull, transonicShake, voiceLevel, servoSpeeds } from '../hearing'
 
 describe('hearing', () => {
   it('arrives late and dull from far away', () => {
@@ -74,5 +74,15 @@ describe('hearing', () => {
 
   it('never plays backwards', () => {
     expect(nextDelay(5, 0, -5000, 0.1)).toBeGreaterThan(4.9)
+  })
+})
+
+describe('servoSpeeds', () => {
+  it('goes by how fast each one turns, either way, and is still when it only holds', () => {
+    const speeds = servoSpeeds([['fin', 0], ['engine', 0, 0], ['held', 0.1]], [['fin', -0.013], ['engine', 0.3, 0.4], ['held', 0.1001], ['new', 1]], 0.1)
+    expect(speeds.get('fin')).toBeCloseTo(0.5)
+    expect(speeds.get('engine')).toBe(1)
+    expect(speeds.get('held')).toBe(0)
+    expect(speeds.get('new')).toBe(0)
   })
 })

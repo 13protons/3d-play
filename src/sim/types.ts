@@ -233,6 +233,8 @@ export type VehicleWorkerOutbound =
       airMeasured?: boolean
       /** Radians each fin is turned by, by part. */
       finAngles?: [instanceId: string, angle: number][]
+      /** Radians each firing engine is swung by about the body's X and Y, by part. */
+      gimbalAngles?: [instanceId: string, angles: [number, number]][]
       /** Center of pressure (body frame) — debug, for the stability arm. */
       centerOfPressure?: [number, number, number]
       /** Body-frame point the firing stage's engines push at together. */

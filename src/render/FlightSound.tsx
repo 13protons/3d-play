@@ -3,7 +3,7 @@ import { useThree } from '@react-three/fiber'
 import { Quaternion, Vector3 } from 'three'
 import { crash, decouple, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
-import { airRush, sideStrain } from '../audio/hearing'
+import { airRush, servoSpeeds, sideStrain, type ServoAngles } from '../audio/hearing'
 import { Mixer, type Vec3 } from '../audio/mixer'
 import type { PartInstance } from '../sim/types'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
@@ -24,6 +24,8 @@ function strainOn({ aeroForceWorld, mass }: VehicleControlMeta, turn: Quaternion
   return sideStrain(new Vector3(...aeroForceWorld).projectOnPlane(nose).length(), mass)
 }
 
+const servoAngles = ({ finAngles = [], gimbalAngles = [] }: VehicleControlMeta): ServoAngles => [...finAngles, ...gimbalAngles.map(([id, [x, y]]) => [id, x, y] as const)]
+
 /** The parts still on the craft, placed from its centre of mass. */
 function soundParts(model: VehicleModel | undefined, controls: VehicleControlMeta): SoundPart[] {
   if (!model?.parts) return ONE_BODY
@@ -36,8 +38,9 @@ function soundParts(model: VehicleModel | undefined, controls: VehicleControlMet
     if (!part.active || !def || !transform) return []
     const [x, y, z] = transform.position
     const at: Vec3 = [x - cx, y - cy, z - cz]
+    const servo = def.modules.some((m) => m.kind === 'fin' && m.steerRange) ? 'servo-fin' : def.modules.some((m) => m.kind === 'engine' && m.gimbalRange) ? 'servo-engine' : undefined
     const thrust = part.stage === controls.currentStage ? def.modules.reduce((sum, m) => sum + (m.kind === 'engine' ? m.maxThrust : 0), 0) : 0
-    return [{ id: part.instanceId, at, mass: def.dryMass, thrust, drag: def.dragArea ?? 0, radius: def.render?.radius ?? 1, parent: part.parentInstanceId ?? undefined }]
+    return [{ id: part.instanceId, at, mass: def.dryMass, thrust, drag: def.dragArea ?? 0, radius: def.render?.radius ?? 1, parent: part.parentInstanceId ?? undefined, servo }]
   })
 }
 
@@ -65,6 +68,8 @@ export function FlightSound({ paused }: { paused: boolean }) {
     let knownParts: PartInstance[] | undefined
     let sounding: SoundPart[] = []
     let last = performance.now()
+    let turning = new Map<string, number>()
+    let readAt = last
     const forward = new Vector3()
     const up = new Vector3()
     const turn = new Quaternion()
@@ -94,6 +99,10 @@ export function FlightSound({ paused }: { paused: boolean }) {
         sounding = left
         knownParts = model?.parts
       }
+      if (before && controls !== before) {
+        turning = servoSpeeds(servoAngles(before), servoAngles(controls), (now - readAt) / 1000)
+        readAt = now
+      }
       const steady = store.warpRate <= FASTEST_HEARD_WARP
       // An empty tank is silent whatever the throttle says.
       const burning = steady && controls.surfaceState !== 'crashed' && controls.currentThrust !== 0
@@ -106,6 +115,7 @@ export function FlightSound({ paused }: { paused: boolean }) {
           mach: controls.mach,
           heading: controls.airDirection,
           strain: strainOn(controls, turn),
+          turning: steady ? turning : undefined,
         },
         { centre: [0, 0, 0], turn, ears },
         dt,

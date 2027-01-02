@@ -172,6 +172,7 @@ function emitControls(): void {
     aeroForceWorld: airLoads && shouldEmitAeroForce(airLoads.forceWorld) ? airLoads.forceWorld : undefined,
     ...(airLoads && airLoads.diagnostics.density > 0 && airReadings(airLoads)),
     finAngles: structure?.turnedFins.map((angle, i): [string, number] => [structure!.fins[i].instanceId, angle]),
+    gimbalAngles: structure?.swungEngines,
     currentStage: structure?.currentStage,
     canStage: structure?.canStage(),
     stages: structure?.stageSummaries(),

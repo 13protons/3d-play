@@ -4,7 +4,7 @@ import { useCameraStore } from '../state/camera'
 import { useFlybyStore } from '../state/flyby'
 import { useManeuverStore } from '../state/maneuver'
 import { useGraphicsStore } from '../state/graphics'
-import { useSoundStore } from '../state/sound'
+import { useSoundStore, VOLUMES } from '../state/sound'
 import { useModeStore } from '../state/mode'
 import { useAutopilotStore } from '../state/autopilot'
 import { useInputStore } from '../state/input'
@@ -27,6 +27,7 @@ import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity } from '../sim/vehicle/thrust'
 import { ClockTrouble } from './ClockTrouble'
+import { playInterface } from './interfaceSounds'
 import { ManeuverPanel } from './ManeuverPanel'
 import { NavballCluster } from './Navball'
 import { computeForceLoadRatio } from './navballInstrumentMath'
@@ -195,7 +196,10 @@ function VolumeButton() {
   const volume = useSoundStore((s) => s.volume)
   const cycleVolume = useSoundStore((s) => s.cycleVolume)
   return (
-    <button onClick={cycleVolume} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
+    <button data-sound="none" onClick={() => {
+      cycleVolume()
+      playInterface('note', VOLUMES.length - 1 - VOLUMES.indexOf(useSoundStore.getState().volume))
+    }} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
       Sound: {volume === 0 ? 'Off' : `${volume * 100}%`}
     </button>
   )
@@ -220,7 +224,7 @@ function DebugMenu() {
 
   return (
     <div style={{ position: 'relative', display: 'inline-block', pointerEvents: 'auto' }}>
-      <button onClick={() => setOpen((v) => !v)} style={controlStyle(open)}>
+      <button aria-expanded={open} onClick={() => setOpen((v) => !v)} style={controlStyle(open)}>
         ☰ Debug
       </button>
       {open && (
@@ -264,13 +268,13 @@ function DebugMenu() {
           <button onClick={toggleView} style={controlStyle(false)}>
             View: {activeView.toUpperCase()}
           </button>
-          <button onClick={toggleRotationAxes} style={controlStyle(showRotationAxes)}>
+          <button aria-pressed={showRotationAxes} onClick={toggleRotationAxes} style={controlStyle(showRotationAxes)}>
             Flight Debug: {showRotationAxes ? 'On' : 'Off'}
           </button>
-          <button onClick={toggleAttitudeDiagnostics} style={controlStyle(showAttitudeDiagnostics)}>
+          <button aria-pressed={showAttitudeDiagnostics} onClick={toggleAttitudeDiagnostics} style={controlStyle(showAttitudeDiagnostics)}>
             Attitude Diag: {showAttitudeDiagnostics ? 'On' : 'Off'}
           </button>
-          <button onClick={togglePerfLogging} style={controlStyle(perfLogging)}>
+          <button aria-pressed={perfLogging} onClick={togglePerfLogging} style={controlStyle(perfLogging)}>
             Perf Log: {perfLogging ? 'On' : 'Off'}
           </button>
           <button onClick={cycleResolution} style={controlStyle(false)}>
@@ -640,6 +644,7 @@ function FlightDebugPanel({ control }: { control: VehicleControlMeta }) {
 function StageButton({ enabled }: { enabled: boolean }) {
   return (
     <button
+      data-sound="confirm"
       onClick={() => {
         if (!enabled) return
         useInputStore.getState().push({ type: 'stage', simTime: useTrajectoriesStore.getState().getSimTime() })

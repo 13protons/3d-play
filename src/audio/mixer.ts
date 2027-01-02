@@ -94,11 +94,12 @@ export class Mixer {
     }
   }
 
-  once(buffer: AudioBuffer, into: AudioNode, volume = 1) {
+  once(buffer: AudioBuffer, into: AudioNode, volume = 1, rate = 1) {
     const gain = this.context.createGain()
     gain.gain.value = volume
     const source = this.context.createBufferSource()
     source.buffer = buffer
+    source.playbackRate.value = rate
     source.connect(gain).connect(into)
     source.onended = () => gain.disconnect()
     source.start()

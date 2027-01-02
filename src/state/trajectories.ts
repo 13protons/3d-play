@@ -45,6 +45,8 @@ export interface VehicleControlMeta {
   airMeasured?: boolean
   /** Radians each fin is turned by, by part. */
   finAngles?: [instanceId: string, angle: number][]
+  /** Radians each firing engine is swung by about the body's X and Y, by part. */
+  gimbalAngles?: [instanceId: string, angles: [number, number]][]
 }
 
 /**

@@ -15,6 +15,8 @@ export interface SoundPart {
   radius: number
   /** The part this one is attached to. */
   parent?: string
+  /** The recording of the motor that turns it, if it steers. */
+  servo?: 'servo-fin' | 'servo-engine'
 }
 
 /** One noise of many, `after` seconds from now. */

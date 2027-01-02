@@ -8,11 +8,12 @@ import { loadScene } from './state/scenarioStorage';
 import { resolveScene } from './data/sceneDraft';
 import { MainMenu } from './ui/MainMenu';
 import { ClockTrouble } from './ui/ClockTrouble';
+import { Credits } from './ui/Credits';
 import { HudTestPage } from './ui/HudTestPage';
 import { Flight } from './modes/Flight';
 import { SceneList } from './modes/SceneList';
 import { SceneEditor } from './modes/SceneEditor';
-import { editorPath, isKnownScenarioId, mainPath, missionPath, spikeEarthPath, spikeDawnPath, spikeAtmospherePath, spikePartsPath, spikeAudioPath, testHudPath } from './appRoutes';
+import { creditsPath, editorPath, isKnownScenarioId, mainPath, missionPath, spikeEarthPath, spikeDawnPath, spikeAtmospherePath, spikePartsPath, spikeAudioPath, testHudPath } from './appRoutes';
 
 // Lazy so the TSL spike deps stay out of the main flight bundle.
 const EarthSpikePage = lazy(() => import('./spike/EarthSpike').then((m) => ({ default: m.EarthSpikePage })));
@@ -36,6 +37,10 @@ export default function App() {
       <Route
         path={mainPath}
         element={<MainRoute />}
+      />
+      <Route
+        path={creditsPath}
+        element={<Credits />}
       />
       <Route
         path={testHudPath}

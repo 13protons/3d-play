@@ -1,5 +1,6 @@
 export const mainPath = '/main';
 export const editorPath = '/editor';
+export const creditsPath = '/credits';
 export const testHudPath = '/_test/hud';
 
 export function editorScenePath(sceneId: string): string {
@@ -46,6 +47,7 @@ export const mainMenuLinks = [
   { label: 'Atmosphere Spike', path: spikeAtmospherePath },
   { label: 'Parts Sandbox', path: spikePartsPath },
   { label: 'Listening Room', path: spikeAudioPath },
+  { label: 'Credits', path: creditsPath },
 ] as const;
 
 export type ScenarioId = (typeof scenarios)[number]['id'];

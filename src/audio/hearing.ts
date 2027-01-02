@@ -110,3 +110,19 @@ export function nextDelay(current: number, actual: number, approach: number, dt:
   const error = actual - moved
   return Math.max(0, moved + Math.sign(error) * Math.min(Math.abs(error), CATCH_UP * dt))
 }
+
+/** Radians per second at which a servo sounds flat out. */
+const FAST_SERVO = 0.26
+/** Share of that below which it only holds still against the load. */
+const SLOWEST_SERVO = 0.04
+
+/** How fast each part's servo turned between two readings `seconds` apart, 0–1. */
+export function servoSpeeds(before: ServoAngles, after: ServoAngles, seconds: number): Map<string, number> {
+  const old = new Map(before.map(([id, ...angles]) => [id, angles]))
+  return new Map(after.map(([id, x, y = 0]) => {
+    const [fromX, fromY = 0] = old.get(id) ?? [x, y]
+    const speed = seconds > 0 ? Math.hypot(x - fromX, y - fromY) / seconds / FAST_SERVO : 0
+    return [id, speed < SLOWEST_SERVO ? 0 : Math.min(1, speed)]
+  }))
+}
+export type ServoAngles = readonly (readonly [id: string, x: number, y?: number])[]

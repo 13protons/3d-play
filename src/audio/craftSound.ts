@@ -13,6 +13,9 @@ const MOST_PLACES = 9
 const ENGINE_REACH = 300
 const AIR_REACH = 60
 const HIT_REACH = 120
+const SERVO_REACH = 60
+/** Servos turning flat out: clear over a throttled engine, a hint under a full one. */
+const SERVO_LOUDNESS: Record<string, number> = { 'servo-fin': 1.5, 'servo-engine': 0.7 }
 /** Played the moment they are needed, so fetched ahead. */
 const HITS = ['staging-bolts', 'staging-clamp', 'staging-heavy', 'hull-creak', 'touchdown', 'crash', 'debris', 'break-1', 'break-2', 'break-3', 'sonic-boom']
 /** Air thinner than this carries no boom worth hearing. */
@@ -32,6 +35,8 @@ export interface CraftState {
   heading?: Vec3
   /** How hard the air pushes it aside, 0–1. */
   strain?: number
+  /** How fast the servo of each part turns, 0–1, by part. */
+  turning?: ReadonlyMap<string, number>
   hull?: number
   engine?: string
   airSound?: string
@@ -46,6 +51,7 @@ interface Options {
 
 /** A part that sounds all the time. */
 interface Emitter {
+  id: string
   at: Vec3
   /** Its part of the whole craft's loudness. */
   share: number
@@ -77,6 +83,7 @@ export class CraftSound {
   private readonly knock: BiquadFilterNode
   private engines: Emitter[] = []
   private airs: Emitter[] = []
+  private servos: Emitter[] = []
   private readonly hits = new Set<{ at: Vec3; panner: PannerNode }>()
   private centre = new Vector3()
   private readonly turn = new Quaternion()
@@ -124,23 +131,24 @@ export class CraftSound {
   }
 
   static async load(mixer: Mixer, { engines = [DEFAULT_ENGINE], airs = [DEFAULT_AIR], longestDelay = 1 }: Options = {}): Promise<CraftSound> {
-    const names = [...engines, 'engine-body', 'engine-deep', 'engine-far', ...airs, 'buffet', ...HITS]
+    const names = [...engines, 'engine-body', 'engine-deep', 'engine-far', ...airs, 'buffet', 'servo-fin', 'servo-engine', ...HITS]
     const buffers = await Promise.all(names.map(async (name) => [name, await mixer.load(name)] as const))
     return new CraftSound(mixer, new Map(buffers), engines, airs, longestDelay)
   }
 
   /** Call when the craft gains or loses parts, or other engines take over. */
   setParts(parts: readonly SoundPart[]) {
-    for (const old of [...this.engines, ...this.airs]) this.retire(old)
+    for (const old of [...this.engines, ...this.airs, ...this.servos]) this.retire(old)
     this.engines = loudest(parts, (p) => p.thrust).map(({ part, share }, i) => this.emitter(part, share, i, this.engineFiles, ENGINE_REACH, this.longestDelay))
     for (const { loops } of this.engines) for (const name of ['engine-deep', 'engine-body']) loops.get(name)!.gain.connect(this.rumble)
     this.airs = loudest(parts, (p) => p.drag).map(({ part, share }, i) => this.emitter(part, share, i, this.airFiles, AIR_REACH, 1))
-    for (const { loops } of this.airs) for (const { gain } of loops.values()) gain.connect(this.knock)
+    this.servos = loudest(parts, (p) => (p.servo ? 1 : 0)).map(({ part, share }, i) => this.emitter(part, share, i, [part.servo!], SERVO_REACH, 1))
+    for (const { loops } of [...this.airs, ...this.servos]) for (const { gain } of loops.values()) gain.connect(this.knock)
   }
 
   /** Call every frame, with places in metres. */
   update(craft: CraftState, at: { centre: Vec3; turn: Quaternion; ears: Vec3 }, dt: number) {
-    const { power, air, rush, carried, mach = 0, heading = [0, 0, 0], strain = 0, hull = 0.5, engine = DEFAULT_ENGINE, airSound = DEFAULT_AIR } = craft
+    const { power, air, rush, carried, mach = 0, heading = [0, 0, 0], strain = 0, turning, hull = 0.5, engine = DEFAULT_ENGINE, airSound = DEFAULT_AIR } = craft
     this.centre.set(...at.centre)
     this.turn.copy(at.turn)
     this.ears = at.ears
@@ -163,6 +171,15 @@ export class CraftSound {
       // The pressure that makes the rush already counts how thin the air is.
       this.move(emitter, 1, dt)
       for (const [name, { gain }] of emitter.loops) this.mixer.glide(gain.gain, name === airSound ? rush * (1 + strain) * emitter.share : 0, 0.08)
+    }
+    for (const emitter of this.servos) {
+      this.move(emitter, air, dt)
+      const speed = turning?.get(emitter.id) ?? 0
+      for (const [name, { gain, source }] of emitter.loops) {
+        this.mixer.glide(gain.gain, SERVO_LOUDNESS[name] * Math.sqrt(speed) * emitter.share, 0.03)
+        // A motor sings higher the faster it runs.
+        this.mixer.glide(source.playbackRate, emitter.pitch * (0.7 + 0.4 * speed), 0.05)
+      }
     }
     for (const hit of this.hits) this.aim(hit)
     const outside = heard(0, air).gain * this.reaching(this.centre)
@@ -264,7 +281,7 @@ export class CraftSound {
     const sound = new PlacedSound(this.mixer, reach, longestDelay)
     // Each starts elsewhere in the recording: copies in step would sound like one, only louder.
     const loops = new Map(files.map((name) => [name, this.mixer.loop(this.buffers.get(name)!, sound.input, i * 3.7)]))
-    return { at: part.at, share, pitch: 1 + 0.012 * (((i * 2) % 5) - (i > 0 ? 2 : 0)), sound, loops }
+    return { id: part.id, at: part.at, share, pitch: 1 + 0.012 * (((i * 2) % 5) - (i > 0 ? 2 : 0)), sound, loops }
   }
 
   private retire({ sound, loops }: Emitter) {

@@ -28,6 +28,7 @@ export function MainMenu({ onLaunch }: MainMenuProps) {
         {scenarios.map((scenario) => (
           <button
             key={scenario.id}
+            data-sound="confirm"
             onClick={() => onLaunch(scenario.id)}
             style={{
               padding: '12px 32px',
