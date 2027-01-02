@@ -2,10 +2,10 @@ import { mat3FromQuaternion, mat3MulVec, vec3Add } from '../sim/vehicle/mat3'
 import type { VehicleControlMeta } from '../state/trajectories'
 
 const G = 9.80665
-/** About a pixel per g on a screen 1080 pixels high. */
-const RADIANS_PER_G = 0.0009
+/** About half a pixel per g on a screen 1080 pixels high. */
+const RADIANS_PER_G = 0.0004
 /** Rattling on the spot is enough; a wreck must not throw the view about. */
-const MOST_G = 12
+const MOST_G = 6
 
 /** What the crew feels, in g: every push but gravity. Nothing on the ground. */
 export function feltG({ surfaceState, heldUp, mass, thrustBody = [0, 0, 0], aeroForceWorld = [0, 0, 0], orientation }: Pick<VehicleControlMeta, 'surfaceState' | 'heldUp' | 'mass' | 'thrustBody' | 'aeroForceWorld' | 'orientation'>): number {
