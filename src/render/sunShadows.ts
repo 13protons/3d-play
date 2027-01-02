@@ -28,6 +28,9 @@ function sunShadow(layer: number, texels: number) {
   light.shadow.camera.layers.set(layer)
   light.shadow.intensity = 0
   light.shadow.autoUpdate = false
+  // The first picture replaces the texture, and parts that don't move would keep the old one and stop all drawing. So
+  // take one in the first frame, before any part has it.
+  light.shadow.needsUpdate = true
   Object.assign(light.shadow, { filterNode: softEdge })
   return { light, node: shadow(light) as unknown as Node<'float'> }
 }
