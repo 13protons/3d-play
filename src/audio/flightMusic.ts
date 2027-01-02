@@ -2,8 +2,10 @@
 export interface FlightMoment {
   surface: 'flying' | 'landed' | 'crashed'
   bodyId: string
-  /** The orbit closes and clears the body's ground and air all the way round. */
+  /** The orbit closes and stays off the ground all the way round. */
   orbiting: boolean
+  /** It will within `ARRIVING` seconds, if the engine keeps burning. */
+  arriving: boolean
   /** Far enough out that the body is no longer what the flight is about. */
   away: boolean
   burning: boolean
@@ -27,8 +29,8 @@ interface Cue {
 /** What each situation sounds like. One that is not here is silent. */
 export const CUES: Record<Situation, Cue> = {
   liftoff: { file: 'affirmations.mp3', after: 0, fadeIn: 6, clears: 4 },
-  reachedOrbit: { file: 'clair-de-lune.mid', after: 2, fadeIn: 0, clears: 4 },
-  orbit: { file: 'gymnopedie-1.mid', after: 2, fadeIn: 0, clears: 4, again: 120 },
+  reachedOrbit: { file: 'clair-de-lune.mid', after: 0, fadeIn: 0, clears: 1 },
+  orbit: { file: 'gymnopedie-1.mid', after: 0, fadeIn: 0, clears: 4, again: 120 },
   coast: { file: 'drift.mid', after: 2, fadeIn: 6, clears: 4, again: 120 },
   approach: { file: 'affirmations.mp3', after: 0, fadeIn: 6, clears: 4 },
   landed: { file: 'bach-prelude-1.mid', after: 2, fadeIn: 0, clears: 2 },
@@ -41,6 +43,8 @@ const LIFTOFF = 7
 const FLIGHT = 20
 /** Coasting this long settles what comes next, so a short burn changes nothing. */
 const SETTLED = 5
+/** The launch music fades over this long, to be gone at the moment of orbit. */
+export const ARRIVING = 4
 /** Final approach: this close to the ground, in seconds. */
 const APPROACH = 120
 
@@ -70,7 +74,7 @@ export class MusicDirector {
     const next = this.next(flight, dt)
     if (next !== this.situation) {
       this.situation = next
-      const clears = next ? CUES[next].clears : 4
+      const clears = next ? CUES[next].clears : ARRIVING
       if (this.sounding) action.stop = clears
       this.wait = next && CUES[next].after + (this.sounding ? clears : 0)
       this.sounding = false
@@ -116,18 +120,20 @@ export class MusicDirector {
       this.launching = false
       return 'liftoff'
     }
+    // The first orbit round a body is heard the moment it is reached, even in the middle of a burn.
+    if (this.orbited !== flight.bodyId && !flight.away) {
+      if (flight.orbiting) {
+        this.orbited = flight.bodyId
+        // A mission that begins in orbit hasn't earned the moment.
+        return first ? 'orbit' : 'reachedOrbit'
+      }
+      if (flight.arriving) return null
+    }
     const unfinished = this.sounding || this.wait !== null
     if (flight.secondsToGround < APPROACH && !(situation === 'liftoff' && unfinished)) return 'approach'
     const settled = this.settled >= SETTLED || first
     if (settled && flight.away) return situation === 'reachedOrbit' && unfinished ? situation : 'coast'
-    if (settled && flight.orbiting) {
-      const arrived = this.orbited !== flight.bodyId
-      this.orbited = flight.bodyId
-      // A mission that begins in orbit hasn't earned the moment.
-      if (first) return 'orbit'
-      if (arrived) return 'reachedOrbit'
-      return situation === 'reachedOrbit' ? situation : 'orbit'
-    }
+    if (settled && flight.orbiting) return situation === 'reachedOrbit' ? situation : 'orbit'
     // Coming down from orbit, its music ends and leaves the quiet before the approach.
     if (this.unsafe >= SETTLED && (situation === 'orbit' || situation === 'reachedOrbit')) return null
     return situation

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CUES, MusicDirector, fallTime, type FlightMoment } from '../flightMusic'
 
-const pad: FlightMoment = { surface: 'landed', bodyId: 'earth', orbiting: false, away: false, burning: false, secondsToGround: Infinity }
+const pad: FlightMoment = { surface: 'landed', bodyId: 'earth', orbiting: false, arriving: false, away: false, burning: false, secondsToGround: Infinity }
 const climb: FlightMoment = { ...pad, surface: 'flying', burning: true }
 const orbit: FlightMoment = { ...pad, surface: 'flying', orbiting: true }
 const coast: FlightMoment = { ...pad, surface: 'flying', away: true }
@@ -33,11 +33,16 @@ describe('flight music', () => {
   })
 
   it('follows a flight from the pad to orbit', () => {
-    expect(fly([[pad, 30], [climb, 300, 'ends'], [climb, 60], [orbit, 210, 'ends'], [orbit, 130]])).toEqual(['37 affirmations', '397 clair-de-lune', '720 gymnopedie-1'])
+    expect(fly([[pad, 30], [climb, 300, 'ends'], [climb, 60], [orbit, 210, 'ends'], [orbit, 130]])).toEqual(['37 affirmations', '390 clair-de-lune', '720 gymnopedie-1'])
   })
 
-  it('fades the launch music for an early orbit', () => {
-    expect(fly([[pad, 1], [climb, 100], [orbit, 20]])).toEqual(['8 affirmations', '106 stop', '112 clair-de-lune'])
+  it('fades the launch music just before orbit, and starts the next the moment it is reached, mid-burn', () => {
+    const arriving = { ...climb, arriving: true }
+    expect(fly([[pad, 1], [climb, 100], [arriving, 4], [{ ...orbit, burning: true }, 20], [orbit, 20]])).toEqual(['8 affirmations', '101 stop', '105 clair-de-lune'])
+  })
+
+  it('clears quickly for an orbit nobody saw coming', () => {
+    expect(fly([[pad, 1], [climb, 100], [orbit, 20]])).toEqual(['8 affirmations', '101 stop', '102 clair-de-lune'])
   })
 
   it('stays silent on the pad, and when the craft only settles there', () => {
@@ -45,29 +50,29 @@ describe('flight music', () => {
   })
 
   it('starts with the background music in a mission that begins in space', () => {
-    expect(fly([[orbit, 10]])).toEqual(['2 gymnopedie-1'])
+    expect(fly([[orbit, 10]])).toEqual(['0 gymnopedie-1'])
     expect(fly([[coast, 10]])).toEqual(['2 drift'])
   })
 
   it('keeps playing through a burn', () => {
-    expect(fly([[orbit, 30], [{ ...orbit, burning: true }, 60], [orbit, 30]])).toEqual(['2 gymnopedie-1'])
+    expect(fly([[orbit, 30], [{ ...orbit, burning: true }, 60], [orbit, 30]])).toEqual(['0 gymnopedie-1'])
   })
 
   it('celebrates an orbit round each new body, once', () => {
     const moon = { ...orbit, bodyId: 'moon' }
     expect(fly([[orbit, 30], [coast, 30], [moon, 220, 'ends'], [{ ...moon, burning: true }, 10], [moon, 130]])).toEqual([
-      '2 gymnopedie-1', '30 stop', '36 drift', '60 stop', '66 clair-de-lune', '400 gymnopedie-1',
+      '0 gymnopedie-1', '30 stop', '36 drift', '60 stop', '61 clair-de-lune', '400 gymnopedie-1',
     ])
   })
 
   it('lets the orbit piece finish before the coast', () => {
-    expect(fly([[pad, 1], [climb, 300, 'ends'], [orbit, 20], [coast, 50, 'ends'], [coast, 10]])).toEqual(['8 affirmations', '308 clair-de-lune', '373 drift'])
+    expect(fly([[pad, 1], [climb, 300, 'ends'], [orbit, 20], [coast, 50, 'ends'], [coast, 10]])).toEqual(['8 affirmations', '301 clair-de-lune', '373 drift'])
   })
 
   it('goes quiet on the way down, then plays the approach and the landing', () => {
     const descent = { ...climb, burning: false, secondsToGround: 900 }
     expect(fly([[orbit, 30], [descent, 60], [falling, 60], [climb, 60], [landed, 30]])).toEqual([
-      '2 gymnopedie-1', '35 stop', '90 affirmations', '210 stop', '214 bach-prelude-1',
+      '0 gymnopedie-1', '35 stop', '90 affirmations', '210 stop', '214 bach-prelude-1',
     ])
   })
 
