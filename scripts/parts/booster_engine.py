@@ -158,9 +158,8 @@ def plumbing():
         ring(.16, 0, .018, 'steel', .025, Matrix.Translation((1.02, -.66, z)), 40)
     flange(Matrix.Translation((1.02, -.66, -1.66)), .12, count=12)
     flange(Matrix.Translation((1.02, -.66, -2.36)), .12, count=12)
-    pipe([(1.02, -.66, -2.28), (1.02, -.66, -3.0), (1.07, -.7, -3.5), (1.07, -.7, -4.08)], .12, 'hot_steel', .5, 28)
-    ring(.115, 0, .012, 'hot_steel', .03, Matrix.Translation((1.07, -.7, -4.08)), 32)
-    turned([(.113, -.6), (.113, 0)], 'sooty_tubes', Matrix.Translation((1.07, -.7, -3.48)), 28)
+    rod((1.02, -.66, -2.28), (1.02, -.66, -3.55), .12, 'hot_steel', 28)
+    turned([(.12, -.001), (.002, -.001)], 'sooty_tubes', Matrix.Translation((1.02, -.66, -3.55)), 28)
 
 
 def steering():
