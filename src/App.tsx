@@ -236,7 +236,8 @@ function FlightLaunch({ id, prepare }: { id: string; prepare: Prepare }) {
   if (failed) return <NotFound title='Flight failed to load' detail={`Could not load ${id}.`} />;
   return (
     <>
-      {scene !== 'loading' && <Flight />}
+      {/* Mounted to load, but its buttons are not to be reached yet. */}
+      {scene !== 'loading' && <div style={{ display: 'contents' }} inert={scene !== 'ready'}><Flight /></div>}
       {scene !== 'ready' && <LoadingMission scenarioId={id} />}
     </>
   );
