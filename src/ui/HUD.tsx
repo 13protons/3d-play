@@ -19,10 +19,8 @@ import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
 import { TooltipOverlay } from './Tooltip'
 import { COLORS } from '../render/flightDebugColors'
-import type { BodyMeta, VehicleControlMeta } from '../state/trajectories'
-import { groundUnder } from '../state/terrain'
-import { toBodyFixed } from '../sim/terrain/bodyFrame'
-import { heightAt } from '../sim/terrain/tile'
+import type { VehicleControlMeta } from '../state/trajectories'
+import { groundHeightBelow } from '../state/flightMoment'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
 import { computeFlightReadout, flightTelemetryRows } from './flightReadout'
 import { burnTimeForDeltaV, deltaVBudget, exhaustVelocity } from '../sim/vehicle/thrust'
@@ -110,6 +108,7 @@ export function HUD() {
       <div style={{ marginTop: 12 }}>
         <DebugMenu />
         <VolumeButton />
+        <MusicButton />
       </div>
 
       {showKeyboardShortcuts && (
@@ -205,6 +204,16 @@ function VolumeButton() {
   )
 }
 
+function MusicButton() {
+  const music = useSoundStore((s) => s.music)
+  const toggleMusic = useSoundStore((s) => s.toggleMusic)
+  return (
+    <button data-sound={music ? 'off' : 'on'} aria-pressed={music} onClick={toggleMusic} style={{ ...controlStyle(false), marginLeft: 6, pointerEvents: 'auto' }}>
+      Music: {music ? 'On' : 'Off'}
+    </button>
+  )
+}
+
 function DebugMenu() {
   const [open, setOpen] = useState(false)
   const bodies = useTrajectoriesStore((s) => s.bodies)
@@ -284,13 +293,6 @@ function DebugMenu() {
       )}
     </div>
   )
-}
-
-/** Height of the ground straight below, from the finest tile held now; null without one. */
-function groundHeightBelow(body: BodyMeta, relativePosition: [number, number, number], simTime: number): number | null {
-  const direction = toBodyFixed(relativePosition, body, simTime)
-  const tile = groundUnder(body.id, direction)
-  return tile ? heightAt(tile, direction) : null
 }
 
 /**

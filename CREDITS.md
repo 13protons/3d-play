@@ -17,6 +17,9 @@ NASA and the other people and agencies named here do not endorse this game.
 - Ascent and Drift were written for this game.
 - Claude Debussy, Clair de lune (1905): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=1778), public domain. The opening 50 bars, with loudness, tempo and pedal added.
 - Erik Satie, Gymnopédie No. 1 (1888): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=37), public domain. Loudness, tempo and pedal added, with low strings and organ the second time.
+- Johann Sebastian Bach, Prelude in C, BWV 846 (1722): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=5), public domain. Loudness, tempo and pedal added.
+- Frédéric Chopin, Prelude in E minor, Op. 28 No. 4 (1839): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=921), public domain. Loudness, tempo and pedal added.
+- Ludwig van Beethoven, Symphony No. 7, second movement (1812): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=595), public domain. Arranged for the instruments here, with loudness added.
 
 ## Sky and worlds
 

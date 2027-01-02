@@ -7,6 +7,7 @@ import type { OrbitControls as Orbit } from 'three-stdlib'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { Mixer, PlacedSound } from '../audio/mixer'
 import { Orchestra, VOICES, type Voice } from '../audio/orchestra'
+import { Recording } from '../audio/player'
 import { crash, separate, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
 import { creditsPath } from '../appRoutes'
@@ -114,6 +115,11 @@ function partsWith(engines: number): SoundPart[] {
 class Stage {
   readonly mixer: Mixer
   readonly orchestra: Orchestra
+  readonly recording: Recording
+  /** Whichever of the two plays the chosen piece. */
+  tune: Orchestra | Recording
+  /** Asked to play, even while a piece is still loading. */
+  private playing = false
   private readonly craft: CraftSound
   private readonly placed = new Map<number, PlacedSound>()
   private engineCount = 0
@@ -123,6 +129,8 @@ class Stage {
   private constructor(mixer: Mixer, orchestra: Orchestra, craft: CraftSound) {
     this.mixer = mixer
     this.orchestra = orchestra
+    this.recording = new Recording(mixer)
+    this.tune = orchestra
     this.craft = craft
   }
 
@@ -131,11 +139,12 @@ class Stage {
       Orchestra.load(mixer),
       CraftSound.load(mixer, { engines: Object.values(ENGINES), airs: Object.values(AIRS), longestDelay: 60 }),
     ])
+    orchestra.setScore(await fetch('/audio/ascent.mid').then((r) => r.arrayBuffer()))
     return new Stage(mixer, orchestra, craft)
   }
 
   /** Call every frame with where everything is; y is the height above the ground. */
-  update(s: Settings, at: { centre: Vec3; turn: THREE.Quaternion; ears: Vec3; placed: (id: number) => Vec3 | undefined }, dt: number) {
+  update(s: Settings, music: boolean, at: { centre: Vec3; turn: THREE.Quaternion; ears: Vec3; placed: (id: number) => Vec3 | undefined }, dt: number) {
     const around = airAt(at.ears[1])
     if (s.engines !== this.engineCount) {
       this.engineCount = s.engines
@@ -165,7 +174,21 @@ class Stage {
       if (where) spot.update(where, at.ears, around, dt)
       spot.falloff = s.falloff
     }
-    this.orchestra.setIntensity(s.intensity, s.throttle)
+    this.orchestra.setIntensity(s.intensity)
+    this.mixer.blend(s.throttle, music)
+  }
+
+  play(on: boolean) {
+    this.playing = on
+    if (on) this.tune.play()
+    else this.tune.stop()
+  }
+
+  setTune(tune: Orchestra | Recording, score?: ArrayBuffer) {
+    this.tune.stop()
+    this.tune = tune
+    if (score) this.orchestra.setScore(score)
+    if (this.playing) tune.play()
   }
 
   place(id: number, file: string) {
@@ -204,6 +227,7 @@ function Part({ id, y }: { id: string; y: number }) {
 
 interface SceneProps {
   stage: Stage | null
+  music: boolean
   flight: Flight
   onReadout: (text: string) => void
   placed: Placed[]
@@ -212,7 +236,7 @@ interface SceneProps {
   onMoved: (id: number, at: Placed['at']) => void
 }
 
-function Scene({ stage, flight, onReadout, placed, chosen, onChoose, onMoved }: SceneProps) {
+function Scene({ stage, music, flight, onReadout, placed, chosen, onChoose, onMoved }: SceneProps) {
   const rocket = useRef<THREE.Group>(null)
   const plume = useRef<THREE.Group>(null)
   const orbit = useRef<Orbit>(null)
@@ -267,7 +291,7 @@ function Scene({ stage, flight, onReadout, placed, chosen, onChoose, onMoved }: 
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion)
     stage.mixer.listen(ears, forward.toArray(), up.toArray())
     const placedAt = (id: number) => spots.current.get(id)?.position.toArray()
-    stage.update(s, { centre: body.position.toArray(), turn: body.quaternion, ears, placed: placedAt }, dt)
+    stage.update(s, music, { centre: body.position.toArray(), turn: body.quaternion, ears, placed: placedAt }, dt)
   })
 
   return (
@@ -341,10 +365,13 @@ const button: React.CSSProperties = { padding: '6px 10px', background: '#1d2430'
 /** All but Ascent bring players in and out themselves, so every voice is let in. */
 const PIECES = [
   { name: 'Ascent', file: 'ascent.mid', follows: true },
-  { name: 'Affirmations', file: 'affirmations.ogg', follows: false },
+  { name: 'Affirmations', file: 'affirmations.mp3', follows: false },
+  { name: 'Beethoven, Allegretto', file: 'allegretto.mid', follows: false },
   { name: 'Drift', file: 'drift.mid', follows: false },
   { name: 'Clair de lune', file: 'clair-de-lune.mid', follows: false },
   { name: 'Gymnopédie No. 1', file: 'gymnopedie-1.mid', follows: false },
+  { name: 'Landed: Bach, Prelude in C', file: 'bach-prelude-1.mid', follows: false },
+  { name: 'Crashed: Chopin, Prelude in E minor', file: 'chopin-prelude-4.mid', follows: false },
 ]
 
 export function AudioSpikePage() {
@@ -371,7 +398,7 @@ export function AudioSpikePage() {
     }
   }, [])
 
-  useEffect(() => () => stage?.orchestra.stop(), [stage])
+  useEffect(() => () => stage?.tune.stop(), [stage])
 
   useEffect(() => {
     if (!stage || !guiHost.current) return
@@ -421,8 +448,7 @@ export function AudioSpikePage() {
 
   function toggleMusic() {
     if (!stage) return
-    if (music) stage.orchestra.stop()
-    else stage.orchestra.play()
+    stage.play(!music)
     setMusic(!music)
   }
 
@@ -430,18 +456,21 @@ export function AudioSpikePage() {
   function launch(ride: boolean) {
     flight.begin('launch', ride)
     if (!stage || !music) return
-    stage.orchestra.stop()
-    stage.orchestra.play()
+    stage.tune.stop()
+    stage.tune.play()
   }
 
   async function choosePiece({ name, file, follows }: (typeof PIECES)[number]) {
     if (!stage) return
     try {
-      const response = await fetch(`/audio/${file}`)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const bytes = await response.arrayBuffer()
-      if (file.endsWith('.mid')) stage.orchestra.setScore(bytes)
-      else await stage.orchestra.setRecording(bytes)
+      if (file.endsWith('.mid')) {
+        const response = await fetch(`/audio/${file}`)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        stage.setTune(stage.orchestra, await response.arrayBuffer())
+      } else {
+        stage.recording.open(file)
+        stage.setTune(stage.recording)
+      }
       flight.settings.follow = follows
       if (!follows) flight.settings.intensity = 1
       setScoreName(name)
@@ -454,7 +483,7 @@ export function AudioSpikePage() {
   async function openScore(file: File | undefined) {
     if (!stage || !file) return
     try {
-      stage.orchestra.setScore(await file.arrayBuffer())
+      stage.setTune(stage.orchestra, await file.arrayBuffer())
       setScoreName(file.name)
       setStatus('')
     } catch {
@@ -481,6 +510,7 @@ export function AudioSpikePage() {
       <Canvas camera={{ position: [60, 3, 110], near: 0.5, far: 300000, fov: 50 }} gl={makeWebGPURenderer({ logarithmicDepthBuffer: true })}>
         <Scene
           stage={stage}
+          music={music}
           flight={flight}
           onReadout={(text) => {
             if (readout.current) readout.current.textContent = text

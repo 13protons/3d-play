@@ -1,13 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { useThree } from '@react-three/fiber'
 import { Quaternion, Vector3 } from 'three'
 import { crash, decouple, type SoundPart } from '../audio/breakup'
-import { CraftSound } from '../audio/craftSound'
 import { airRush, servoSpeeds, sideStrain, type ServoAngles } from '../audio/hearing'
-import { Mixer, type Vec3 } from '../audio/mixer'
+import type { Vec3 } from '../audio/mixer'
 import type { PartInstance } from '../sim/types'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
-import { useSoundStore } from '../state/sound'
+import { MusicDirector } from '../audio/flightMusic'
+import { audio } from '../audio/service'
+import { flightMoment } from '../state/flightMoment'
 import { useTrajectoriesStore, type VehicleControlMeta } from '../state/trajectories'
 import { useVehicleStore, type VehicleModel } from '../state/vehicle'
 
@@ -47,22 +48,13 @@ function soundParts(model: VehicleModel | undefined, controls: VehicleControlMet
 /** Plays the craft's sounds, heard from the vehicle view's camera. Lives inside that canvas. */
 export function FlightSound({ paused }: { paused: boolean }) {
   const camera = useThree((s) => s.camera)
-  const mixerRef = useRef<Mixer | null>(null)
-  const volume = useSoundStore((s) => s.volume)
 
   useEffect(() => {
-    const mixer = new Mixer()
-    mixerRef.current = mixer
-    // Room for music beside a full roar.
-    mixer.effects.gain.value = 0.8
-    let craft: CraftSound | undefined
-    let closed = false
-    CraftSound.load(mixer).then(
-      (loaded) => (craft = loaded),
-      (error) => {
-        if (!closed) console.error('Flight sounds did not load', error)
-      },
-    )
+    const { music } = audio()
+    const craft = audio().craft()
+    const director = new MusicDirector()
+    music.onEnded = () => director.ended()
+    let heardAt = audio().time
 
     let before: VehicleControlMeta | undefined
     let knownParts: PartInstance[] | undefined
@@ -78,16 +70,26 @@ export function FlightSound({ paused }: { paused: boolean }) {
       request = requestAnimationFrame(loop)
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now
+      // By the audio clock, which stands still while the game is paused.
+      const heard = audio().time - heardAt
+      heardAt += heard
+      const moment = flightMoment()
+      if (moment && heard > 0) {
+        const { stop, start } = director.step(moment, heard)
+        if (stop !== undefined) music.stop(stop)
+        if (start) music.play(start.file, start.fadeIn)
+      }
+
       const store = useTrajectoriesStore.getState()
       const vehicle = Object.values(store.vehicles)[0]
       const controls = vehicle && store.vehicleControls[vehicle.id]
-      if (!craft || !controls) return
+      if (!controls) return
 
       // The craft sits at the origin of this view, in metres.
       const ears = camera.position.toArray()
       camera.getWorldDirection(forward)
       up.set(0, 1, 0).applyQuaternion(camera.quaternion)
-      mixer.listen(ears, forward.toArray(), up.toArray())
+      audio().listen(ears, forward.toArray(), up.toArray())
       turn.set(...controls.orientation)
 
       const model = useVehicleStore.getState().models[vehicle.id]
@@ -106,9 +108,11 @@ export function FlightSound({ paused }: { paused: boolean }) {
       const steady = store.warpRate <= FASTEST_HEARD_WARP
       // An empty tank is silent whatever the throttle says.
       const burning = steady && controls.surfaceState !== 'crashed' && controls.currentThrust !== 0
+      const power = burning ? controls.throttle : 0
+      audio().blend(power)
       craft.update(
         {
-          power: burning ? controls.throttle : 0,
+          power,
           air: controls.pressureRatio ?? 0,
           rush: steady ? airRush(controls.dynamicPressure ?? 0) : 0,
           carried: true,
@@ -129,34 +133,18 @@ export function FlightSound({ paused }: { paused: boolean }) {
       before = controls
     })
 
-    // Browsers keep a page silent until the player does something.
-    const wake = () => {
-      if (!pausedRef.current) void mixer.context.resume()
-    }
-    window.addEventListener('pointerdown', wake)
-    window.addEventListener('keydown', wake)
     return () => {
-      closed = true
       cancelAnimationFrame(request)
-      window.removeEventListener('pointerdown', wake)
-      window.removeEventListener('keydown', wake)
-      mixerRef.current = null
-      void mixer.context.close()
+      craft.remove()
+      music.onEnded = null
+      music.stop(0.5)
     }
   }, [camera])
 
-  const pausedRef = useRef(paused)
   useEffect(() => {
-    pausedRef.current = paused
-    const context = mixerRef.current?.context
-    if (paused) void context?.suspend()
-    else void context?.resume()
+    audio().setPaused(paused)
+    return () => audio().setPaused(false)
   }, [paused])
-
-  useEffect(() => {
-    const mixer = mixerRef.current
-    if (mixer) mixer.glide(mixer.output.gain, volume)
-  }, [volume])
 
   return null
 }

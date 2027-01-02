@@ -18,6 +18,10 @@ export class Mixer {
   readonly context = new AudioContext()
   readonly effects = this.context.createGain()
   readonly music = this.context.createGain()
+  /** Where players connect. Fades a whole piece in and out. */
+  readonly tune = this.context.createGain()
+  /** The music as a whole, raised when there is a roar to be heard over. */
+  private readonly swell = this.context.createGain()
   readonly output = this.context.createGain()
   /** Dips the middle of the effects, where tunes live, so a roar and music can share the air. */
   private readonly room = this.context.createBiquadFilter()
@@ -35,7 +39,7 @@ export class Mixer {
     this.room.frequency.value = 350
     this.room.Q.value = 0.5
     this.effects.connect(this.room).connect(this.output)
-    this.music.connect(this.output)
+    this.tune.connect(this.swell).connect(this.music).connect(this.output)
     this.output.connect(limiter).connect(this.context.destination)
   }
 
@@ -52,9 +56,13 @@ export class Mixer {
     return file
   }
 
-  /** @param amount 0 leaves the effects alone, 1 gives music the most room */
-  makeRoom(amount: number) {
-    this.glide(this.room.gain, -8 * amount, 0.8)
+  /**
+   * Music rises above a roar, and the roar makes room for it.
+   * @param roar engine power, 0–1
+   */
+  blend(roar: number, playing: boolean) {
+    this.glide(this.swell.gain, 1 + 1.2 * roar, 0.8)
+    this.glide(this.room.gain, playing ? -8 * roar : 0, 0.8)
   }
 
   glide(param: AudioParam, value: number, seconds = GLIDE) {

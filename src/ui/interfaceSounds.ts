@@ -1,5 +1,4 @@
-import { Mixer } from '../audio/mixer'
-import { useSoundStore } from '../state/sound'
+import { audio } from '../audio/service'
 
 const SOUNDS = {
   press: ['click-1', 'click-2', 'click-3', 'click-4'],
@@ -37,31 +36,20 @@ export function soundFor(target: Element): { sound: InterfaceSound; step: number
   return { sound: state === null ? 'press' : state === 'true' ? 'off' : 'on', step: 0 }
 }
 
-let mixer: Mixer | undefined
+let started = false
 
 /** Does nothing until `startInterfaceSounds`. `step` picks the note of the scale. */
 export function playInterface(sound: InterfaceSound, step = 0) {
-  const into = mixer
-  if (!into) return
+  if (!started) return
   const files = SOUNDS[sound]
-  const rate = sound === 'note' ? noteRate(step) : 0.96 + 0.08 * Math.random()
-  into.load(files[Math.floor(Math.random() * files.length)]).then(
-    (buffer) => into.once(buffer, into.effects, LOUDNESS, rate),
-    (error) => console.error('Interface sound did not load', error),
-  )
+  audio().press(files[Math.floor(Math.random() * files.length)], LOUDNESS, sound === 'note' ? noteRate(step) : 0.96 + 0.08 * Math.random())
 }
 
-/** Gives every button in the app its sound. These keep playing while a flight, which has its own mixer, is paused. */
+/** Gives every button in the app its sound. */
 export function startInterfaceSounds() {
-  if (mixer || typeof AudioContext === 'undefined') return
-  const started = (mixer = new Mixer())
-  for (const file of Object.values(SOUNDS).flat()) started.load(file).catch(() => {})
-  started.output.gain.value = useSoundStore.getState().volume
-  useSoundStore.subscribe(({ volume }) => started.glide(started.output.gain, volume))
-  // Browsers keep a page silent until the player does something.
-  const wake = () => void started.context.resume()
-  window.addEventListener('pointerdown', wake)
-  window.addEventListener('keydown', wake)
+  if (started || typeof AudioContext === 'undefined') return
+  started = true
+  audio().prepare(Object.values(SOUNDS).flat())
   // Before the click is handled, as that may change the button or take it away.
   document.addEventListener('click', ({ target }) => {
     const found = target instanceof Element && soundFor(target)

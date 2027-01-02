@@ -1,4 +1,4 @@
-// Writes the two classical pieces: notes from Mutopia, given the loudness, breath
+// Writes the classical pieces: notes from Mutopia, given the loudness, breath
 // and pedal that the notes alone lack.
 //   node scripts/audio/shapePiano.mjs
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -7,13 +7,16 @@ import midi from '@tonejs/midi'
 /**
  * @param shape [bar, beats a minute, loudness], with smooth change between
  * @param order source bars in the order played, as [first, last]
+ * @param pickup beats before the first full bar
+ * @param pedalEvery beats between changes of pedal; left out, it changes with the bass
  * @param weigh how much a note stands out, given those sounding with it, lowest first
  */
-function perform({ name, from, to, beats, order, shape, weigh, accompany }) {
+function perform({ name, from, to, beats, order, shape, weigh, accompany, pickup = 0, pedalEvery }) {
   const source = new midi.Midi(readFileSync(`scripts/audio/${from}`))
   const { ppq } = source.header
   const BAR = beats * ppq
   const THIRD = BAR / 3
+  const lead = pickup && BAR - pickup * ppq
   const played = order.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, i) => first + i))
   const BARS = played.length
 
@@ -32,11 +35,13 @@ function perform({ name, from, to, beats, order, shape, weigh, accompany }) {
   const piano = out.addTrack()
   piano.name = 'piano'
 
-  const all = source.tracks.flatMap((track) => track.notes.map((n) => ({ midi: n.midi, ticks: n.ticks, long: n.durationTicks })))
+  const all = source.tracks.flatMap((track, hand) => track.notes.map((n) => ({ hand, midi: n.midi, ticks: n.ticks + lead, long: n.durationTicks })))
   const notes = played.flatMap((bar, i) => all.filter((n) => Math.floor(n.ticks / BAR) === bar - 1).map((n) => ({ ...n, ticks: n.ticks + (i + 1 - bar) * BAR })))
   const together = Map.groupBy(notes, (n) => n.ticks)
   // The pedal changes with the bass: on any third of a bar where a low note sounds anew.
-  const pedals = [...new Set([...notes.filter((n) => n.midi < 58 && n.ticks % THIRD === 0 && (beats !== 3 || n.ticks % BAR === 0)).map((n) => n.ticks), ...Array.from({ length: BARS + 1 }, (_, i) => i * BAR)])].sort((a, b) => a - b)
+  const pedals = pedalEvery
+    ? Array.from({ length: (BARS * beats) / pedalEvery + 1 }, (_, i) => i * pedalEvery * ppq)
+    : [...new Set([...notes.filter((n) => n.midi < 58 && n.ticks % THIRD === 0 && (beats !== 3 || n.ticks % BAR === 0)).map((n) => n.ticks), ...Array.from({ length: BARS + 1 }, (_, i) => i * BAR)])].sort((a, b) => a - b)
 
   for (const [ticks, chord] of [...together].sort(([a], [b]) => a - b)) {
     const { loud, tempo } = shapeAt(ticks)
@@ -44,11 +49,13 @@ function perform({ name, from, to, beats, order, shape, weigh, accompany }) {
     const second = ppq * (tempo / 60)
     chord.forEach((n, i) => {
       const pedalUp = pedals.find((p) => p > ticks) ?? BARS * BAR
+      // Striking a string again ends its last note; without this, repeated chords would pile up.
+      const again = pedalEvery && notes.find((m) => m.midi === n.midi && m.ticks > ticks)?.ticks
       piano.addNote({
         midi: n.midi,
         // Big chords open from the bottom, as hands do.
         ticks: Math.round(ticks + (chord.length > 3 ? i * 0.012 * second : 0)),
-        durationTicks: Math.min(Math.max(n.long, pedalUp - ticks), BARS * BAR - ticks),
+        durationTicks: Math.min(Math.max(n.long, pedalUp - ticks), (again || BARS * BAR) - ticks),
         velocity: Math.min(1, loud * weigh(n, chord, ppq) * (ticks % BAR === 0 ? 1.05 : 1)),
       })
     })
@@ -100,4 +107,38 @@ perform({
       for (const n of inner) cellos.addNote({ midi: n.midi, ticks: bar * BAR, durationTicks: BAR, velocity: loud * 0.6 })
     }
   },
+})
+
+perform({
+  name: 'Prelude in C, BWV 846',
+  from: 'bach-prelude-1-mutopia-5.mid',
+  to: 'bach-prelude-1.mid',
+  beats: 4,
+  order: [[1, 35]],
+  pedalEvery: 4,
+  shape: [
+    [1, 62, 0.32], [3, 67, 0.34], [5, 69, 0.4], [7, 69, 0.38], [11, 66, 0.34], [12, 69, 0.38], [15, 70, 0.42], [19, 64, 0.34],
+    [20, 68, 0.38], [22, 70, 0.46], [24, 71, 0.48], [28, 72, 0.56], [30, 71, 0.56], [32, 66, 0.46], [33, 62, 0.4], [34, 54, 0.34],
+    [34.7, 42, 0.28], [35, 40, 0.3], [36, 40, 0.26],
+  ],
+  // An even ripple: the bass holds it up and the top of each figure glints.
+  weigh: (n) => (n.hand === 1 ? 1 : n.midi > 71 ? 0.95 : 0.8),
+})
+
+perform({
+  name: 'Prelude in E minor, Op. 28 No. 4',
+  from: 'chopin-prelude-4-mutopia-921.mid',
+  to: 'chopin-prelude-4.mid',
+  beats: 4,
+  pickup: 1,
+  order: [[1, 26]],
+  pedalEvery: 2,
+  shape: [
+    // The bar before the first note is hurried through.
+    [1, 600, 0.3], [1.6, 600, 0.3], [1.65, 44, 0.32], [2, 52, 0.34], [6, 54, 0.36], [10, 53, 0.33], [12, 50, 0.32], [13, 44, 0.36],
+    [14, 52, 0.36], [16, 56, 0.44], [17, 62, 0.56], [18.5, 64, 0.66], [20, 54, 0.44], [22, 50, 0.32], [23.5, 42, 0.26], [24, 38, 0.24],
+    [25, 38, 0.22], [26, 34, 0.2], [27, 34, 0.18],
+  ],
+  // The sinking chords stay far below the tune.
+  weigh: (n) => (n.hand === 0 ? 1.4 : n.long > 384 ? 1 : 0.62),
 })

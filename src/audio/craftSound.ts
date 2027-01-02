@@ -259,6 +259,13 @@ export class CraftSound {
     }
   }
 
+  remove() {
+    this.setParts([])
+    this.shake.stop()
+    this.hull.disconnect()
+    for (const { panner } of this.hits) panner.disconnect()
+  }
+
   private place(at: Vec3) {
     return new Vector3(...at).applyQuaternion(this.turn).add(this.centre)
   }

@@ -18,7 +18,7 @@ A rough version of each comes before more depth on any one, and all of them shar
 - [x] **Water that looks like water:** sun, ripples, movement, depth.
 - [x] **Aerodynamics.** Forces measured from the craft's shape, and fins (`src/sim/aero`)
 - [ ] **Live aerodynamics of craft that players design from parts.**
-- [ ] **Audio:** spatial sound effects, and music. Flight has effects, heard part by part (`src/audio/craftSound.ts`); sounds and music can be tried in the Listening Room (`/_spike/audio`). Left: music in flight (Affirmations for launch, streamed and not unpacked whole, and mixed as in the Listening Room: it blends with the engine at first and is revealed past Mach 1, Clair de lune and Gymnopédie No. 1 once in orbit, Drift between worlds; something for tension is still missing). Sources are credited in `CREDITS.md`, shown at `/credits`.
+- [ ] **Audio:** spatial sound effects, and music. Flight has both, through one service (`src/audio/service.ts`) that takes requests at any time and plays them when it can. `src/audio/flightMusic.ts` decides what plays when; sounds and music can be tried in the Listening Room (`/_spike/audio`). Left: volume sliders (with the menu refactor), more pieces for orbit and coasting, ground operations, and a cinematic opening with its own music. Sources are credited in `CREDITS.md`, shown at `/credits`.
 - [ ] **Menu and mission UI refactor.**
 - Parked until then: [`Earth terrain`](earth-terrain-followups-2026-12-31.md)
 

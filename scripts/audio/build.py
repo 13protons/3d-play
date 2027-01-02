@@ -214,6 +214,8 @@ INSTRUMENTS = {
     'spiccato': ('Strings/Cello Section/spic', 'spic_{}_v2_RR1.wav', every('C1 E1 G1 B1 D2 F2 A2 C3 E3 G3 B3 D4 F4'), 1.2, False),
     'bass': ('Strings/Solo Contrabass/SusVib', 'BKCtbss_SusVib_{}_v1_rr1.wav', every('F#0 A#0 D1 F#1 A1 C#2 E2'), 4, True),
     'horn': ('Brass/F Horn/sus', 'MOHorn_sus_{}.wav', every('G1_v2_1 A#1_v2_1 D2_v2_1 F2_v2_1 A2_v2_1 C3_v2_1 D4_v1_1 F4_v1_1'), 5, True),
+    'flute': ('Woodwinds/Flute/susvib', 'LDFlute_susvib_{}_v1_1.wav', every('C3 E3 A3 C4 E4 A4 C5 E5 A5 C6'), 4, True),
+    'clarinet': ('Woodwinds/Clarinet/susLong', 'DCClar_susLong_{}_v2_rr1_sum.wav', every('D2 F2 A#2 D3 F3 A#3 D4 F4 A#4 D5 F#5'), 4, True),
     'harp': ('Strings/Harp', 'KSHarp_{}_mf.wav', every('D2 A2 E3 B3 F4 C5 G5 D6'), 4, False),
     'piano': ('Keys/Upright Piano', 'Player_dyn2_rr1_{}.wav', every('002 004 006 008 010 012 014 016 018 020 022 024 026 028 030 032 034 036'), 5, False),
     'organ': ('Keys/Organ/Quiet', 'NT5_PedalQuiet_{}_rr1.wav', every('064 067 070 073 076 079 082 085 088 091 094'), 5, True),

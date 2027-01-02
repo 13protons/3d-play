@@ -1,0 +1,97 @@
+import { existsSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { CUES, MusicDirector, fallTime, type FlightMoment } from '../flightMusic'
+
+const pad: FlightMoment = { surface: 'landed', bodyId: 'earth', orbiting: false, away: false, burning: false, secondsToGround: Infinity }
+const climb: FlightMoment = { ...pad, surface: 'flying', burning: true }
+const orbit: FlightMoment = { ...pad, surface: 'flying', orbiting: true }
+const coast: FlightMoment = { ...pad, surface: 'flying', away: true }
+const falling: FlightMoment = { ...climb, secondsToGround: 60 }
+const landed = pad
+const crashed: FlightMoment = { ...pad, surface: 'crashed' }
+
+/** Flies each leg for its seconds and tells what started and stopped, and when. A piece ends when a leg says so. */
+function fly(legs: [FlightMoment, number, 'ends'?][]) {
+  const director = new MusicDirector()
+  const log: string[] = []
+  let now = 0
+  for (const [moment, seconds, ends] of legs) {
+    for (let t = 0; t < seconds; t += 0.25) {
+      now += 0.25
+      const { stop, start } = director.step(moment, 0.25)
+      if (stop !== undefined) log.push(`${Math.round(now)} stop`)
+      if (start) log.push(`${Math.round(now)} ${start.file.split('.')[0]}`)
+    }
+    if (ends) director.ended()
+  }
+  return log
+}
+
+describe('flight music', () => {
+  it('has a file for every cue', () => {
+    for (const { file } of Object.values(CUES)) expect(existsSync(`public/audio/${file}`), file).toBe(true)
+  })
+
+  it('follows a flight from the pad to orbit', () => {
+    expect(fly([[pad, 30], [climb, 300, 'ends'], [climb, 60], [orbit, 210, 'ends'], [orbit, 130]])).toEqual(['37 affirmations', '397 clair-de-lune', '720 gymnopedie-1'])
+  })
+
+  it('fades the launch music for an early orbit', () => {
+    expect(fly([[pad, 1], [climb, 100], [orbit, 20]])).toEqual(['8 affirmations', '106 stop', '112 clair-de-lune'])
+  })
+
+  it('stays silent on the pad, and when the craft only settles there', () => {
+    expect(fly([[{ ...climb, burning: false }, 1], [pad, 5], [climb, 2], [pad, 200]])).toEqual([])
+  })
+
+  it('starts with the background music in a mission that begins in space', () => {
+    expect(fly([[orbit, 10]])).toEqual(['2 gymnopedie-1'])
+    expect(fly([[coast, 10]])).toEqual(['2 drift'])
+  })
+
+  it('keeps playing through a burn', () => {
+    expect(fly([[orbit, 30], [{ ...orbit, burning: true }, 60], [orbit, 30]])).toEqual(['2 gymnopedie-1'])
+  })
+
+  it('celebrates an orbit round each new body, once', () => {
+    const moon = { ...orbit, bodyId: 'moon' }
+    expect(fly([[orbit, 30], [coast, 30], [moon, 220, 'ends'], [{ ...moon, burning: true }, 10], [moon, 130]])).toEqual([
+      '2 gymnopedie-1', '30 stop', '36 drift', '60 stop', '66 clair-de-lune', '400 gymnopedie-1',
+    ])
+  })
+
+  it('lets the orbit piece finish before the coast', () => {
+    expect(fly([[pad, 1], [climb, 300, 'ends'], [orbit, 20], [coast, 50, 'ends'], [coast, 10]])).toEqual(['8 affirmations', '308 clair-de-lune', '373 drift'])
+  })
+
+  it('goes quiet on the way down, then plays the approach and the landing', () => {
+    const descent = { ...climb, burning: false, secondsToGround: 900 }
+    expect(fly([[orbit, 30], [descent, 60], [falling, 60], [climb, 60], [landed, 30]])).toEqual([
+      '2 gymnopedie-1', '35 stop', '90 affirmations', '210 stop', '214 bach-prelude-1',
+    ])
+  })
+
+  it('does not start the landing over when the craft bounces', () => {
+    expect(fly([[orbit, 30], [falling, 60], [landed, 1], [falling, 2], [landed, 10]]).filter((line) => line.includes('bach'))).toHaveLength(1)
+  })
+
+  it('does not start the launch music over when a launch is aborted', () => {
+    expect(fly([[pad, 1], [climb, 40], [falling, 40], [landed, 10]])).toEqual(['8 affirmations', '81 stop', '85 bach-prelude-1'])
+  })
+
+  it('cuts dead for a crash', () => {
+    expect(fly([[pad, 1], [climb, 40], [crashed, 60]])).toEqual(['8 affirmations', '41 stop', '45 chopin-prelude-4'])
+  })
+})
+
+describe('fallTime', () => {
+  it('matches a fall on the Moon', () => {
+    // 1.62 m/s² from 1000 m at rest: 35 s.
+    expect(fallTime(1000, 1e-9, 0, 1_737_400, 4.9028e12)).toBeCloseTo(35.1, 0)
+  })
+
+  it('is far longer for a craft nearly in orbit', () => {
+    expect(fallTime(15_000, 5, 1670, 1_752_400, 4.9028e12)).toBeGreaterThan(500)
+    expect(fallTime(15_000, -5, 0, 1_752_400, 4.9028e12)).toBe(Infinity)
+  })
+})
