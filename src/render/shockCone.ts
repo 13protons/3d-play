@@ -12,7 +12,7 @@ const CONE = 0.7
 
 const ramp = (from: number, to: number, x: number) => Math.min(1, Math.max(0, (x - from) / (to - from)))
 
-/** Where a craft stops getting wider, from the nose down: metres along it, and the radius there. */
+/** Where a craft stops getting wider, from the nose down, but for its very tail: metres along it, and the radius there. */
 export function shoulders(parts: readonly { position: Vec3; render: PartRender }[]): { z: number; radius: number }[] {
   const found: { z: number; radius: number }[] = []
   let widest = 0
@@ -22,9 +22,11 @@ export function shoulders(parts: readonly { position: Vec3; render: PartRender }
     const { radius = 1 } = render
     if (radius <= widest * 1.1) continue
     widest = radius
-    found.push({ z: position[2] - half(render), radius })
+    // A cone is widest at its lower end.
+    found.push({ z: position[2] + (render.shape === 'cone' ? -1 : 1) * half(render), radius })
   }
-  return found
+  const tail = Math.min(...stacked.map(({ position, render }) => position[2] - half(render)))
+  return found.filter(({ z }) => z > tail + 0.1)
 }
 
 /**

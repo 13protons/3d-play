@@ -6,7 +6,9 @@ const part = (z: number, radius: number, length: number, shape: 'cone' | 'cylind
 
 it('puts a cloud at each place where a craft stops widening', () => {
   const craft = [part(-8, 1.5, 15), part(8, 0.95, 3, 'cone'), part(5, 0.95, 2.5), part(2, 1.5, 2.5), part(-14, 3, 2, 'box', 2)]
-  expect(shoulders(craft)).toEqual([{ z: 6.5, radius: 0.95 }, { z: 0.75, radius: 1.5 }])
+  expect(shoulders(craft)).toEqual([{ z: 6.5, radius: 0.95 }, { z: 3.25, radius: 1.5 }])
+  // A pod on its own has no hull behind its shoulder.
+  expect(shoulders([part(0, 0.95, 3, 'cone')])).toEqual([])
 })
 
 it('only shows near Mach 1, in thick air, flying nose first', () => {
