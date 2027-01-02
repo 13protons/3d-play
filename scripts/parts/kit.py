@@ -5,7 +5,8 @@ length along +Z, as the game expects. Every shape is laid out for texturing in m
 all of a part gets the same sharpness.
 
 Every part is built twice: in full, and light. The game gets the light one, with the looks of the full one
-baked into its textures, so bolts, bellows, tubes and rounded edges cost it no triangles."""
+baked into its textures, so bolts, hoops, flanges, bellows and tubes cost it no triangles. A craft of 100 parts should stay near
+100,000 triangles: an engine may have some 3,000, a tank 600, small parts 300."""
 import json
 import math
 import os
@@ -25,12 +26,19 @@ def _sides(n):
     """Sides of a round shape in the light model. Shapes that fit around each other must come out alike."""
     if not light:
         return n
-    return next(few for least, few in ((64, 48), (40, 20), (28, 14), (20, 10), (14, 8), (0, 6)) if n >= least)
+    return next(few for least, few in ((64, 28), (40, 12), (24, 10), (16, 8), (12, 6), (0, 4)) if n >= least)
 
 
-def every(step, points):
-    """Some points of a smooth curve in the light model, with both ends."""
-    return [*points[:-1:step], points[-1]] if light else points
+def _plain(points, off=.028):
+    """A profile without the points that are this close, in metres, to the line between others."""
+    (r0, z0), (r1, z1) = points[0], points[-1]
+    length = math.hypot(r1 - r0, z1 - z0)
+    far, most = 0, off
+    for i, (r, z) in enumerate(points[1:-1], 1):
+        away = abs((r1 - r0) * (z0 - z) - (r0 - r) * (z1 - z0)) / length if length > 1e-6 else math.hypot(r - r0, z - z0)
+        if away > most:
+            far, most = i, away
+    return _plain(points[:far + 1], off)[:-1] + _plain(points[far:], off) if far else [points[0], points[-1]]
 
 
 def _add(verts, faces, uvs, material, at):
@@ -62,6 +70,8 @@ def _grid(rows, lengths, widths, material, at, cuts, detail):
 def turned(profile, material, at=Matrix(), sides=48, cuts=1, detail=1):
     """Spins (radius, z) points about Z. Listed downwards they face out, upwards they face in."""
     sides = _sides(sides)
+    if light:
+        profile = _plain(profile)
     rows = [[(r * math.cos(TAU * k / sides), r * math.sin(TAU * k / sides), z) for k in range(sides)] for r, z in profile]
     lengths = [0]
     for a, b in zip(profile, profile[1:]):
@@ -72,9 +82,6 @@ def turned(profile, material, at=Matrix(), sides=48, cuts=1, detail=1):
 def ring(radius, z, thickness, material, height=None, at=Matrix(), sides=64, cuts=1):
     """A hoop around a turned shape, with softened edges."""
     if light:
-        h = (height or thickness) / 2
-        rim = [(radius + thickness, z)] if thickness < .1 else [(radius + thickness, z + h * .6), (radius + thickness, z - h * .6)]
-        turned([(radius, z + h), *rim, (radius, z - h)], material, at, sides, cuts)
         return
     h, t, c = (height or thickness) / 2, thickness, min(height or thickness, thickness) * .25
     turned([(radius, z + h), (radius + t - c, z + h), (radius + t, z + h - c), (radius + t, z - h + c),
@@ -82,7 +89,7 @@ def ring(radius, z, thickness, material, height=None, at=Matrix(), sides=64, cut
 
 
 def torus(radius, thickness, material, at=Matrix(), sides=64, around=12, cuts=1):
-    around = 7 if light else around
+    around = 5 if light else around
     turned([(radius + thickness * math.cos(a), thickness * math.sin(a)) for a in
             (TAU * (.5 - i / around) for i in range(around + 1))], material, at, sides, cuts)
 
@@ -95,12 +102,15 @@ def along(start, end):
 
 def rod(start, end, radius, material, sides=12):
     length = math.dist(start, end)
-    turned([(.001, 0), (radius, 0), (radius, -length), (.001, -length)], material, along(start, end), sides)
+    # In the light model its ends are open, as they sit in other shapes.
+    ends = ([], []) if light else ([(.001, 0)], [(.001, -length)])
+    turned([*ends[0], (radius, 0), (radius, -length), *ends[1]], material, along(start, end), sides)
 
 
 def pipe(points, radius, material, bend=None, sides=16, detail=1):
     """A tube through points, rounded at each corner."""
-    sides = _sides(sides)
+    thin = light and radius < .03
+    sides = 3 if thin else _sides(sides)
     points = [Vector(p) for p in points]
     bend = bend or radius * 2.5
     path = [points[0]]
@@ -110,7 +120,10 @@ def pipe(points, radius, material, bend=None, sides=16, detail=1):
         if half > math.radians(89):
             continue
         back = min(bend / math.tan(half), (before - corner).length * .49, (after - corner).length * .49)
-        steps = max(2, math.ceil((math.pi - 2 * half) / math.radians(30 if light else 15)))
+        if thin:
+            path.append(corner)
+            continue
+        steps = max(2, math.ceil((math.pi - 2 * half) / math.radians(45 if light else 15)))
         # A parabola is as good as an arc to the eye.
         for i in range(steps + 1):
             t = i / steps
@@ -181,6 +194,8 @@ def flange(at, radius, material='steel', thickness=.025, width=.035, count=10, b
 
 
 def bellows(start, end, radius, material='steel', folds=4, depth=.022):
+    if light:
+        return
     length = math.dist(start, end)
     turned([(radius + depth * (i % 2), -length * i / (folds * 2)) for i in range(folds * 2 + 1)], material, along(start, end), 32)
 
@@ -323,11 +338,6 @@ def black(n):
     return paint(n, (.022, .022, .024), roughness=.45)
 
 
-@material
-def cable(n):
-    return n.done(n.mix(n.noise(30.), (.05, .045, .04), (.11, .10, .085)), .8, 0.)
-
-
 # --- Baking and export
 
 def _images(size):
@@ -433,7 +443,7 @@ def finish(full, ob, length, radius, texture, folder):
                 for link in shader.inputs['Normal'].links:
                     links.remove(link)  # That is in the ripples.
         scene.cycles.samples = samples
-        bpy.ops.object.bake(type=bake, margin=6, use_selected_to_active=True, cage_extrusion=.03, max_ray_distance=.07)
+        bpy.ops.object.bake(type=bake, margin=6, use_selected_to_active=True, cage_extrusion=.065, max_ray_distance=.13)
     # One picture holds shade, roughness and metal, as glTF wants it.
     pixels = {k: np.empty(texture * texture * 4, np.float32) for k in ('surface', 'shade')}
     for k, v in pixels.items():

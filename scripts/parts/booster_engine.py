@@ -3,14 +3,15 @@
 At 40 bar that thrust takes a throat 0.58 m wide; opened ten times in area, the bell ends 1.9 m wide."""
 import math
 
-from kit import (TAU, Matrix, Vector, along, bellows, bolts, box, every, flange, material, pipe, ring, rod, torus, turned,
+import kit
+from kit import (TAU, Matrix, Vector, along, bellows, bolts, box, flange, material, pipe, ring, rod, torus, turned,
                  worn_metal)
 
-LENGTH, RADIUS, TEXTURE = 4.2, 1.5, 2048
+LENGTH, RADIUS, TEXTURE = 4.2, 1.5, 1024
 THROAT, EXIT = .29, .95
 THROAT_Z, EXIT_Z = -2.12, -LENGTH
 CHAMBER, CHAMBER_Z = .42, -1.3
-TUBES = 180
+TUBES = 120
 
 
 def curve(a, corner, b, steps):
@@ -68,23 +69,20 @@ def build():
 
 
 def frame():
-    """What the tank stands on: a riveted ring, closed by a plate, and the struts that carry the thrust to it."""
+    """What the tank stands on: a ribbed ring, closed by a plate, on struts."""
     turned([(.002, -.03), (1.44, -.03), (1.44, 0), (1.47, 0), (1.47, -.3), (1.44, -.3), (1.44, -.2)], 'white', sides=96, cuts=4)
     turned([(1.44, -.2), (.002, -.2)], 'primer', sides=96, detail=.6)
     for z in (-.025, -.275):
         ring(1.465, z, .035, 'white', .05, sides=96, cuts=4)
-    for n in range(48):
+    for n in range(0 if kit.light else 48):
         a = TAU * n / 48
         box((.03, .03, .2), 'white', Matrix.Rotation(a, 4, 'Z') @ Matrix.Translation((1.475, 0, -.15)), .004)
     bolts(1.41, -.2, 48, .014, flip=True)
-    # Beams across the plate, and the block that the engine swings on.
-    for n in range(8):
-        turn = Matrix.Rotation(TAU * (n + .5) / 8, 4, 'Z')
-        box((1.2, .06, .1), 'primer', turn @ Matrix.Translation((.84, 0, -.25)))
-        rod(turn @ Vector((1.36, 0, -.28)), turn @ Vector((.2, 0, -.72)), .042, 'primer')
-        rod(turn @ Vector((1.38, 0, -.24)), turn @ Vector((1.3, 0, -.34)), .065, 'steel')
-    turned([(.002, -.2), (.3, -.2), (.3, -.26), (.16, -.34), (.16, -.62), (.26, -.66), (.26, -.78), (.14, -.84), (.002, -.84)], 'cast')
-    bolts(.27, -.26, 12, .016, flip=True)
+    # Six struts carry the thrust to it from the block that the engine swings on.
+    for n in range(6):
+        turn = Matrix.Rotation(TAU * (n + .5) / 6, 4, 'Z')
+        rod(turn @ Vector((1.34, 0, -.2)), turn @ Vector((.17, 0, -.74)), .06, 'primer', 14)
+    turned([(.002, -.6), (.2, -.62), (.25, -.67), (.25, -.79), (.15, -.85), (.15, -.96)], 'cast')
     box((.44, .12, .16), 'cast', Matrix.Translation((0, 0, -.88)), .02)
     box((.12, .44, .16), 'cast', Matrix.Translation((0, 0, -.9)), .02)
 
@@ -94,14 +92,16 @@ def chamber():
     turned([(.002, -.94), (.16, -.95), (.28, -.99), (.36, -1.06), (.39, -1.14), (.39, -1.18)], 'cast', sides=64)
     ring(.38, -1.2, .13, 'steel', .05)
     ring(.38, -1.255, .13, 'steel', .05)
+    if kit.light:  # The two flanges as one band, as `ring` leaves them out.
+        turned([(.38, -1.15), (.51, -1.175), (.51, -1.28), (.38, -1.31)], 'steel', sides=64)
     bolts(.475, -1.175, 36, .016)
     bolts(.475, -1.28, 36, .016, flip=True)
-    wall = every(2, WALL[:12]) + every(5, WALL[12:])  # Close rows at the waist, where the hoops would sink in.
-    turned(wall + [(EXIT + .012, EXIT_Z + .012), (EXIT + .012, EXIT_Z), (EXIT - .012, EXIT_Z)], 'tubes', sides=128, cuts=2)
-    turned([(r - .012, z) for r, z in reversed(wall)] + [(.002, CHAMBER_Z)], 'sooty_tubes', sides=96, cuts=2, detail=.6)
+    turned(WALL + [(EXIT + .012, EXIT_Z + .012), (EXIT + .012, EXIT_Z), (EXIT - .012, EXIT_Z)], 'tubes', sides=128, cuts=2)
+    turned([(r - .012, z) for r, z in reversed(WALL)] + [(.002, CHAMBER_Z)], 'sooty_tubes', sides=96, cuts=2, detail=.6)
     # Fuel goes in here, down the tubes, round the rim and back up.
     torus(CHAMBER + .06, .075, 'steel', Matrix.Translation((0, 0, -1.37)), around=14)
-    torus(EXIT + .005, .034, 'hot_steel', Matrix.Translation((0, 0, EXIT_Z + .036)), 128, 10, cuts=2)
+    if not kit.light:
+        torus(EXIT + .005, .034, 'hot_steel', Matrix.Translation((0, 0, EXIT_Z + .036)), 128, 10, cuts=2)
     for z in (-1.52, -1.64, -1.76, -1.88, -2.0, -2.12, -2.24, -2.4):
         ring(wall_at(z) - .006, z, .03, 'steel', .05)
     for z in (-2.6, -2.82, -3.06, -3.32, -3.6, -3.88):
@@ -128,10 +128,6 @@ def pump():
     bolts(.215, .0, 20, .012, at=shaft(-.305))
     bolts(.17, -.93, 12, .012, at=shaft(.45), flip=True)
     box((.24, .2, .3), 'cast', Matrix.Translation(SHAFT + Vector((0, .09, .05))), .03)
-    # Held to the chamber by two arms.
-    for y in (.06, -.26):
-        rod((.45, y * .6, -1.23), (.74, y, -1.23), .035, 'steel')
-        rod((.42, y * .6, -1.62), (.76, y, -1.34), .025, 'steel')
 
 
 def plumbing():
@@ -155,8 +151,6 @@ def plumbing():
     turned([(.002, .0), (.05, 0), (.08, -.03), (.08, -.2), (.1, -.22), (.1, -.25), (.08, -.27), (.08, -.36), (.05, -.42), (.05, -.5)],
            'hot_steel', along((.62, -.88, -.78), (.82, -.5, -1.14)), 32)
     bolts(.085, -.2, 10, .009, at=along((.62, -.88, -.78), (.82, -.5, -1.14)))
-    pipe([(.64, -.84, -.81), (.5, -.7, -.7), (.5, -.1, -.86), (.62, .2, -.88)], .018, 'steel', .08, 10)
-    pipe([(.68, -.8, -.84), (.94, -.74, -.72), (1.1, -.5, -.9), (1.0, -.16, -1.14)], .018, 'steel', .08, 10)
     # Spent gas: from the turbine, through the exchanger that warms the tanks' pressure gas, down beside the bell.
     pipe([t + Vector((0, -.02, 0)), (.86, -.66, -1.22), (1.02, -.66, -1.45), (1.02, -.66, -1.7)], .12, 'hot_steel', .2, 24)
     turned([(.12, 0), (.165, -.06), (.165, -.55), (.125, -.63)], 'hot_steel', Matrix.Translation((1.02, -.66, -1.68)), 40)
@@ -167,25 +161,6 @@ def plumbing():
     pipe([(1.02, -.66, -2.28), (1.02, -.66, -3.0), (1.07, -.7, -3.5), (1.07, -.7, -4.08)], .12, 'hot_steel', .5, 28)
     ring(.115, 0, .012, 'hot_steel', .03, Matrix.Translation((1.07, -.7, -4.08)), 32)
     turned([(.113, -.6), (.113, 0)], 'sooty_tubes', Matrix.Translation((1.07, -.7, -3.48)), 28)
-    for z in (-2.82, -3.6):
-        r = wall_at(z)
-        rod((r * .84, -r * .58, z), (1.0, -.64, z), .016, 'steel', 8)
-    # Small lines and a loom, strapped to the chamber on the far side.
-    for n, (turn, size) in enumerate(((2.3, .014), (2.42, .01), (2.52, .018), (3.5, .012), (3.6, .012))):
-        c, s = math.cos(turn), math.sin(turn)
-        pipe([(c * 1.1, s * 1.1, -.2), (c * 1.1, s * 1.1, -.55), (c * .62, s * .62, -.95), (c * .62, s * .62, -1.45 - n * .05), (c * .5, s * .5, -1.6 - n * .05)],
-             size, 'cable' if n in (2, 4) else 'steel', .08, 8)
-    box((.1, .3, .22), 'black', Matrix.Rotation(2.9, 4, 'Z') @ Matrix.Translation((.66, 0, -1.22)), .012)
-    for y in (-.08, .0, .08):
-        p = Matrix.Rotation(2.9, 4, 'Z')
-        pipe([p @ Vector((.66, y, -1.12)), p @ Vector((.66, y, -.9)), p @ Vector((.95, y * 1.6, -.6)), p @ Vector((.95, y * 1.6, -.2))], .014, 'cable', .08, 8)
-    # Bottle of gas that starts the turbine.
-    b = Matrix.Translation((-.25, -.85, -.72))
-    turned([(.002 + .2 * math.sin(math.pi * i / 16), .2 * math.cos(math.pi * i / 16)) for i in range(17)], 'white', b, 40)
-    ring(.196, 0, .012, 'steel', .03, b, 40)
-    pipe([(-.25, -.85, -.9), (-.25, -.85, -1.0), (.3, -.95, -1.0), (.66, -.84, -.86)], .016, 'steel', .08, 10)
-    for x in (-.14, .14):
-        rod((-.25 + x, -.85, -.68), (-.25 + x * 1.4, -.85, -.22), .016, 'steel', 8)
 
 
 def steering():
@@ -199,4 +174,3 @@ def steering():
         rod(top + way * .58, foot, .026, 'steel', 14)
         box((.13, .09, .1), 'steel', Matrix.Translation(top), .015)
         box((.28, .1, .09), 'cast', place @ Matrix.Translation((.52, 0, -1.78)), .015)
-        pipe([top + way * .08 + place @ Vector((0, .05, 0)), top + way * .1 + place @ Vector((0, .13, 0)), place @ Vector((1.15, .2, -.2))], .012, 'cable', .05, 8)
