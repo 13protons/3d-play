@@ -9,7 +9,7 @@ import riverBank from '../../../../public/data/scenarios/river-bank.json'
 import inner from '../../../../public/data/scenarios/inner-solar-system.json'
 import threeBodies from '../../../../public/data/scenarios/sun-earth-moon.json'
 import { fromBodyFixed, toBodyFixed } from '../bodyFrame'
-import { directionToFace, faceToDirection, tileAt, tileEdgeMeters } from '../cube'
+import { CUBE_FACES, directionToFace, faceToDirection, tileAt, tileEdgeMeters } from '../cube'
 import type { Vec3 } from '../cube'
 import { openGround } from '../ground'
 import type { Ground } from '../ground'
@@ -162,6 +162,16 @@ describe('ground of the invented Earth', () => {
     const [before, after] = [-1, 1].map((time) => fromBodyFixed(up, spin, time))
     const over = vehicles[0].velocity.map((value, i) => value - bodies.earth.velocity[i] - (after[i] - before[i]) / 2 * reach)
     expect(Math.hypot(...over)).toBeLessThan(0.1)
+  })
+
+  it('knows how far off every large tile is, as one that does not would never get finer', async () => {
+    const wrong: string[] = []
+    for (let lod = 2; lod <= 6; lod++) for (const face of CUBE_FACES) for (let y = 0; y < 2 ** lod; y++) for (let x = 0; x < 2 ** lod; x++) {
+      const id = { bodyId: 'earth', face, lod, x, y }
+      await ground.prepare(id, 2 * pointSpacing(RADIUS, lod))
+      if (!Number.isFinite(ground.hidden!(id, 2 * pointSpacing(RADIUS, lod)))) wrong.push(`${face} ${lod} ${x} ${y}`)
+    }
+    expect(wrong).toEqual([])
   })
 
   it('goes on without rivers when their file is damaged', async () => {

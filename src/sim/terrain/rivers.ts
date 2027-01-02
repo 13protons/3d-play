@@ -210,7 +210,8 @@ export function openRivers(bodyId: string, radius: number, seed: number, data: I
     const own = bounds.get(cellKey(id))!
     const all = bounds.get(cellKey(above))
     if (!all) {
-      bounds.set(cellKey(above), { ...own, widths: [...own.widths] })
+      // Not spread, which would fill the sizes that are missing with undefined.
+      bounds.set(cellKey(above), { ...own, widths: own.widths.slice() })
       return [above]
     }
     all.lowest = Math.min(all.lowest, own.lowest)
