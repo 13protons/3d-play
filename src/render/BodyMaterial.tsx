@@ -34,6 +34,7 @@ import type { BodyMeta } from '../state/trajectories'
 import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
 import { LOW_SUN_LIFT, DAYLIGHT } from './lighting'
+import { flameShine } from './flame'
 import { lampLight } from './padLamps'
 import { craftShadowMap, padShadowMap } from './sunShadows'
 import type { Relief } from './terrain/drawnTiles'
@@ -378,6 +379,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   }
 
   if (standing) lit = vec3(lit).add(vec3(albedo).mul(lampLight(positionWorld, vec3(own))))
+  if (relief?.finestWithin || standing) lit = vec3(lit).add(vec3(albedo).mul(flameShine(positionWorld, vec3(own))))
 
   const atmosphere = body.atmosphereRender
   if (atmosphere && rim !== 'none') {

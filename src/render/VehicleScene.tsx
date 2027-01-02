@@ -31,6 +31,7 @@ import {
 } from './lighting';
 import { lookAround, SurroundingsNode } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
+import { FLAME_COLOR, flameLight } from './flame';
 import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -322,6 +323,18 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
   );
 }
 
+/** The light of the exhaust on the craft itself, weaker than on the ground, as the engine hides most of the flame. */
+function FlameLight() {
+  const ref = useRef<PointLight>(null);
+  useFrame(() => {
+    if (!ref.current) return;
+    ref.current.layers.enableAll();
+    ref.current.position.copy(flameLight.at.value);
+    ref.current.intensity = flameLight.candela.value / 20;
+  });
+  return <pointLight ref={ref} color={FLAME_COLOR as unknown as [number, number, number]} intensity={0} />;
+}
+
 /** The launch pad's floodlights, for craft; the pad works out its own. They are always there, as their number is part of every part's shader. */
 function PadFloodlights() {
   const groupRef = useRef<Group>(null);
@@ -501,6 +514,7 @@ function VehicleSceneContent() {
         />
       )}
       <PadFloodlights />
+      <FlameLight />
       {playerVehicle &&
         visibleBodyIds.map((id) => (
           <VehicleBody
