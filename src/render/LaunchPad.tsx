@@ -7,7 +7,7 @@ import type { BodyMeta } from '../state/trajectories'
 import { BodyMaterial } from './BodyMaterial'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { RENDER_LAYERS } from './renderLayers'
-import { aimShadow, padShadowMap, stopShadow } from './sunShadows'
+import { padShadowMap, stillShadow, stopShadow } from './sunShadows'
 
 const MODEL = '/models/launch-pad.glb'
 const FAR_MODEL = '/models/launch-pad-far.glb'
@@ -22,10 +22,11 @@ const SHADOW_SEEN_WITHIN = 15_000
 export function LaunchPad({ body, up }: { body: BodyMeta; up: Vector3 }) {
   const groupRef = useRef<LOD>(null)
   const middle = useMemo(() => new Vector3(), [])
+  const aim = useMemo(() => stillShadow(), [])
   useFrame(() => {
     if (!groupRef.current) return
     middle.setFromMatrixPosition(groupRef.current.matrixWorld)
-    if (middle.length() < SHADOW_SEEN_WITHIN) aimShadow(padShadowMap, middle.addScaledVector(up, CASTERS.height), CASTERS.radius)
+    if (middle.length() < SHADOW_SEEN_WITHIN) aim(padShadowMap, middle.addScaledVector(up, CASTERS.height), CASTERS.radius, groupRef.current.matrixWorld)
     else stopShadow(padShadowMap)
   })
   useEffect(() => () => stopShadow(padShadowMap), [])

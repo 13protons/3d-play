@@ -362,7 +362,8 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     const pastRod = sunPastCraft(craft, sunDirection, sunAngularRadius)
     let past = mix(craftShadowMap.node, pastRod, positionWorld.dot(sunDirection).negate().smoothstep(TRUE_OUTLINE, ROD)).mul(padShadowMap.node)
     // What faces away from the sun shades itself, and would show the errors of a picture that it is in itself.
-    if (standing) past = past.mul(own.dot(sunDirection).smoothstep(0, 0.15))
+    // Level faces are lit as long as the sun is up.
+    if (standing) past = past.mul(own.dot(sunDirection).smoothstep(0, sunOrientation.clamp(0.001, 0.15)))
     past = mix(1, past, sunOrientation.smoothstep(0, 0.02)).toVar()
     sunlight = sunlight.mul(past)
     // 1.4 as slopes toward the sun are that bright, and no less than slopes away from it get already.

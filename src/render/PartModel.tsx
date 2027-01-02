@@ -1,6 +1,8 @@
 /** How a part looks, for the flight and for the workshop. */
 import { Suspense, useMemo } from 'react'
 import { Detailed, useGLTF } from '@react-three/drei'
+import { BackSide, Mesh } from 'three'
+import type { Material } from 'three'
 import type { PartRender } from '../sim/vehicle/parts'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './partEnvMap'
@@ -52,7 +54,11 @@ function BakedPartMesh({ meshId }: { meshId: string }) {
     // glTF carries no environment, so the baked metals arrive with envMap null.
     // Attach ours here, per loaded asset, instead of scene-wide.
     applyPartEnvMap(clone, PART_ENV_MAP, PART_ENV_MAP_INTENSITY)
-    clone.traverse((child) => { child.castShadow = child.receiveShadow = true })
+    clone.traverse((child) => {
+      child.castShadow = child.receiveShadow = true
+      // By the side away from the sun, as one-sided ones do already, so that the lit side doesn't shade itself in stripes.
+      if (child instanceof Mesh) (child.material as Material).shadowSide = BackSide
+    })
     return clone
   }, [scene])
   return <primitive object={object} />

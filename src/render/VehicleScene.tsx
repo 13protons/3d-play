@@ -35,7 +35,7 @@ import { BodyMaterial } from './BodyMaterial';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
-import { aimShadow, castersRadius, craftShadowMap, sunPastShadowMaps, towardSun } from './sunShadows';
+import { aimShadow, BESIDE, castersRadius, craftShadowMap, sunPastShadowMaps, towardSun } from './sunShadows';
 import { cameraUpLerpAlpha, turnCameraUp, surfaceCameraPosition } from './cameraSmoothing';
 import { orbitOverGround } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
@@ -422,7 +422,7 @@ function CraftBeside({ id, name }: { id: string; name: string }) {
     ref.current.visible = ref.current.position.length() < DRAWN_WITHIN;
   });
   return (
-    <group ref={ref} visible={false}>
+    <group ref={ref} visible={false} userData={{ [BESIDE]: true }}>
       <Vessel vehicleId={id} />
       <DistanceLabel name={name} />
     </group>
