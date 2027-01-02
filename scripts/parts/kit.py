@@ -454,6 +454,11 @@ def finish(full, ob, length, radius, texture, folder, far=False, reach=None, sha
         scene.cycles.samples = samples
         bpy.ops.object.bake(type=bake, margin=6, use_selected_to_active=True, cage_extrusion=.12 if far else .065,
                             max_ray_distance=.3 if far else .13)
+    # Blender goes on when the graphics card runs out of memory, and leaves the picture blank.
+    color = np.empty(texture * texture * 4, np.float32)
+    images['color'].pixels.foreach_get(color)
+    if np.ptp(color.reshape(-1, 4)[:, :3]) < .01:
+        raise RuntimeError('The color came out blank. Build it again with nothing else on the graphics card.')
     # One picture holds shade, roughness and metal, as glTF wants it.
     pixels = {k: np.empty(texture * texture * 4, np.float32) for k in ('surface', 'shade')}
     for k, v in pixels.items():

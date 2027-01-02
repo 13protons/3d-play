@@ -3,6 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { resolvePartTransforms } from '../../sim/vehicle/aggregation'
 import { holds, jointsBetween } from '../../sim/vehicle/joints'
+import { VehicleStructure } from '../../sim/vehicle/structure'
 import type { PartInstance } from '../../sim/types'
 import { PART_CATALOG, partDefsFor } from '../partCatalog'
 
@@ -38,6 +39,13 @@ describe('the parts catalogue', () => {
       expect(position).toEqual(normal.map((way) => way * half))
     }
     if (wall) expect(wall).toEqual({ radius: render!.radius, length: render!.length })
+  })
+
+  it.each(crafts)('drops the parts of %s by the same stages as its joints', (_, parts) => {
+    const craft = new VehicleStructure(structuredClone(parts), new Map(partDefsFor(parts)))
+    for (let stage = 0; craft.canStage(); stage++) {
+      expect(craft.stage()).toEqual(parts.filter((part) => part.stage === stage).map(({ instanceId }) => instanceId))
+    }
   })
 
   it.each(crafts)('joins every part of %s where it says, and flat', (_, parts) => {

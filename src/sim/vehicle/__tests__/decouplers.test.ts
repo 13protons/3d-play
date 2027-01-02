@@ -26,6 +26,15 @@ describe('decouplers', () => {
     expect(structure(parts).stage()).toEqual(['booster-engine', 'large-tank', 'interstage'])
   })
 
+  it('leave the stage to its number where they have nothing to cut', () => {
+    const parts = rocket()
+    // The joint is at the other end.
+    parts.find(({ instanceId }) => instanceId === 'upper-engine')!.parentAttachPointId = 'bottom'
+    const craft = structure(parts)
+    expect(craft.separationPush()).toBe(0)
+    expect(craft.stage()).toEqual(['booster-engine', 'large-tank', 'interstage'])
+  })
+
   it('cut the same joint when the crew is the root', () => {
     const parts = rocket()
     const ids = parts.map(({ instanceId }) => instanceId)

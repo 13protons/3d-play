@@ -139,7 +139,8 @@ export function Flight() {
       if (e.key === ' ') {
         // Fire the next stage (no-op in the worker if nothing is left to drop).
         e.preventDefault()
-        useInputStore.getState().push({ type: 'stage', simTime })
+        // A key held down must not drop one stage after another.
+        if (!e.repeat) useInputStore.getState().push({ type: 'stage', simTime })
       }
       const throttlePreset = throttlePresetForKeyDown(e)
       if (throttlePreset === 'full') {

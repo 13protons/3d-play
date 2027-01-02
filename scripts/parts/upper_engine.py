@@ -169,11 +169,11 @@ def pump():
     bolts(.125, -.32, 14, .008, at=at)
     ring(.15, -.365, .006, 'hot_steel', .04, at, 40)
     # Into the dome, and into the top of the tubes.
-    pipe([(-.1, .46, -.36), (-.13, .26, -.36), (-.05, .1, -.33)], .034, 'steel', .08)
-    pipe([(.1, .46, -.5), (.15, .3, -.54), (.07, .15, -.56)], .032, 'steel', .08)
-    # Fuel comes from the plate on its own line.
-    pipe([(.22, .54, -.06), (.22, .54, -.5), (.06, .52, -.5)], .04, 'steel', .09, 16)
-    flange(along((.22, .54, -.17), (.22, .54, -1)), .04, count=8, bolt=.008, width=.022)
+    pipe([(-.03, .49, -.36), (-.13, .26, -.36), (-.05, .1, -.33)], .034, 'steel', .08)
+    pipe([(.03, .49, -.5), (.15, .3, -.54), (.07, .15, -.56)], .032, 'steel', .08)
+    # Fuel comes from the plate on its own line, clear of the pump: closer than .07 the bake would look inside it.
+    pipe([(.27, .54, -.06), (.27, .54, -.5), (.06, .52, -.5)], .04, 'steel', .09, 16)
+    flange(along((.27, .54, -.17), (.27, .54, -1)), .04, count=8, bolt=.008, width=.022)
     # Spent gas leaves down beside the bell, turned a little outward.
     pipe([(0, .5, -.68), (0, .5, -.82), (0, .58, -.98), (0, .6, -1.5)], .06, 'hot_steel', .12, 24)
     flange(Matrix.Translation((0, .5, -.77)), .06, count=10, bolt=.008, width=.025)

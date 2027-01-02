@@ -38,6 +38,8 @@ export function Workshop({ children }: { children: ReactNode }) {
   const parents = useMemo(() => craft.map((part) => placed(part, craft)), [craft])
   const joint = useMemo(() => (held ? nearestJoint(parents, held) : null), [parents, held])
   const sticks = joint !== null && wouldStick(joint)
+  // The first part goes anywhere.
+  const canAttach = sticks || craft.length === 0
   // Where it sticks, it is shown in place while the handle stays with the pointer.
   const shown = held && sticks ? { ...held, ...joinedPose(joint, held) } : held
 
@@ -53,8 +55,8 @@ export function Workshop({ children }: { children: ReactNode }) {
   }
 
   function attach() {
-    if (!shown || !joint || !sticks) return
-    setCraft([...craft, { ...shown, joint: { parent: craft[joint.parent].id, parentPoint: joint.parentPoint.id, myPoint: joint.myPoint.id } }])
+    if (!shown || !canAttach) return
+    setCraft([...craft, { ...shown, joint: joint ? { parent: craft[joint.parent].id, parentPoint: joint.parentPoint.id, myPoint: joint.myPoint.id } : undefined }])
     setHeld(null)
   }
 
@@ -99,13 +101,14 @@ export function Workshop({ children }: { children: ReactNode }) {
             <>
               <Button active={mode === 'translate'} onClick={() => setMode('translate')}>Move</Button>
               <Button active={mode === 'rotate'} onClick={() => setMode('rotate')}>Turn</Button>
-              <Button disabled={!sticks} onClick={attach}>Attach</Button>
+              <Button disabled={!canAttach} onClick={attach}>Attach</Button>
               <Button onClick={() => setHeld(null)}>Throw away</Button>
             </>
           ) : [...PART_CATALOG.keys()].map((id) => <Button key={id} onClick={() => take(id)}>+ {id}</Button>)}
         </div>
         <div role="status" style={{ marginTop: 10, color: joint ? lit : '#cfe' }}>
           {!held ? 'Add a part, or double-click an outer one to take it off.'
+            : !craft.length ? 'Attach it to start again from this part.'
             : !joint ? `Bring one of its markers within ${REACH} m of another, or of a tank's wall.`
               : sticks ? `Sticks to the ${joint.parentPoint.id} of ${craft[joint.parent].def.id}, ${joint.width} m wide.`
                 : `Not flat: ${Math.round(joint.tilt * 180 / Math.PI)}° off the ${joint.parentPoint.id} of ${craft[joint.parent].def.id}. Turn it to within ${Math.round(CATCH_TILT * 180 / Math.PI)}°.`}

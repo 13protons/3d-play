@@ -310,10 +310,14 @@ export class VehicleStructure {
 
   /** How hard firing the current stage pushes what stays (N·s). */
   separationPush(): number {
-    return this.canStage() ? this.firingDecouplers().reduce((sum, { decoupler }) => sum + decoupler.push, 0) : 0
+    return this.canStage() && this.keptByDecouplers() ? this.firingDecouplers().reduce((sum, { decoupler }) => sum + (decoupler.push ?? 0), 0) : 0
   }
 
-  /** What stays joined to the last stage's parts once the current decouplers have cut; null if there are none. */
+  /**
+   * What stays joined to the last stage's parts once the current decouplers have cut; null if that cuts nothing off.
+   * shortcut: fuel, engines, delta-v and the air tables still go by stage number, so the numbers must match the
+   * joints. Work them out from the joints once players build their own.
+   */
   private keptByDecouplers(): Set<string> | null {
     const firing = this.firingDecouplers()
     if (firing.length === 0) return null
@@ -329,7 +333,7 @@ export class VehicleStructure {
         else if (kept.has(parentInstanceId!)) kept.add(instanceId)
       }
     }
-    return kept
+    return kept.size < active.length ? kept : null
   }
 
   /** True while a later stage exists to advance to. */
