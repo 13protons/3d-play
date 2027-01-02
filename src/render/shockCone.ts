@@ -53,8 +53,9 @@ export function buildCone() {
   const facing = varying(modelWorldMatrix.mul(vec4(outward, 0)).xyz).normalize().dot(varying(cameraPosition.sub(modelWorldMatrix.mul(vec4(place, 1)).xyz)).normalize()).abs()
 
   // Wisps drawn out along the flow, and the whole cloud coming and going.
-  const wisps = mx_noise_float(vec3(cos(around).mul(1.8), sin(around).mul(1.8), varying(s).mul(2).add(time.mul(7)))).mul(0.55).add(0.8).max(0)
-  const gusts = mx_noise_float(vec3(time.mul(2.5), cos(around).mul(0.7), sin(around).mul(0.7))).mul(0.6).add(0.9)
+  // Worked out at the corners, which are closer together than the waves of the noise: up close each pixel cost too much.
+  const wisps = varying(mx_noise_float(vec3(cos(around).mul(1.8), sin(around).mul(1.8), s.mul(2).add(time.mul(7)))).mul(0.55).add(0.8).max(0))
+  const gusts = varying(mx_noise_float(vec3(time.mul(2.5), cos(around).mul(0.7), sin(around).mul(0.7))).mul(0.6).add(0.9))
   // The back is ragged: where the wisps are thin the cloud ends sooner.
   const end = wisps.mul(0.12).add(0.8)
   const grown = varying(s).smoothstep(0, 0.6).mul(varying(s).smoothstep(end, end.add(0.08)).oneMinus().max(varying(back).greaterThan(0).select(0.12, 0))).mul(varying(back).oneMinus())

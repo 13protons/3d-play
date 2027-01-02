@@ -49,7 +49,8 @@ export function buildFlame(mouth: number) {
   const down = varying(z).add(toNearest.mul(sight.dot(axis)).div(mouth)).max(0)
   const share = varying(z).div(u.length)
   const thin = mouthShare(varying(r).max(0.01) as unknown as Node<'float'>, mouth)
-  const flicker = mx_noise_float(vec3(cos(around), sin(around), down.mul(0.25).sub(time.mul(14)))).mul(share.mul(0.9).add(0.15)).add(1)
+  // At the corners, which are closer together than the waves of the noise: up close each pixel cost too much.
+  const flicker = varying(mx_noise_float(vec3(cos(around), sin(around), z.mul(0.25).sub(time.mul(14))))).mul(share.mul(0.9).add(0.15)).add(1)
 
   const body = facing.pow(1.5).mul(share.oneMinus().max(0).pow(1.5)).mul(flicker).mul(mix(1.6, 2.6, u.air.smoothstep(0, 0.25)))
   const core = aside.div(share.oneMinus().max(0.01)).smoothstep(0, 0.75).oneMinus().mul(down.div(9).negate().exp()).mul(3)
