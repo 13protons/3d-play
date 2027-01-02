@@ -7,6 +7,7 @@ import { Box3, Quaternion, Vector3, type Group } from 'three'
 import { flyShipPath } from '../appRoutes'
 import { PART_CATALOG } from '../data/partCatalog'
 import type { Ship } from '../data/ship'
+import { addPartEnvMap } from '../render/partEnvMap'
 import { DebugMarker } from '../render/DebugMarker'
 import { PartModel } from '../render/PartModel'
 import { FIN_THICKNESS } from '../render/partMesh'
@@ -190,7 +191,7 @@ export function Workshop({ children }: { children: ReactNode }) {
   const lit = sticks ? STICKS : TILTED
   return (
     <div inert={loading} style={{ position: 'absolute', inset: 0, background: '#15171c', color: '#cfe', fontFamily: 'monospace' }}>
-      <Canvas camera={{ position: [10, -45, 6], up: [0, 0, 1], near: 0.1, far: 500, fov: 45 }} gl={makeWebGPURenderer()}>
+      <Canvas camera={{ position: [10, -45, 6], up: [0, 0, 1], near: 0.1, far: 500, fov: 45 }} gl={makeWebGPURenderer()} onCreated={addPartEnvMap}>
         <directionalLight position={[5, -5, 4]} intensity={3} />
         <ambientLight intensity={0.15} />
         {craft.map((part) => (

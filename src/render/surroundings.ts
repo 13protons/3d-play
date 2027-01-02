@@ -1,0 +1,96 @@
+/**
+ * What the craft's surfaces reflect, and the soft light that reaches them from all around: the sky with its sunset and
+ * haze, the sunlit ground, or black space. Worked out for each pixel from the picture of the sky that the air is drawn
+ * with (see atmosphere.ts), so it needs no pictures of its own. The sun is a light, which brings its own glint.
+ */
+import { Color, DataTexture, Vector3 } from 'three'
+import type { Texture } from 'three'
+import { Node } from 'three/webgpu'
+import type { NodeBuilder, TextureNode } from 'three/webgpu'
+import { PI, float, mix, texture, uniform, vec2, vec3 } from 'three/tsl'
+import type { BodyMeta } from '../state/trajectories'
+import { DAYLIGHT } from './lighting'
+import type { Vec3 } from './lighting'
+
+/** Columns and rows of the sky's picture. The upper half of the rows is sky, the lower half haze before the ground. */
+export const [SKY_W, SKY_H] = [192, 128]
+/** 1 matches the ground, whose albedo is drawn as if lit by a sun of pi; slightly over reads better. */
+export const EXPOSURE = 1.2
+
+/** Light from stars and lamps, so that a craft in the dark can still be made out. */
+const NIGHT = 0.02
+/** Land, as seen from low over it, where the body's own color is that of its sea. */
+const LAND: Record<string, string> = { earth: '#85866f' }
+
+const noSky = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+noSky.needsUpdate = true
+
+const up = uniform(new Vector3(0, 1, 0))
+const sun = uniform(new Vector3(1, 0, 0))
+/** Light from the ground straight below. */
+const ground = uniform(new Color(0))
+/** Angles from straight up to the horizon and, seen from space, to the top of the air; below 0 from within it. */
+const horizon = uniform(Math.PI / 2)
+const airTop = uniform(-1)
+const sky = texture(noSky)
+const dullSky = texture(noSky)
+/** For the tests. */
+export const state = { ground, horizon, airTop }
+
+/** The pictures that `buildAtmosphere` draws of the sky, sharp and blurred; null for none. */
+export function setSky(sharp: Texture | null, blurred = sharp): void {
+  sky.value = sharp ?? noSky
+  dullSky.value = blurred ?? noSky
+}
+
+/** Tells where the craft is, `fromBody` metres from the body's middle, and which way the sun is from there. */
+export function lookAround(body: BodyMeta, fromBody: Vec3, towardSun: Vector3): void {
+  up.value.set(...fromBody)
+  const distance = Math.max(up.value.length(), body.radius)
+  up.value.normalize()
+  sun.value.copy(towardSun)
+  const limb = (radius: number) => Math.PI - Math.asin(Math.min(1, radius / distance))
+  horizon.value = limb(body.radius)
+  const top = body.radius + (body.atmosphereRender?.shellHeight ?? 0)
+  airTop.value = distance > top ? limb(top) : -1
+  ground.value.set(LAND[body.id] ?? body.color).multiplyScalar(DAYLIGHT * Math.max(0, up.value.dot(towardSun)))
+}
+
+/** For `scene.environmentNode`, which only physical materials use: the craft's. */
+export class SurroundingsNode extends Node<'vec3'> {
+  constructor() {
+    super('vec3')
+  }
+
+  setup(builder: NodeBuilder) {
+    // As three's own environments are asked: which way to look, and how dull the surface is.
+    const { getUV, getTextureLevel } = (builder as NodeBuilder & { context: unknown }).context as { getUV: () => ReturnType<typeof vec3>; getTextureLevel: () => typeof horizon }
+    const way = getUV().toVar()
+    const dull = getTextureLevel().toVar()
+
+    const height = way.dot(up).clamp(-1, 1)
+    const angle = height.acos().toVar()
+    // A dull surface takes in a wide cone, so it sees the horizon as a soft change.
+    const blur = mix(0.01, 1.5, dull)
+    const down = angle.smoothstep(horizon.sub(blur), horizon.add(blur)).toVar()
+    // And what is small in the sky only fills part of that cone.
+    const groundShare = mix(1, horizon.cos().add(1), dull)
+    const airShare = mix(1, horizon.sub(airTop.max(0)).div(horizon), dull)
+
+    // The layout is that of `aThetaToV` and `aComposite`.
+    const half = SKY_H / 2
+    const over = horizon.sub(angle).div(horizon.sub(airTop.max(0))).clamp(0, 1).sqrt().oneMinus().mul(half - 1)
+    const under = angle.sub(horizon).div(PI.sub(horizon)).clamp(0, 1).sqrt().mul(half - 1).add(half)
+    const row = angle.greaterThan(horizon).select(under, over).add(0.5).div(SKY_H)
+    const flatWay = way.sub(up.mul(height))
+    const flatSun = sun.sub(up.mul(sun.dot(up)))
+    const aside = flatWay.dot(flatSun).div(flatWay.length().mul(flatSun.length()).max(1e-6)).clamp(-1, 1)
+    const column = aside.oneMinus().mul(0.5).sqrt().mul(SKY_W - 1).add(0.5).div(SKY_W)
+    const inAir = angle.smoothstep(airTop.sub(blur), airTop)
+    const at = vec2(column, row)
+    const seen = (picture: typeof sky) => vec3((picture.sample(at) as TextureNode).level(float(0)))
+    const air = mix(seen(sky), seen(dullSky), dull).mul(EXPOSURE).mul(inAir).mul(mix(airShare, groundShare, down))
+
+    return air.add(vec3(ground).mul(down).mul(groundShare)).add(NIGHT)
+  }
+}

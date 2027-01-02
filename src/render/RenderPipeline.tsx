@@ -14,6 +14,7 @@ import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
 import { buildAtmosphere } from './sky/atmosphere'
 import { RENDER_LAYERS } from './renderLayers'
+import { setSky } from './surroundings'
 
 /** God rays are a soft glow, so marching them at half resolution is enough. */
 const GOD_RAYS_SCALE = 0.5
@@ -155,6 +156,13 @@ export function RenderPipeline({
     if (air) camera.layers.disable(RENDER_LAYERS.plume)
     else camera.layers.enable(RENDER_LAYERS.plume)
   }, [air, camera])
+
+  // For the craft, which only the flight view draws.
+  useEffect(() => {
+    if (!air) return
+    setSky(air.sky, air.dullSky)
+    return () => setSky(null)
+  }, [air])
 
   useEffect(() => {
     raysTexture?.setSize(

@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
 import type { ReactNode, RefObject } from 'react';
+import type { Scene as WebGPUScene } from 'three/webgpu';
 import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGraphicsStore } from '../state/graphics';
@@ -19,10 +20,8 @@ import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
 import { computeFlightReferenceFrame, northAlongY, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
 import {
-  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
   DISTANT_BODY_APPARENT_SCALE,
-  partEnvMapIntensityForSunlight,
   projectDistantSphere,
   type SunOccluder,
   sunCoverageFraction,
@@ -30,7 +29,7 @@ import {
   vehicleSceneSunLightIntensity,
   vehicleSceneSunLightPosition,
 } from './lighting';
-import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
+import { lookAround, SurroundingsNode } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -304,21 +303,18 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     // popping; partial eclipse phases dim the world proportionally.
     const target = vehicleSceneSunLightIntensity(sunCoverage);
     light.intensity += (target - light.intensity) * Math.min(1, delta * SUN_LIGHT_EASE_RATE);
-    // The parts' environment map is a static gradient that knows nothing about the
-    // sun, so on its own it leaves the craft fully lit inside the planet's shadow.
-    // Ride the already-eased light so reflection and direct light dim together.
-    setPartEnvMapIntensity(
-      partEnvMapIntensityForSunlight(
-        PART_ENV_MAP_INTENSITY,
-        light.intensity / VEHICLE_SUN_LIGHT_MAX_INTENSITY,
-      ),
-    );
+    const parent = bodies[store.vehicles[vehicleId]?.parentId ?? ''];
+    const parentCurve = parent && curves[parent.id];
+    if (parentCurve) {
+      const [x, y, z] = evaluateCurve(parentCurve, t);
+      lookAround(parent, [vehiclePos[0] - x, vehiclePos[1] - y, vehiclePos[2] - z], towardSun);
+    }
   });
 
   return (
     <directionalLight
       ref={lightRef}
-      intensity={2}
+      intensity={0}
       castShadow
       shadow-shadowNode={sunPastShadowMaps}
     />
@@ -674,6 +670,7 @@ export function VehicleScene({ children }: { children?: ReactNode }) {
         shadows='percentage'
         dpr={[1, resolutionCap]}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
+        onCreated={({ scene }) => { (scene as WebGPUScene).environmentNode = new SurroundingsNode(); }}
         style={{ width: '100%', height: '100%' }}
       >
         <FrameDriver active={active} />

@@ -5,18 +5,10 @@ import { BackSide, Mesh } from 'three'
 import type { Material } from 'three'
 import type { PartRender } from '../sim/vehicle/parts'
 import { PartMeshBoundary } from './PartMeshBoundary'
-import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './partEnvMap'
 import { partMeshUrl, usesBakedMesh } from './partMesh'
 
 /** Metres. A metre is then about 14 pixels on a screen 1080 pixels high. shortcut: taller screens show the change more, go by pixels if it is seen */
 const FAR_MESH_DISTANCE = 80
-
-/**
- * Something for the part metals to reflect. Scoped to the baked parts' own
- * materials rather than scene.environment so the planet, terrain and sky are
- * untouched — see partEnvMap.ts.
- */
-const PART_ENV_MAP = createPartEnvMap()
 
 /** A part at its true size: its mesh if it has one, else a plain shape. */
 export function PartModel({ meshId, farMeshId, render }: { meshId?: string; farMeshId?: string; render: PartRender }) {
@@ -51,9 +43,6 @@ function BakedPartMesh({ meshId }: { meshId: string }) {
   const { scene } = useGLTF(partMeshUrl(meshId))
   const object = useMemo(() => {
     const clone = scene.clone(true)
-    // glTF carries no environment, so the baked metals arrive with envMap null.
-    // Attach ours here, per loaded asset, instead of scene-wide.
-    applyPartEnvMap(clone, PART_ENV_MAP, PART_ENV_MAP_INTENSITY)
     clone.traverse((child) => {
       child.castShadow = child.receiveShadow = true
       // By the side away from the sun, as one-sided ones do already, so that the lit side doesn't shade itself in stripes.

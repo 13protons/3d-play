@@ -33,7 +33,7 @@ import { evaluateCurve } from '../sim/curves'
 import type { BodyMeta } from '../state/trajectories'
 import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
-import { LOW_SUN_LIFT } from './lighting'
+import { LOW_SUN_LIFT, DAYLIGHT } from './lighting'
 import { craftShadowMap, padShadowMap } from './sunShadows'
 import type { Relief } from './terrain/drawnTiles'
 import { SURFACE, TILE_VERTICES } from './terrain/tileMesh'
@@ -367,7 +367,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     past = mix(1, past, sunOrientation.smoothstep(0, 0.02)).toVar()
     sunlight = sunlight.mul(past)
     // 1.4 as slopes toward the sun are that bright, and no less than slopes away from it get already.
-    dayStrength = body.atmosphereRender ? dayStrength.min(day.mul(mix(SKY_LIGHT, 1.4, past))) : dayStrength.mul(past)
+    dayStrength = body.atmosphereRender ? dayStrength.min(day.mul(mix(SKY_LIGHT, DAYLIGHT, past))) : dayStrength.mul(past)
   }
 
   let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(coverage.oneMinus())))
