@@ -159,9 +159,9 @@ const craftAt = () => {
 }
 const altitude = () => Math.hypot(...craftAt()) - RADIUS
 
-interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; another?: boolean; stretch?: number; up?: Vec3; along?: Vec3 }
+interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; another?: boolean; anotherHeight?: number; stretch?: number; up?: Vec3; along?: Vec3 }
 /** Starts a craft at the Moon, `height` over the reference sphere; and `another` a quarter of the way round. */
-function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, another = false, stretch = 1, up = UP, along = ALONG }: Start) {
+function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, another = false, anotherHeight = height, stretch = 1, up = UP, along = ALONG }: Start) {
   const { parts: all, partDefs, resources } = structuredClone(ascent.vehicles[0])
   // The heights asked for below are worked out for the rocket without its strakes.
   const parts = all.filter(({ defId }) => defId !== 'strake')
@@ -172,7 +172,7 @@ function start({ height, climb = 0, across = 0, parentId = 'moon', powered = fal
       ...(parentId === 'earth' && { earth: { position: { sector: [0, 0, 0], local: [0, 0, 0] }, velocity: [0, 0, 0] } }),
       moon: { position: { sector: [0, 0, 0], local: [MOON_AT, 0, 0] }, velocity: [0, 0, 0], rotationPhase: spin.rotationPhase },
     },
-    vehicles: [['craft', up, along] as const, ...(another ? [['another', along, up] as const] : [])].map(([id, up, along]) => ({
+    vehicles: [['craft', up, along, height] as const, ...(another ? [['another', along, up, anotherHeight] as const] : [])].map(([id, up, along, height]) => ({
       id, name: id, parentId, mesh: '',
       position: { sector: [0, 0, 0], local: up.map((value, i) => value * (RADIUS + height) + (i ? 0 : MOON_AT)) },
       velocity: up.map((value, i) => value * climb + along[i] * across),
@@ -637,6 +637,10 @@ describe('after an Earth start', () => {
 
 describe('with two craft', () => {
   const states = () => ['craft', 'another'].map((id) => store().vehicleControls[id].surfaceState)
+  /** The worker says so once when a craft that the clock does not wait for lacks ground. */
+  const expectMissingGround = () => {
+    expect(complaints.mock.calls.splice(0)).toEqual([['Ground under the craft is missing, using the finest that is held']])
+  }
 
   it('commands go to the craft of the player, the first unless another is named', async () => {
     await started({ height: 0, powered: true, another: true })
@@ -655,7 +659,7 @@ describe('with two craft', () => {
     expect(waiting()).toBe(false)
   })
 
-  it('the clock waits for the ground of each, and both are gone after a stop', async () => {
+  it('the clock waits for the ground of the player, and that of both is gone after a stop', async () => {
     await started({ height: 20_000, across: 1600, another: true })
     command({ type: 'set-warp', rate: 1000, simTime: 0 })
     await pass(500)
@@ -666,6 +670,28 @@ describe('with two craft', () => {
     const line = worker('terrain')
     stopSim()
     expect(line.posted.filter(({ type }) => type === 'cancel').slice(-2).map(({ id }) => id)).toEqual(['contact:craft', 'contact:another'])
+    expectMissingGround()
+  })
+
+  it('another craft low over missing ground neither stops the clock nor slows warp', async () => {
+    await started({ height: 2_000_000, another: true, anotherHeight: 5000 })
+    serving = false
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    const from = advances().at(-1)!
+    let waited = false
+    for (let t = 0; t < 300; t += FRAME) {
+      await pass(FRAME)
+      waited ||= waiting()
+    }
+    expect(waited).toBe(false)
+    expect(store().warpRate).toBe(1000)
+    expect(advances().at(-1)! - from).toBeGreaterThan(200)
+    expect(states()).toEqual(['flying', 'flying'])
+    // It fell through, and is put on the ground once that comes.
+    serving = true
+    command({ type: 'set-warp', rate: 1, simTime: 0 })
+    await until(() => states()[1] === 'crashed')
+    expectMissingGround()
   })
 })
 

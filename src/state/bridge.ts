@@ -584,11 +584,12 @@ function advanceTo(targetTime: number): boolean {
   return true
 }
 
-/** Whether no craft lacks ground on the way to a time, as they all go there together. */
+const playerCraft = () => flown.get(useTrajectoriesStore.getState().playerVehicleId)
+
+/** Whether the player's craft has its ground on the way to a time. The clock is the player's: no other craft holds it up. */
 function isWayReady(targetTime: number): boolean {
-  // Asks for each craft even after one lacks ground: each keeps its own patience.
-  return [...flown.values()].map(({ id, parentId, now }) =>
-    !hasGround(parentId) || (now !== null && isGroundReady(id, now, targetTime))).every(Boolean)
+  const craft = playerCraft()
+  return !craft || !hasGround(craft.parentId) || (craft.now !== null && isGroundReady(craft.id, craft.now, targetTime))
 }
 
 function setWaitingForTerrain(waiting: boolean): void {
@@ -675,17 +676,17 @@ function changeReferenceBody(craft: FlownCraft, parentId: string): void {
   if (warpRate !== 1) applyWarp(1)
 }
 
-/** Fastest warp allowed to every craft where it is now, as they share the clock; published for the HUD. */
+/** Fastest warp allowed where the player's craft is now, published for the HUD. */
 function updateWarpLimit(): number {
   const previous = useTrajectoriesStore.getState().maxWarpRate
+  const craft = playerCraft()
+  const radius = craft && bodySurfaceMap.get(craft.parentId)?.radius
   let limit = Infinity
-  for (const { parentId, now } of flown.values()) {
-    const radius = bodySurfaceMap.get(parentId)?.radius
-    if (!now || radius === undefined) continue
-    const { position: [x, y, z], velocity: [vx, vy, vz], flying } = now
+  if (craft?.now && radius !== undefined) {
+    const { position: [x, y, z], velocity: [vx, vy, vz], flying } = craft.now
     const distance = Math.hypot(x, y, z)
     const descentSpeed = -(x * vx + y * vy + z * vz) / distance
-    limit = Math.min(limit, maxWarpRate(distance - radius, descentSpeed, flying, highestGround(parentId)))
+    limit = maxWarpRate(distance - radius, descentSpeed, flying, highestGround(craft.parentId))
   }
   if (limit !== previous) useTrajectoriesStore.setState({ maxWarpRate: limit })
   return limit
@@ -759,7 +760,7 @@ function dispatchAutopilotTarget({ id, parentId }: FlownCraft, targetTime: numbe
 
 function flushCommands(): void {
   const commands = useInputStore.getState().drain()
-  const craft = flown.get(useTrajectoriesStore.getState().playerVehicleId)
+  const craft = playerCraft()
   for (const cmd of commands) {
     if (cmd.type === 'set-warp') {
       warpTarget = null
