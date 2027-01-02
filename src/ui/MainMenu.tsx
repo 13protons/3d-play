@@ -11,8 +11,11 @@ export function MainMenu({ onLaunch }: MainMenuProps) {
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
+        // Plain centring would put the top of a long list out of reach.
+        justifyContent: 'safe center',
         height: '100vh',
+        overflowY: 'auto',
+        padding: '48px 16px',
         background: '#0a0a12',
         color: 'white',
         fontFamily: 'monospace',
