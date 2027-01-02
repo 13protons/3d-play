@@ -26,10 +26,11 @@ import {
   type SunOccluder,
   sunCoverageFraction,
   type Vec3,
+  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   vehicleSceneSunLightIntensity,
   vehicleSceneSunLightPosition,
 } from './lighting';
-import { lookAround, SurroundingsNode } from './surroundings';
+import { lookAround, surroundings } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -307,7 +308,7 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     const parentCurve = parent && curves[parent.id];
     if (parentCurve) {
       const [x, y, z] = evaluateCurve(parentCurve, t);
-      lookAround(parent, [vehiclePos[0] - x, vehiclePos[1] - y, vehiclePos[2] - z], towardSun);
+      lookAround(parent, [vehiclePos[0] - x, vehiclePos[1] - y, vehiclePos[2] - z], towardSun, light.intensity / VEHICLE_SUN_LIGHT_MAX_INTENSITY);
     }
   });
 
@@ -670,7 +671,7 @@ export function VehicleScene({ children }: { children?: ReactNode }) {
         shadows='percentage'
         dpr={[1, resolutionCap]}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
-        onCreated={({ scene }) => { (scene as WebGPUScene).environmentNode = new SurroundingsNode(); }}
+        onCreated={({ scene }) => { (scene as WebGPUScene).environmentNode = surroundings; }}
         style={{ width: '100%', height: '100%' }}
       >
         <FrameDriver active={active} />
