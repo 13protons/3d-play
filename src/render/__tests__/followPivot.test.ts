@@ -15,4 +15,9 @@ it('holds the view still on the craft when a stage drops, then turns about the n
   for (let i = 0; i < 300; i++) pivot = followPivot(pivot, rest, camera, target, 1 / 60)
   expect(target.length()).toBeLessThan(0.01)
   expect(camera.distanceTo(new Vector3(40, 0, 0))).toBeLessThan(0.01)
+
+  const panned = new Vector3(0, 10, 0)
+  target.add(panned)
+  for (let i = 0; i < 60; i++) pivot = followPivot(pivot, rest, camera, target, 1 / 60)
+  expect(target.distanceTo(panned)).toBeLessThan(0.01)
 })
