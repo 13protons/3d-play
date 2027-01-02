@@ -130,6 +130,19 @@ export class DrawnTiles {
     return highest
   }
 
+  /** The most that any drawn tile within sight is off, as an angle seen from `eye`; endless while there are none. */
+  errorRadians(eye: Vec3): number {
+    if (!this.drawn.length) return Infinity
+    /** How far off the horizon is from a height; ground farther than that from both sides is behind it. */
+    const horizon = (height: number) => Math.sqrt(2 * this.radius * Math.max(0, height))
+    const sight = horizon(Math.hypot(...eye) - this.radius)
+    return this.drawn.reduce((most, { tile }) => {
+      const distance = distanceToTile(eye, tile.id, this.radius, tile)
+      // Level ground has no error, also from within its bounds.
+      return tile.heightError && distance < sight + horizon(tile.maxHeight) ? Math.max(most, tile.heightError / distance) : most
+    }, 0)
+  }
+
   /** Sets the drawn tiles where they are this frame. `eye` is body-fixed; the frustum and `toScene` are the scene's. */
   place(toScene: Matrix4, eye: Vec3, frustum: Frustum, stretch = 1, pictured = 0): void {
     const { places, turn } = this.relief

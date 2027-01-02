@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import type { Ref } from 'react'
 import { useThree } from '@react-three/fiber'
 import { Frustum, Matrix4, Vector3 } from 'three'
@@ -28,6 +28,8 @@ export interface TerrainTilesHandle {
    */
   update(body: Object3D): boolean
   heightUnder: DrawnTiles['heightUnder']
+  /** How far the drawn ground is off, in pixels at most; 0 when it is drawn without tiles, and endless before that is known. */
+  errorPixels(): number
 }
 
 /** A body's ground in one view, as tiles. With `craft`, the scene's origin is a craft at this body. */
@@ -47,6 +49,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
   // A hidden view draws no frames, so it cannot see to this in `update`.
   useEffect(() => active ? () => cancelGround(id) : undefined, [active, id])
 
+  const errorPixels = useRef<() => number>(() => Infinity)
   useImperativeHandle(ref, () => ({
     update(group) {
       group.updateMatrixWorld()
@@ -56,8 +59,10 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
       if (!showsTerrainTiles(body.radius, Math.hypot(...eye), halfHeight, craft || !!body.hasTerrain)) {
         client.cancel(id)
         tiles.clear()
+        errorPixels.current = () => 0
         return false
       }
+      errorPixels.current = () => tiles.errorRadians(eye) * size.height * dpr / (2 * halfHeight)
       const stretch = craft ? 1 : heightStretch(body.radius, Math.hypot(...eye), !!body.hasTerrain)
       client.want({
         id,
@@ -80,6 +85,7 @@ export function PlanetTerrainTiles({ ref, body, craft = false }: { ref: Ref<Terr
       return true
     },
     heightUnder: (direction) => tiles.heightUnder(direction),
+    errorPixels: () => errorPixels.current(),
   }), [body, camera, craft, dpr, id, size.height, tiles])
 
   return (

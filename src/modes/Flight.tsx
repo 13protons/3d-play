@@ -9,7 +9,7 @@ import { MissionPanel } from '../ui/MissionPanel'
 import { useInputStore } from '../state/input'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
-import { pauseSim, resumeSim, stopSim } from '../state/bridge'
+import { pauseSim, resumeSim } from '../state/bridge'
 import { nextWarpRate, prevWarpRate } from '../sim/warp'
 import { playInterface, playTimeSpeed } from '../ui/interfaceSounds'
 import {
@@ -41,6 +41,8 @@ export function Flight() {
   const throttleDirectionRef = useRef<ThrottleDirection>(0)
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
+  const loading = useTrajectoriesStore((s) => s.scene !== 'ready')
+  const held = paused || loading
 
   useEffect(() => closeGround, [])
 
@@ -49,10 +51,10 @@ export function Flight() {
   }, [currentThrottle])
 
   useEffect(() => {
-    pausedRef.current = paused
-    if (paused) pauseSim()
+    pausedRef.current = held
+    if (held) pauseSim()
     else resumeSim()
-  }, [paused])
+  }, [held])
 
   useEffect(() => {
     let animationFrame: number | null = null
@@ -93,6 +95,7 @@ export function Flight() {
     }
 
     function handleKeyDown(e: KeyboardEvent) {
+      if (useTrajectoriesStore.getState().scene !== 'ready') return
       if (e.key === '?') {
         if (!e.repeat) {
           e.preventDefault()
@@ -192,8 +195,7 @@ export function Flight() {
   }
 
   function exitFlight() {
-    stopSim()
-    useModeStore.getState().enterMenu()
+    // Leaving stops the flight.
     navigate('/main')
   }
 
@@ -206,7 +208,7 @@ export function Flight() {
         <Scene />
       </div>
       <VehicleScene>
-        <FlightSound paused={paused} />
+        <FlightSound paused={held} />
       </VehicleScene>
       <HUD />
       {/* A router reload re-runs the mission loader from a clean slate. */}

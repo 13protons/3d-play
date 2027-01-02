@@ -144,6 +144,8 @@ interface TrajectoriesState {
   warpRate: number
   /** Fastest warp allowed at the craft's current height. */
   maxWarpRate: number
+  /** `loading` until the craft and bodies are known, `known` until the first view of them is complete. */
+  scene: 'loading' | 'known' | 'ready'
   /** The sim clock is held until the ground has arrived. */
   waitingForTerrain: boolean
   /** The vehicle worker failed, so the sim clock has stopped for good. */
@@ -177,6 +179,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
   simTime: 0,
   warpRate: 1,
   maxWarpRate: Infinity,
+  scene: 'loading',
   waitingForTerrain: false,
   flightFailed: false,
   lastUpdateWallTime: performance.now(),
@@ -254,6 +257,7 @@ export const useTrajectoriesStore = create<TrajectoriesState>((set, get) => ({
       simTime: 0,
       warpRate: 1,
       maxWarpRate: Infinity,
+      scene: 'loading',
       waitingForTerrain: false,
       flightFailed: false,
       lastUpdateWallTime: performance.now(),

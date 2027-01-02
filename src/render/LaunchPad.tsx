@@ -5,6 +5,7 @@ import { MeshBasicMaterial, Vector3 } from 'three'
 import type { LOD, Mesh, MeshStandardMaterial } from 'three'
 import type { BodyMeta } from '../state/trajectories'
 import { BodyMaterial } from './BodyMaterial'
+import { Loading } from './Loading'
 import { PartMeshBoundary } from './PartMeshBoundary'
 import { RENDER_LAYERS } from './renderLayers'
 import { Glow } from './Glow'
@@ -44,7 +45,7 @@ export function LaunchPad({ body, up }: { body: BodyMeta; up: Vector3 }) {
   }, [])
   return (
     <PartMeshBoundary meshId="launch-pad" fallback={null}>
-      <Suspense fallback={null}>
+      <Suspense fallback={<Loading />}>
         {/* Models have +Z up. */}
         <Detailed distances={[0, FAR_DISTANCE]} ref={groupRef} rotation={[-Math.PI / 2, 0, 0]}>
           <PadModel url={MODEL} body={body} up={up} />

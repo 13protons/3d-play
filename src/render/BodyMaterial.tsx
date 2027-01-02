@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { RefObject } from 'react'
-import { useFrame } from '@react-three/fiber'
-import { useTexture } from '@react-three/drei'
-import { BackSide, NoColorSpace, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three'
+import { useFrame, useLoader } from '@react-three/fiber'
+import { BackSide, NoColorSpace, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector3 } from 'three'
 import type { MeshStandardMaterial, Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import type { Node } from 'three/webgpu'
@@ -80,16 +79,25 @@ const SKY_LIGHT = 0.35
 /** Metres from the craft along the light, between which its shadow goes from its true outline to a rod, whose edge the sun's width blurs rightly. */
 const [TRUE_OUTLINE, ROD] = [60, 160]
 
-// Surface textures are equirectangular and authored in sRGB. Tag the colour space so
-// the texture isn't sampled as linear (which over-brightens the day side), and repeat
-// U so the longitude seam (UVs running past 1) doesn't smear. V stays clamped at the
-// poles. Done on load so we don't mutate the shared cached texture during render.
-function configureSurfaceTexture(loaded: Texture | Texture[]): void {
-  // The second is a relief picture, which holds numbers.
-  for (const [i, t] of (Array.isArray(loaded) ? loaded : [loaded]).entries()) {
-    t.colorSpace = i ? NoColorSpace : SRGBColorSpace
-    t.wrapS = RepeatWrapping
-    t.needsUpdate = true
+/**
+ * Pictures of a whole body repeat eastward, as tiles at 180° run past their edge, but end at the poles. They are set up
+ * before anything can draw them: changed later, the seam would stay smeared.
+ */
+class SurfaceLoader extends TextureLoader {
+  load(...args: Parameters<TextureLoader['load']>) {
+    const picture = super.load(...args)
+    picture.wrapS = RepeatWrapping
+    picture.colorSpace = SRGBColorSpace
+    return picture
+  }
+}
+
+/** A relief picture holds numbers, not colours. */
+class ReliefLoader extends SurfaceLoader {
+  load(...args: Parameters<TextureLoader['load']>) {
+    const picture = super.load(...args)
+    picture.colorSpace = NoColorSpace
+    return picture
   }
 }
 
@@ -435,14 +443,23 @@ function PlanetMaterial({ body, map, reliefMap, rim, relief, standing, worn }: {
 
 export function BodyMaterial({ body, rim = 'limb', relief, standing, worn }: BodyMaterialProps) {
   if (body.texture) {
-    return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} relief={relief} />
+    return <TexturedBodyMaterial body={body} rim={rim} relief={relief} />
   }
   return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} standing={standing} worn={worn} />
 }
 
-function TexturedBodyMaterial({ body, texture: textureUrl, rim, relief }: BodyMaterialProps & { texture: string; rim: RimMode }) {
-  const [map, reliefMap] = useTexture(body.reliefTexture ? [textureUrl, body.reliefTexture] : [textureUrl], configureSurfaceTexture)
+function RelievedBodyMaterial({ body, map, rim, relief }: { body: BodyMeta; map: Texture; rim: RimMode; relief?: Relief }) {
+  const reliefMap = useLoader(ReliefLoader, body.reliefTexture!)
   return <PlanetMaterial body={body} map={map} reliefMap={reliefMap} rim={rim} relief={relief} />
+}
+
+function TexturedBodyMaterial({ body, rim, relief }: BodyMaterialProps & { rim: RimMode }) {
+  // Not only once the other is here.
+  if (body.reliefTexture) useLoader.preload(ReliefLoader, body.reliefTexture)
+  const map = useLoader(SurfaceLoader, body.texture!)
+  return body.reliefTexture
+    ? <RelievedBodyMaterial body={body} map={map} rim={rim} relief={relief} />
+    : <PlanetMaterial body={body} map={map} rim={rim} relief={relief} />
 }
 
 /**

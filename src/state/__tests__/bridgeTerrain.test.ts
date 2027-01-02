@@ -613,6 +613,17 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
 })
 
 describe('after an Earth start', () => {
+  it('opens the ground of the Moon only once a craft is there', async () => {
+    await started({ height: 100_000, across: 1600, parentId: 'earth' })
+    const asked = () => workers.flatMap((one) => one.posted).filter(({ type, bodyId }) => type === 'describe' && bodyId === 'moon').length
+    expect(asked()).toBe(0)
+    await until(() => store().vehicles.craft.parentId === 'moon')
+    await pass(1000)
+    expect(asked()).toBe(1)
+    // For the one step it flew before it was known to be at the Moon.
+    complaints.mock.calls.splice(0)
+  })
+
   it('lands on the very lowest ground, though the bounds of the Moon come late', async () => {
     real.level = -3000
     serving = false
@@ -641,6 +652,8 @@ describe('after an Earth start', () => {
       if (store().vehicles.craft.parentId !== 'moon') throw new Error('Not at the Moon')
     }, { timeout: 5000, interval: 1 })
     await pass(1000)
+    // For the one step it flew before it was known to be at the Moon.
+    expect(complaints.mock.calls.splice(0)).toHaveLength(1)
     command({ type: 'set-warp', rate: 1000, simTime: 0 })
     await pass(100)
     const from = advances().at(-1)!

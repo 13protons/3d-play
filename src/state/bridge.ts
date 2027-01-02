@@ -389,6 +389,9 @@ export async function startSimWithScenario(scenario: {
       }
     }
 
+    // Its views can load while the ground is made.
+    useTrajectoriesStore.setState({ scene: 'known' })
+
     await orbitalReady
     if (run !== currentRun) return false
 
@@ -528,6 +531,8 @@ export async function startSimWithScenario(scenario: {
       ? measureCraft(parts, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', id, stage, table }, [table.buffer]))
       : [])
   }
+
+  if (vehicles.length === 0) useTrajectoriesStore.setState({ scene: 'known' })
 
   // Start the bridge clock loop
   simTime = 0
