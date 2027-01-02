@@ -17,8 +17,8 @@ function glow(color: readonly [number, number, number], size: number, strength: 
   const halo = fromMiddle.oneMinus().max(0).pow(3)
   const core = fromMiddle.smoothstep(0.08, 0.2).oneMinus()
   material.colorNode = vec4(vec3(...color).mul(halo.add(core.mul(6))).mul(strength), 1)
-  // Its depth hides the flames behind it, also where it is black.
-  material.maskNode = halo.mul(strength).greaterThan(0.01)
+  // Where it writes its depth, flames behind the craft would show through, so not where it is black.
+  material.maskNode = halo.mul(strength).greaterThan(0.001)
   const distance = modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz.sub(cameraPosition).length()
   material.scaleNode = distance.mul(LEAST_WIDTH).max(size)
   return material
@@ -32,5 +32,6 @@ const MATERIALS = {
 }
 
 export function Glow({ kind, at }: { kind: keyof typeof MATERIALS; at: Vec3 }) {
-  return <sprite position={at} material={MATERIALS[kind]} layers={RENDER_LAYERS.plume} />
+  // After the flames, as its depth would cut off those behind it.
+  return <sprite renderOrder={1} position={at} material={MATERIALS[kind]} layers={RENDER_LAYERS.plume} />
 }
