@@ -3,7 +3,7 @@ import type { RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
 import { BackSide, NoColorSpace, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three'
-import type { MeshStandardMaterial, Texture } from 'three'
+import type { Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import type { Node } from 'three/webgpu'
 import {
@@ -23,7 +23,6 @@ import {
   texture,
   textureLoad,
   uniform,
-  uv,
   vec3,
   vec4,
   vertexIndex,
@@ -56,8 +55,6 @@ interface BodyMaterialProps {
   relief?: Relief
   /** For things standing on the ground: the way up there, in the scene, kept up to date by its owner. */
   standing?: Vector3
-  /** For a model: the material it came with, whose color, gaps and shade it keeps. */
-  worn?: MeshStandardMaterial
 }
 
 // Twilight rim colour (warm) the day-side rim blends toward at the terminator.
@@ -271,7 +268,7 @@ function picturedSlope(relief: Node<'vec4'>, up: Node<'vec3'>, axis: Node<'vec3'
  * `relief` is for terrain tiles, see terrain/drawnTiles.ts.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief, standing?: Vector3, reliefMap: Texture | null = null, worn?: MeshStandardMaterial): MeshBasicNodeMaterial {
+export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: RimMode, relief?: Relief, standing?: Vector3, reliefMap: Texture | null = null): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial()
   const { slope: own, up, north, far, stretch } = relief
     ? placeTiles(material, relief)
@@ -281,13 +278,7 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   const pictured = reliefMap && texture(reliefMap).toVar()
   const slope = pictured ? mix(stretched, picturedSlope(pictured, up, north), far).normalize() : stretched
   const wet = map && body.hasTerrain && body.atmosphereRender ? seaAndLand(map, pictured && pictured.b, own, up, far, relief) : null
-  const paint = worn?.map && texture(worn.map).toVar()
-  const albedo = wet ? wet.albedo : paint ? paint.rgb.mul(worn.aoMap ? texture(worn.aoMap, uv(worn.aoMap.channel)).r : 1) : map ? texture(map) : color(body.color)
-  if (paint) {
-    // By the samples of each pixel, so that lattice thins out with distance instead of breaking up.
-    material.opacityNode = paint.a
-    material.alphaToCoverage = true
-  }
+  const albedo = wet ? wet.albedo : map ? texture(map) : color(body.color)
 
   if (body.emissive) {
     material.colorNode = albedo.mul(SUN_HDR_GAIN)
@@ -387,9 +378,9 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   return material
 }
 
-function PlanetMaterial({ body, map, reliefMap, rim, relief, standing, worn }: { body: BodyMeta; map: Texture | null; reliefMap?: Texture; rim: RimMode; relief?: Relief; standing?: Vector3; worn?: MeshStandardMaterial }) {
+function PlanetMaterial({ body, map, reliefMap, rim, relief, standing }: { body: BodyMeta; map: Texture | null; reliefMap?: Texture; rim: RimMode; relief?: Relief; standing?: Vector3 }) {
   const materialRef = useRef<MeshBasicNodeMaterial>(null)
-  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief, standing, reliefMap, worn), [body, map, reliefMap, rim, relief, standing, worn])
+  const material = useMemo(() => buildPlanetMaterial(body, map, rim, relief, standing, reliefMap), [body, map, reliefMap, rim, relief, standing])
   useEffect(() => () => material.dispose(), [material])
   useSunDirectionUniform(body.id, materialRef)
   // For its shadow on the ground of its own view.
@@ -400,11 +391,11 @@ function PlanetMaterial({ body, map, reliefMap, rim, relief, standing, worn }: {
   return <primitive object={material} attach="material" ref={materialRef} />
 }
 
-export function BodyMaterial({ body, rim = 'limb', relief, standing, worn }: BodyMaterialProps) {
+export function BodyMaterial({ body, rim = 'limb', relief, standing }: BodyMaterialProps) {
   if (body.texture) {
     return <TexturedBodyMaterial body={body} texture={body.texture} rim={rim} relief={relief} />
   }
-  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} standing={standing} worn={worn} />
+  return <PlanetMaterial body={body} map={null} rim={rim} relief={relief} standing={standing} />
 }
 
 function TexturedBodyMaterial({ body, texture: textureUrl, rim, relief }: BodyMaterialProps & { texture: string; rim: RimMode }) {
