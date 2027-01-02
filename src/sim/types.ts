@@ -34,6 +34,7 @@ export interface TrajectoryCurve {
 /** Commands routed to the player vehicle worker */
 export type VehicleCommand =
   | { type: 'set-throttle'; value: number; simTime: number }
+  /** -1 to 1 of the top rate of turn, per axis. */
   | { type: 'set-attitude'; pitch: number; yaw: number; roll: number; simTime: number }
   | { type: 'set-attitude-target'; target: AttitudeTarget; simTime: number }
   | { type: 'stage'; simTime: number }
@@ -171,6 +172,7 @@ export type VehicleWorkerInbound =
     }
   | { type: 'set-warp'; rate: number }
   | { type: 'set-throttle'; id: string; value: number }
+  /** -1 to 1 of the top rate of turn, per axis. */
   | { type: 'set-attitude'; id: string; pitch: number; yaw: number; roll: number }
   | { type: 'set-attitude-target'; id: string; target: AttitudeTarget }
   | { type: 'stage'; id: string }

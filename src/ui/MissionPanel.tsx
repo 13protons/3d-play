@@ -1,9 +1,11 @@
 import { useMissionStore } from '../state/mission'
+import { useTouch } from './useTouch'
 
 /** Objective line while flying, with the ways on from here once the craft has landed; a dialog after a crash. */
 export function MissionPanel({ onRetry, onExit }: { onRetry: () => void; onExit: () => void }) {
   const mission = useMissionStore((s) => s.mission)
   const status = useMissionStore((s) => s.status)
+  const touch = useTouch()
   if (!mission) return null
 
   const failed = status === 'failed'
@@ -14,7 +16,7 @@ export function MissionPanel({ onRetry, onExit }: { onRetry: () => void; onExit:
       role="status"
       style={{
         position: 'absolute',
-        top: failed ? '30%' : 16,
+        top: failed ? '30%' : touch ? 104 : 16,
         left: '50%',
         transform: 'translateX(-50%)',
         padding: failed ? 24 : '6px 14px',

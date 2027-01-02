@@ -23,7 +23,7 @@ import {
   pidStep,
   slewAxisTorque,
   angularVelocityForReactionWheelKeys,
-  reactionWheelTorqueForKeys,
+  steeringForKeys,
   sumAndClampTorque,
   shouldEmitAeroForce,
   shouldDisableThrottleForWarp,
@@ -53,15 +53,13 @@ describe('angularVelocityForReactionWheelKeys', () => {
   })
 })
 
-describe('reactionWheelTorqueForKeys', () => {
-  const torque: [number, number, number] = [10, 20, 30]
-
-  it('maps pitch, yaw, and roll keys to configured torque', () => {
-    expect(reactionWheelTorqueForKeys(new Set(['w', 'd', 'q']), torque)).toEqual([10, 20, -30])
+describe('steeringForKeys', () => {
+  it('asks for the full rate on the axes of the held keys', () => {
+    expect(steeringForKeys(new Set(['w', 'd', 'q']))).toEqual([1, 1, -1])
   })
 
-  it('cancels opposite keys to zero torque on each axis', () => {
-    expect(reactionWheelTorqueForKeys(new Set(['w', 's', 'a', 'd', 'q', 'e']), torque)).toEqual([0, 0, 0])
+  it('asks for nothing where opposite keys are held', () => {
+    expect(steeringForKeys(new Set(['w', 's', 'a', 'd', 'q', 'e']))).toEqual([0, 0, 0])
   })
 })
 

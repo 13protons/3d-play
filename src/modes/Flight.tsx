@@ -14,7 +14,7 @@ import { nextWarpRate, prevWarpRate } from '../sim/warp'
 import { playInterface, playTimeSpeed } from '../ui/interfaceSounds'
 import {
   adjustThrottle,
-  reactionWheelTorqueForKeys,
+  steeringForKeys,
   throttleCut,
   throttleFull,
 } from '../sim/vehicle/controls'
@@ -39,7 +39,6 @@ export function Flight() {
   const reactionWheelKeysRef = useRef(new Set<string>())
   const throttleRef = useRef(0)
   const throttleDirectionRef = useRef<ThrottleDirection>(0)
-  const reactionWheelTorqueRef = useRef<[number, number, number]>([0.25, 0.25, 0.25])
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
 
@@ -83,11 +82,7 @@ export function Flight() {
     animationFrame = requestAnimationFrame(rampThrottle)
 
     function pushRcsCommand() {
-      const { vehicleControls, playerVehicleId } = useTrajectoriesStore.getState()
-      const controls = vehicleControls[playerVehicleId]
-      // The worker only needs the way to turn where engines or fins steer a craft without wheels.
-      if (controls?.reactionWheelTorque) reactionWheelTorqueRef.current = controls.reactionWheelTorque.map((torque) => torque || 1) as [number, number, number]
-      const [pitch, yaw, roll] = reactionWheelTorqueForKeys(reactionWheelKeysRef.current, reactionWheelTorqueRef.current)
+      const [pitch, yaw, roll] = steeringForKeys(reactionWheelKeysRef.current)
       useInputStore.getState().push({
         type: 'set-attitude',
         pitch,
@@ -203,7 +198,7 @@ export function Flight() {
   }
 
   return (
-    <div style={{ width: '100vw', height: '100vh', background: '#000' }}>
+    <div style={{ width: '100vw', height: '100dvh', background: '#000' }}>
       <div style={{
         position: 'absolute', top: 0, left: 0, width: '100%', height: '100%',
         display: activeView === 'orbital' ? 'block' : 'none',

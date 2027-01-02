@@ -5,4 +5,5 @@ HTML/CSS overlay components rendered outside the R3F canvas. HUD elements, menus
 ## Files
 
 - `HUD.tsx` — Flight instruments: speed, altitude, warp rate, fuel, temperatures
+- `TouchControls.tsx` — Steering, throttle and staging over the navball, for phones and tablets
 - `MainMenu.tsx` — Mode selection, scenario loading

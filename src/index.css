@@ -12,3 +12,16 @@ body,
   overflow: hidden;
   background: #000;
 }
+
+/* A second quick tap must not zoom the page. */
+button {
+  touch-action: manipulation;
+}
+
+/* Holding a control must not scroll, select its label or open the phone's menu. */
+.touch-controls * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}

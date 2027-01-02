@@ -23,6 +23,7 @@ import {
   integrateAttitudeOverStep,
   integrateOrientation,
   manualTorqueRampScale,
+  REACTION_WHEEL_ANGULAR_RATE,
   quaternionFromBasis,
   rotateOrientationAroundWorldAxis,
   shouldDisableThrottleForWarp,
@@ -117,7 +118,8 @@ interface Craft {
   throttle: number
   orientation: Quaternion
   angularVelocity: Vec3
-  manualTorque: Vec3
+  /** What the pilot asks for, -1 to 1 of the top rate of turn per axis. */
+  steering: Vec3
   /** Per-axis continuous hold time for manual input, driving the torque ramp. */
   manualHoldTime: Vec3
   /** Last reaction-wheel torque actually commanded — published for diagnostics. */
@@ -261,7 +263,7 @@ function createCraft(init: VehicleInit, bodyCurves: TrajectoryCurve[], bodyGroun
     throttle: 0,
     orientation: [0, 0, 0, 1],
     angularVelocity: [0, 0, 0],
-    manualTorque: [0, 0, 0],
+    steering: [0, 0, 0],
     manualHoldTime: [0, 0, 0],
     commandedTorque: [0, 0, 0],
     attitudeTarget: { kind: 'manual' },
@@ -391,7 +393,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       let changedControls = false
       if (shouldStabilizeAngularVelocityForWarp(msg.rate)) {
         craft.angularVelocity = [0, 0, 0]
-        craft.manualTorque = [0, 0, 0]
+        craft.steering = [0, 0, 0]
         craft.manualHoldTime = [0, 0, 0]
         craft.attitudeTarget = { kind: 'manual' }
         changedControls = true
@@ -433,7 +435,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
   }
 
   if (msg.type === 'set-attitude') {
-    craft.manualTorque = [msg.pitch, msg.yaw, msg.roll]
+    craft.steering = [msg.pitch, msg.yaw, msg.roll].map((part) => Math.max(-1, Math.min(1, part))) as Vec3
     emitControls(craft)
   }
 
@@ -500,10 +502,10 @@ function advanceSlice(
   const prevTime = craft.simTime
   const prevState = new Float64Array(stateVec)
   const elapsedSeconds = targetTime - craft.simTime
-  craft.manualHoldTime = advanceManualHoldTime(craft.manualHoldTime, craft.manualTorque, elapsedSeconds)
+  craft.manualHoldTime = advanceManualHoldTime(craft.manualHoldTime, craft.steering, elapsedSeconds)
   craft.airLoads = null
   craft.heldUp = false
-  if (craft.attitudeTarget.kind !== 'damp' || craft.manualTorque[0] || craft.manualTorque[1] || craft.surfaceContact.type !== 'flying') craft.heldForward = null
+  if (craft.attitudeTarget.kind !== 'damp' || craft.steering[0] || craft.steering[1] || craft.surfaceContact.type !== 'flying') craft.heldForward = null
   else if (!craft.heldForward && Math.hypot(craft.angularVelocity[0], craft.angularVelocity[1]) < NEARLY_STILL) craft.heldForward = mat3MulVec(mat3FromQuaternion(craft.orientation), [0, 0, 1])
 
   if (craft.surfaceContact.type === 'flying') {
@@ -738,7 +740,7 @@ function advanceSlice(
       craft.surfaceContact = { type: outcome.type, surfaceNormal: fromBodyFixed(outcome.footing.normal, relief.spin, craft.simTime) }
       craft.squareAt = outcome.time + SQUARE_UP_SECONDS
       craft.angularVelocity = [0, 0, 0]
-      if (outcome.type === 'crashed') craft.manualTorque = [0, 0, 0]
+      if (outcome.type === 'crashed') craft.steering = [0, 0, 0]
       standOnGround(craft, relief, outcome.footing, parentPosition, parentVelocity)
     } else if (outcome.held) {
       craft.heldUp = true
@@ -809,7 +811,7 @@ function advanceSlice(
       stateVec.set([...landed.position, ...landed.velocity])
       if (response === 'crash') {
         craft.angularVelocity = [0, 0, 0]
-        craft.manualTorque = [0, 0, 0]
+        craft.steering = [0, 0, 0]
       }
     } else if (response === 'rest') {
       craft.heldUp = true
@@ -967,7 +969,7 @@ function advanceAttitude(
  * released (holding the new attitude). Axes with no input keep the autopilot.
  */
 function desiredControlTorque(craft: Craft, currentOrientation: Quaternion, currentAngularVelocity: Vec3, maxTorque: Vec3): Vec3 {
-  if (!craft.attitude) return craft.manualTorque
+  if (!craft.attitude) return craft.steering.map((part) => part * REACTION_WHEEL_ANGULAR_RATE) as Vec3
 
   // Autopilot's hold torque (none in plain manual mode).
   let base: Vec3 = [0, 0, 0]
@@ -988,12 +990,12 @@ function desiredControlTorque(craft: Craft, currentOrientation: Quaternion, curr
     })
   }
 
-  // Manual rate command: direction from the input, magnitude up to the manual
+  // Manual rate command: the input's share of the manual
   // rate cap, ramped (tap = gentle, hold = builds to full).
   const rateCommand: Vec3 = [
-    craft.manualTorque[0] !== 0 ? Math.sign(craft.manualTorque[0]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[0]) : 0,
-    craft.manualTorque[1] !== 0 ? Math.sign(craft.manualTorque[1]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[1]) : 0,
-    craft.manualTorque[2] !== 0 ? Math.sign(craft.manualTorque[2]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[2]) : 0,
+    craft.steering[0] * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[0]),
+    craft.steering[1] * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[1]),
+    craft.steering[2] * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[2]),
   ]
   const manualSeek = angularRateSeekTorque({
     targetRate: rateCommand,
@@ -1003,9 +1005,9 @@ function desiredControlTorque(craft: Craft, currentOrientation: Quaternion, curr
   })
   // Per axis: pilot input overrides the autopilot; otherwise hold.
   return [
-    craft.manualTorque[0] !== 0 ? manualSeek[0] : base[0],
-    craft.manualTorque[1] !== 0 ? manualSeek[1] : base[1],
-    craft.manualTorque[2] !== 0 ? manualSeek[2] : base[2],
+    craft.steering[0] !== 0 ? manualSeek[0] : base[0],
+    craft.steering[1] !== 0 ? manualSeek[1] : base[1],
+    craft.steering[2] !== 0 ? manualSeek[2] : base[2],
   ]
 }
 
