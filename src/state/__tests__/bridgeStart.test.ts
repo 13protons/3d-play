@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startSim, startSimWithScenario, stopSim } from '../bridge'
 import { useTrajectoriesStore } from '../trajectories'
 import ascent from '../../../public/data/scenarios/two-stage-ascent.json'
+import { SHIPS } from '../../data/__fixtures__/craftOf'
 
 const body = {
   id: 'earth', name: 'Earth', parentId: null,
@@ -69,14 +70,16 @@ describe('starting the sim', () => {
   it('has the craft measured, hands the tables to its physics, and stops both', async () => {
     const started = startSimWithScenario({ ...scenario, vehicles: [{ ...ascent.vehicles[0], parentId: 'earth' }] } as unknown as Parameters<typeof startSimWithScenario>[0])
     respond[0](body)
+    await vi.waitFor(() => expect(respond).toHaveLength(2))
+    respond[1](SHIPS['two-stage-lifter'])
     const made = (name: string) => Worker.mock.instances[Worker.mock.calls.findIndex(([url]: unknown[]) => String(url).includes(`/${name}/worker`))] as unknown as Record<string, ReturnType<typeof vi.fn>> & { onmessage: (event: { data: unknown }) => void }
     await vi.waitFor(() => expect(made('orbital')?.onmessage).toBeDefined())
     made('orbital').onmessage({ data: { type: 'trajectories', simTime: 0, curves: [{ id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }] } })
     // The sizes saved for its parts.
-    await vi.waitFor(() => expect(respond.length).toBeGreaterThan(1))
-    for (const answer of respond.splice(1)) answer({})
+    await vi.waitFor(() => expect(respond.length).toBeGreaterThan(2))
+    for (const answer of respond.splice(2)) answer({})
     expect(await started).toBe(true)
-    expect(made('aero').postMessage.mock.calls[0][0].parts).toHaveLength(ascent.vehicles[0].parts.length)
+    expect(made('aero').postMessage.mock.calls[0][0].parts).toHaveLength(SHIPS['two-stage-lifter'].parts.length)
     const table = new Float32Array(3)
     made('aero').onmessage({ data: { stage: 1, table } })
     expect(made('vehicle').postMessage).toHaveBeenLastCalledWith({ type: 'air-table', id: ascent.vehicles[0].id, stage: 1, table }, [table.buffer])

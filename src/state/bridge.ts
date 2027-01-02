@@ -35,6 +35,7 @@ import { computeAttitudeTarget } from '../sim/autopilot'
 import { maneuverBurnDirection } from '../sim/maneuverNode'
 import { VehicleStructure } from '../sim/vehicle/structure'
 import { partDefsFor } from '../data/partCatalog'
+import { assembleShip } from '../data/ship'
 import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
 import { maxWarpRate, warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
@@ -356,6 +357,14 @@ export async function startSimWithScenario(scenario: {
     useTrajectoriesStore.setState({ playerVehicleId })
     useCameraStore.getState().setFollowTarget(playerVehicleId)
     for (const v of vehicles as Record<string, unknown>[]) {
+      // Scenes saved before there were ship files bring their own parts.
+      if (v.ship) {
+        const resp = await fetch(`/data/ships/${v.ship}.json`)
+        if (!resp.ok) throw new Error(`Failed to load ship: ${v.ship} (${resp.status})`)
+        const ship = await resp.json()
+        if (run !== currentRun) return false
+        Object.assign(v, assembleShip(ship))
+      }
       if (v.parts) {
         const partDefs = partDefsFor(v.parts as PartInstance[], v.partDefs as [string, PartDefinition][] | undefined)
         const savedSizes = await loadSavedPartSizes(partDefs)

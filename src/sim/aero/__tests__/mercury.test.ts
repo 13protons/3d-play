@@ -4,7 +4,8 @@ import { expect, it, vi } from 'vitest'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import orbit from '../../../../public/data/scenarios/mercury-orbit.json'
 import { partDefsFor } from '../../../data/partCatalog'
-import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../../types'
+import { craftOf } from '../../../data/__fixtures__/craftOf'
+import type { TrajectoryCurve, VehicleWorkerInbound, VehicleWorkerOutbound } from '../../types'
 import type { Vec3 } from '../../vehicle/mat3'
 import { measure } from '../measure'
 import { stageShapes, trianglesOf } from '../shapes'
@@ -23,8 +24,8 @@ function bare(glb: Uint8Array<ArrayBuffer>): ArrayBuffer {
 }
 
 it('flies the Mercury kit to orbit, and lets the pod go there', async () => {
-  const craft = orbit.vehicles[0]
-  const parts = craft.parts as unknown as PartInstance[]
+  const craft = craftOf(orbit)
+  const parts = craft.parts
   const partDefs = partDefsFor(parts)
   const shapes = new Map(await Promise.all(partDefs.map(async ([id, { meshId }]) => {
     return [id, trianglesOf((await new GLTFLoader().parseAsync(bare(new Uint8Array(await readFile(`public/models/parts/${meshId}.glb`))), '')).scene)] as const
@@ -45,7 +46,7 @@ it('flies the Mercury kit to orbit, and lets the pod go there', async () => {
     bodySurfaces: [['earth', RADIUS, 7.292e-5, 0, { loadRadiusMultiplier: 1.25, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
     vehicles: [{
       id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-RADIUS, 0, 0] }, velocity: [0, 0, 465],
-      resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass }, aero: craft.aero as VehicleAero, parts: structuredClone(parts), partDefs,
+      resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass }, aero: craft.aero, parts: structuredClone(parts), partDefs,
     }],
   })
   for (const { stage, triangles } of stageShapes(parts, shapes)) send({ type: 'air-table', id: 'craft', stage, table: measure(triangles, 0.1) })

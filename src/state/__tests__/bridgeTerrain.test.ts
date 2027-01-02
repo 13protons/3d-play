@@ -1,4 +1,5 @@
 import { partDefsFor } from '../../data/partCatalog'
+import { craftOf } from '../../data/__fixtures__/craftOf'
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -164,7 +165,7 @@ const altitude = () => Math.hypot(...craftAt()) - RADIUS
 interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; another?: boolean; anotherHeight?: number; stretch?: number; up?: Vec3; along?: Vec3 }
 /** Starts a craft at the Moon, `height` over the reference sphere; and `another` a quarter of the way round. */
 function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, another = false, anotherHeight = height, stretch = 1, up = UP, along = ALONG }: Start) {
-  const { parts: all, resources } = structuredClone(ascent.vehicles[0])
+  const { parts: all, resources } = craftOf(ascent)
   const partDefs = structuredClone(partDefsFor(all))
   // The heights asked for below are worked out for the rocket without its strakes.
   const parts = all.filter(({ defId }) => defId !== 'strake')

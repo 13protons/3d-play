@@ -1,4 +1,5 @@
 import { partDefsFor } from '../../../data/partCatalog'
+import { craftOf } from '../../../data/__fixtures__/craftOf'
 import { ConeGeometry, CylinderGeometry, type BufferGeometry } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import finnedRocket from '../../../../public/data/scenarios/finned-rocket.json'
@@ -10,8 +11,8 @@ import type { PartInstance, TrajectoryCurve, VehicleWorkerInbound, VehicleWorker
 import { allFins, steerFins, type Fin, type Flow } from '../fins'
 import { measure } from '../measure'
 
-const craft = finnedRocket.vehicles[0]
-const parts = craft.parts as unknown as PartInstance[]
+const craft = craftOf(finnedRocket)
+const parts = craft.parts
 const partDefs = partDefsFor(craft.parts)
 const { fins } = buildSkeleton(parts, new Map(partDefs))
 const towards = (degrees: number, speed: number): Vec3 => [0, speed * Math.sin(degrees * Math.PI / 180), speed * Math.cos(degrees * Math.PI / 180)]

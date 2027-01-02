@@ -73,6 +73,8 @@ export interface SceneVehicle {
   engine?: VehicleEngine
   attitude?: VehicleAttitude
   aero?: VehicleAero
+  /** Its file in `public/data/ships`. Scenes saved before those bring their own `parts` instead. */
+  ship?: string
   parts?: PartInstance[]
   partDefs?: [id: string, def: PartDefinition][]
 }
@@ -235,6 +237,7 @@ export function buildDraftFromScenario(
         engine?: VehicleEngine
         attitude?: VehicleAttitude
         aero?: VehicleAero
+        ship?: string
         parts?: PartInstance[]
         partDefs?: [id: string, def: PartDefinition][]
       }
@@ -288,6 +291,7 @@ export function buildDraftFromScenario(
       engine: raw?.engine,
       attitude: raw?.attitude,
       aero: raw?.aero,
+      ship: raw?.ship,
       parts: raw?.parts,
       partDefs: raw?.partDefs,
     },
@@ -389,6 +393,7 @@ export function resolveScene(
   if (draft.vehicle.engine) vehicle.engine = draft.vehicle.engine
   if (draft.vehicle.attitude) vehicle.attitude = draft.vehicle.attitude
   if (draft.vehicle.aero) vehicle.aero = draft.vehicle.aero
+  if (draft.vehicle.ship) vehicle.ship = draft.vehicle.ship
   if (draft.vehicle.parts) vehicle.parts = draft.vehicle.parts
   if (draft.vehicle.partDefs) vehicle.partDefs = draft.vehicle.partDefs
 

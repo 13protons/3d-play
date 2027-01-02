@@ -13,7 +13,8 @@ async function compare() {
   const [{ measure }, { measureGpu }, { craftShapes }, { COLUMNS }] = await Promise.all(
     ['measure', 'measureGpu', 'shapes', 'table'].map((name) => import(`/src/sim/aero/${name}.ts`)))
   const { partDefsFor } = await import('/src/data/partCatalog.ts')
-  const { vehicles: [{ parts }] } = await (await fetch('/data/scenarios/two-stage-ascent.json')).json()
+  const { assembleShip } = await import('/src/data/ship.ts')
+  const { parts } = assembleShip(await (await fetch('/data/ships/two-stage-lifter.json')).json())
   // The stage with the capsule alone, which is small enough for finer pixels, and the whole craft.
   const shapes = await craftShapes(parts, partDefsFor(parts))
   const device = await (await navigator.gpu.requestAdapter()).requestDevice()

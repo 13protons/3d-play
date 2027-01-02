@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { resolvePartTransforms } from '../../sim/vehicle/aggregation'
 import { holds, jointsBetween } from '../../sim/vehicle/joints'
 import { VehicleStructure } from '../../sim/vehicle/structure'
-import type { PartInstance } from '../../sim/types'
+import { SHIPS } from '../__fixtures__/craftOf'
 import { PART_CATALOG, partDefsFor } from '../partCatalog'
+import { assembleShip } from '../ship'
 
-const scenarios = import.meta.glob<{ vehicles?: { parts?: PartInstance[] }[] }>('../../../public/data/scenarios/*.json', { eager: true, import: 'default' })
-const crafts = Object.entries(scenarios).flatMap(([path, { vehicles = [] }]) => vehicles.flatMap(({ parts }) => (parts ? [[path.split('/').at(-1)!, parts] as const] : [])))
+const crafts = Object.entries(SHIPS).map(([id, ship]) => [id, assembleShip(ship).parts] as const)
 const models = 'public/models/parts/'
 
 describe('the parts catalogue', () => {

@@ -1,4 +1,5 @@
 import { partDefsFor } from '../partCatalog'
+import { craftOf } from '../__fixtures__/craftOf'
 import { describe, it, expect } from 'vitest'
 import {
   resolveScene,
@@ -153,10 +154,14 @@ describe('buildDraftFromScenario', () => {
     expect(draft.vehicle.resources).toEqual({ dryMass: 9000, fuelMass: 141000 })
   })
 
-  it('carries a staged craft\'s parts and partDefs through the round trip', () => {
-    // Two-Stage Ascent is offered as an editor base; losing these collapses the
-    // staged rocket into a mesh-only craft when the scene is saved and played.
-    const { parts } = twoStageAscent.vehicles[0]
+  it('carries the name of its ship file through the round trip', () => {
+    const draft = buildDraftFromScenario(twoStageAscent as never, meta, { id: 'staged', name: 'Staged', baseScenarioId: 'two-stage-ascent' })
+    expect(resolveScene(draft, meta).vehicles[0].ship).toBe('two-stage-lifter')
+  })
+
+  it('carries the parts of a craft saved before the ship files through the round trip', () => {
+    // Losing these collapses a staged rocket into a mesh-only craft when the scene is played.
+    const { parts } = craftOf(twoStageAscent)
     // Only scenes saved before the parts catalogue bring their own.
     const partDefs = partDefsFor(parts)
     const t = (a: number, b: number, c: number): [number, number, number] => [a, b, c]

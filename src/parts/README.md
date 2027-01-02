@@ -11,7 +11,7 @@ to sculpt them.
    through the dev-only write endpoint (`vite/devWritePlugin.ts`)
 4. Reload `/mission/two-stage-ascent` to see it in flight
    (flight reads the saved radius and length too: stacking, ground clearance and
-   drag follow them; mass and fuel capacity stay as authored in the scenario)
+   drag follow them; mass and fuel capacity stay as in `src/data/partCatalog.ts`)
 5. Commit the `.glb` and `.params.json` alongside any builder change
 
 ## Conventions
@@ -19,6 +19,20 @@ to sculpt them.
 - Length runs along local **+Z**, geometry centered at the origin
 - Engine nozzle exit sits at the **−Z** end
 - Units are metres
+
+## Ships
+
+A ship is a file of its own, `public/data/ships/<id>.json`, and a mission names it with `"ship": "<id>"`.
+It holds only what was chosen when building:
+
+- The first part is the one that flies to the end, such as the crew pod. Every other part names the part it
+  hangs on (`on`), the face there (`at`) and its own face (`by`), and is listed after that part.
+- On a tank's wall, `at` is `side`, with `angle` (degrees round it from +X) and `height` (metres up from its middle).
+- `turn` is degrees about the joint, and `fuel` is kilograms in a tank that is not full.
+- Positions, weight and total fuel are worked out by `src/data/ship.ts`, so don't write them down.
+- `format` is raised when older files would be read wrongly. Upgrade those in `ship.ts`.
+
+Ships name parts by id, so never rename or delete a part in the catalogue.
 
 ## Failure mode
 

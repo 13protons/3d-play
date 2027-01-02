@@ -39,42 +39,7 @@
       },
       "velocity": [-511, 0, 29034.418],
       "mesh": "cylinder",
-      "resources": {
-        "dryMass": 3000,
-        "fuelMass": 30000
-      },
-      "aero": {
-        "model": "simple-drag",
-        "dragCoefficient": 0.4,
-        "referenceArea": 2,
-        "referenceLength": 3.2,
-        "centerOfPressureBody": [0, 0, 0]
-      },
-      "parts": [
-        {
-          "instanceId": "upper",
-          "defId": "upper",
-          "parentInstanceId": null,
-          "parentAttachPointId": null,
-          "myAttachPointId": "root",
-          "localPosition": [0, 0, 0],
-          "localRotation": [0, 0, 0, 1],
-          "fuel": 30000,
-          "stage": 0,
-          "active": true
-        },
-        {
-          "instanceId": "capsule",
-          "defId": "capsule",
-          "parentInstanceId": "upper",
-          "parentAttachPointId": "top",
-          "myAttachPointId": "bottom",
-          "localPosition": [0, 0, 6],
-          "localRotation": [0, 0, 0, 1],
-          "stage": 1,
-          "active": true
-        }
-      ]
+      "ship": "moon-lander"
     }
   ],
   "mission": {

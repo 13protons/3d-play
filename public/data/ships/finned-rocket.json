@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "Finned Rocket",
+  "parts": [
+    {"id": "capsule", "part": "capsule-without-wheels", "stage": 0},
+    {"id": "booster", "part": "small-booster", "on": "capsule", "at": "bottom", "by": "top", "stage": 0},
+    {"id": "fin-1", "part": "fin", "on": "booster", "at": "side", "by": "root", "angle": 45, "height": -4.8, "stage": 0},
+    {"id": "fin-2", "part": "fin", "on": "booster", "at": "side", "by": "root", "angle": 135, "height": -4.8, "stage": 0},
+    {"id": "fin-3", "part": "fin", "on": "booster", "at": "side", "by": "root", "angle": 225, "height": -4.8, "stage": 0},
+    {"id": "fin-4", "part": "fin", "on": "booster", "at": "side", "by": "root", "angle": 315, "height": -4.8, "stage": 0}
+  ]
+}

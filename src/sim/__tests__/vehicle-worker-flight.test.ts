@@ -1,8 +1,9 @@
 import { partDefsFor } from '../../data/partCatalog'
+import { craftOf } from '../../data/__fixtures__/craftOf'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
 import { evaluateCurve } from '../curves'
-import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
+import type { TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 
 type Vec3 = [number, number, number]
 type Controls = Extract<VehicleWorkerOutbound, { type: 'vehicle-controls' }>
@@ -137,7 +138,7 @@ describe('vehicle worker curves, read late', () => {
 describe('vehicle worker planned burn', () => {
   // The slow one spends several slices of physics on a frame.
   it.each([60, 20])('cuts off a multi-part craft on the planned speed change, at %i frames a second', (rate) => {
-    const lander = moonLanding.vehicles[0]
+    const lander = craftOf(moonLanding)
     send({
       type: 'init',
       bodyCurves,
@@ -147,7 +148,7 @@ describe('vehicle worker planned burn', () => {
         id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-20_000_000, 0, 0] }, velocity: [0, 0, 0],
         resources: { ...lander.resources, mass: 33_000 },
         aero: lander.aero as VehicleAero,
-        parts: lander.parts as unknown as PartInstance[],
+        parts: lander.parts,
         partDefs: partDefsFor(lander.parts),
       }],
     })

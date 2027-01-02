@@ -1,0 +1,48 @@
+import { Quaternion, Vector3 } from 'three'
+import { describe, expect, it } from 'vitest'
+import { SHIPS } from '../__fixtures__/craftOf'
+import { assembleShip, type ShipPart } from '../ship'
+
+const scenarios = import.meta.glob<{ vehicles?: { ship?: string }[] }>('../../../public/data/scenarios/*.json', { eager: true, import: 'default' })
+const tank: ShipPart = { id: 'tank', part: 'short-tank', stage: 0 }
+const assemble = (...parts: ShipPart[]) => assembleShip({ format: 1, name: 'Test', parts })
+const fin = (change: Partial<ShipPart>): ShipPart => ({ id: 'fin', part: 'fin', on: 'tank', at: 'side', by: 'root', stage: 0, ...change })
+
+describe('ship files', () => {
+  it('exist for every mission that names one', () => {
+    for (const { vehicles = [] } of Object.values(scenarios)) for (const { ship } of vehicles) if (ship) expect(SHIPS).toHaveProperty(ship)
+  })
+
+  it('leave weight and full tanks to the parts', () => {
+    expect(assembleShip(SHIPS.mercury)).toMatchObject({ resources: { dryMass: 9200, fuelMass: 107_800 } })
+    expect(assemble({ ...tank, fuel: 0 }).resources).toEqual({ dryMass: 350, fuelMass: 0 })
+  })
+
+  it.each([0, 90, 180, 270])('puts a fin on the wall at %i degrees, the right way up', (angle) => {
+    const { localPosition, localRotation } = assemble(tank, fin({ angle, height: -0.5 })).parts[1]
+    const out = new Vector3(Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180), 0)
+    // Half its span of 2 m outside the wall.
+    expect(new Vector3(...localPosition).distanceTo(out.clone().multiplyScalar(1.95).setZ(-0.5))).toBeCloseTo(0, 9)
+    const turn = new Quaternion(...localRotation)
+    expect(new Vector3(1, 0, 0).applyQuaternion(turn).distanceTo(out)).toBeCloseTo(0, 9)
+    expect(new Vector3(0, 0, 1).applyQuaternion(turn).z).toBeCloseTo(1, 9)
+  })
+
+  it('turns a part about its joint, which stays closed', () => {
+    const { localPosition, localRotation } = assemble(tank, { id: 'top', part: 'short-tank', on: 'tank', at: 'top', by: 'top', turn: 90, stage: 0 }).parts[1]
+    const turn = new Quaternion(...localRotation)
+    expect(new Vector3(0, 0, 1.25).applyQuaternion(turn).add(new Vector3(...localPosition)).distanceTo(new Vector3(0, 0, 1.25))).toBeCloseTo(0, 9)
+    const straight = new Quaternion(...assemble(tank, { id: 'top', part: 'short-tank', on: 'tank', at: 'top', by: 'top', stage: 0 }).parts[1].localRotation)
+    expect(turn.angleTo(straight)).toBeCloseTo(Math.PI / 2, 9)
+  })
+
+  it('say what is wrong with them', () => {
+    expect(() => assembleShip({ format: 2, name: 'Test', parts: [tank] })).toThrow('format 2')
+    expect(() => assemble({ ...tank, part: 'warp-drive' })).toThrow('warp-drive')
+    expect(() => assemble(tank, tank)).toThrow('two parts called "tank"')
+    expect(() => assemble(fin({}), tank)).toThrow('not listed before it')
+    expect(() => assemble(tank, fin({ on: undefined }))).toThrow('not listed before it')
+    expect(() => assemble(tank, fin({ at: 'nose' }))).toThrow('no face called "nose"')
+    expect(() => assemble(tank, fin({ by: 'tip' }))).toThrow('no face called "tip"')
+  })
+})

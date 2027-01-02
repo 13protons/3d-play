@@ -39,53 +39,7 @@
       },
       "velocity": [-394.81, 171.18, 29622.37],
       "mesh": "cylinder",
-      "resources": {
-        "dryMass": 7300,
-        "fuelMass": 95000
-      },
-      "aero": {
-        "model": "simple-drag",
-        "dragCoefficient": 0.4,
-        "referenceArea": 7,
-        "referenceLength": 3,
-        "centerOfPressureBody": [0, 0, 0]
-      },
-      "parts": [
-        {
-          "instanceId": "engine",
-          "defId": "booster-engine",
-          "parentInstanceId": null,
-          "parentAttachPointId": null,
-          "myAttachPointId": "root",
-          "localPosition": [0, 0, 0],
-          "localRotation": [0, 0, 0, 1],
-          "stage": 0,
-          "active": true
-        },
-        {
-          "instanceId": "tank",
-          "defId": "large-tank",
-          "parentInstanceId": "engine",
-          "parentAttachPointId": "top",
-          "myAttachPointId": "bottom",
-          "localPosition": [0, 0, 9.6],
-          "localRotation": [0, 0, 0, 1],
-          "fuel": 95000,
-          "stage": 0,
-          "active": true
-        },
-        {
-          "instanceId": "capsule",
-          "defId": "capsule",
-          "parentInstanceId": "tank",
-          "parentAttachPointId": "top",
-          "myAttachPointId": "bottom",
-          "localPosition": [0, 0, 9.5],
-          "localRotation": [0, 0, 0, 1],
-          "stage": 1,
-          "active": true
-        }
-      ]
+      "ship": "kit-first-stage"
     }
   ]
 }
