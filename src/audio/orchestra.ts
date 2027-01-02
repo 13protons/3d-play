@@ -44,9 +44,6 @@ export function nearestSample<T extends { midi: number }>(samples: readonly T[],
   return samples.reduce((best, s) => (Math.abs(s.midi - midi) < Math.abs(best.midi - midi) ? s : best))
 }
 
-/** Finished recordings are already as loud as they go; this leaves room for the engine. */
-const RECORDING_VOLUME = 0.7
-
 /** Notes are handed to the audio clock this far ahead, so a slow frame can't be heard. */
 const AHEAD = 1.5
 
@@ -194,13 +191,8 @@ export class Orchestra {
     if (this.recording) {
       const whole = context.createBufferSource()
       whole.buffer = this.recording
-      const gain = context.createGain()
-      gain.gain.value = RECORDING_VOLUME
-      whole.connect(gain).connect(this.swell)
-      whole.onended = () => {
-        this.playing.delete(whole)
-        gain.disconnect()
-      }
+      whole.connect(this.swell)
+      whole.onended = () => this.playing.delete(whole)
       whole.start(when)
       this.playing.add(whole)
       return
