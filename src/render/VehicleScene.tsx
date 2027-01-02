@@ -33,6 +33,7 @@ import {
 import { lookAround, surroundings } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
 import { FLAME_COLOR, flameLight } from './flame';
+import { Smoke } from './Smoke';
 import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
@@ -508,6 +509,7 @@ function VehicleSceneContent() {
       <EnableSceneLayers />
       <VehicleMesh />
       <NearbyCraft />
+      <Smoke />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}
