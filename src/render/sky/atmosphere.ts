@@ -288,6 +288,15 @@ function quad(node: unknown): QuadMesh {
   return new QuadMesh(material)
 }
 
+/**
+ * Whether the sky from height `h` can be read from tables drawn for `drawn`, all in km: whether the horizon, and the top
+ * of the air seen from above it, are within a quarter of a pixel. Across that top the tables are laid out differently.
+ */
+export function looksTheSame(drawn: number, h: number, radius: number, top: number): boolean {
+  if (drawn > top !== h > top) return false
+  return Math.abs(h - drawn) < 0.0002 * Math.sqrt(2 * radius * Math.min(h, Math.abs(h - top)))
+}
+
 export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: TextureNode) {
   const common = wgsl(commonWgsl(body))
   const px = screenCoordinate.xy
@@ -371,8 +380,7 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     far.value = cam.far / scale
     if (!baked) run(renderer, bakes)
     baked = true
-    // They need not follow changes too small to see. This much height moves the horizon by a quarter of a pixel.
-    if (Math.abs(h.value - drawnFor.h) < 0.0002 * Math.sqrt(2 * h.value * body.radius / 1000) && Math.abs(sunMu.value - drawnFor.sunMu) < 0.0002) return
+    if (looksTheSame(drawnFor.h, h.value, body.radius / 1000, body.atmosphereRender!.shellHeight / 1000) && Math.abs(sunMu.value - drawnFor.sunMu) < 0.0002) return
     drawnFor.h = h.value
     drawnFor.sunMu = sunMu.value
     run(renderer, perFrame)
