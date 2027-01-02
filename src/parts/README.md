@@ -38,6 +38,11 @@ Each part comes in up to three versions:
 |---|---|---|---|
 | Booster engine | 68,492 triangles | 3,284 | 372 |
 | Large tank | not kept | 544 | 96 |
+| Interstage | not kept | 224 | 96 |
+| Upper engine | not kept | 2,732 | 316 |
+| Short tank | not kept | 384 | 60 |
+| Decoupler ring | not kept | 208 | 48 |
+| Crew pod | not kept | 530 | 144 |
 
 - **High** is for reference and close-up pictures, and not shipped: `scripts/parts/high/`. The engine's is its first
   design, with spokes, hoses and real bolts. The script has since dropped those, so it can't build this file again:
@@ -49,7 +54,8 @@ Each part comes in up to three versions:
   is 80 m away on a screen 1080 pixels high with the 50° flight camera. To be settled by watching a whole rocket
   cross that distance. One distance for all parts, so a rocket changes as a whole.
 - A part's weight, thrust, attach points and strength are in `src/data/partCatalog.ts`. Give a new part its entry there, with `farMeshId` to switch to the far model beyond 80 m.
-- The mission *Mercury Kit, First Stage* flies the parts made so far.
+- The mission *Mercury Kit, Orbit* flies them all. The interstage takes the upper engine by the underside of its
+  mounting ring, so the engine hangs inside it.
 
 `first-stage` on the page stacks the tank on the engine, to check the joint.
 
@@ -61,8 +67,8 @@ Each part comes in up to three versions:
 
 Textures are WebP, which is small to download but fills the graphics card unpacked. KTX2 stays packed there. The booster engine and large tank together, with smaller copies for distance included:
 
-- **WebP (now):** 332 KB to download, 16.8 MB on the card.
-- **KTX2, ETC1S at quality 255:** 524 KB, 2.1 MB where the card takes ETC2 (Macs, phones), 4.2 MB where it takes BC7 (most PCs). Side by side we saw no difference, normals included. At quality 128 it is 350 KB.
-- **KTX2, UASTC:** 1.8 to 2.1 MB, 4.2 MB. Closer to the source than we need.
+- **WebP (now):** 382 KB to download, 18.2 MB on the card.
+- **KTX2, ETC1S at quality 255:** 601 KB, 2.3 MB where the card takes ETC2 (Macs, phones), 4.5 MB where it takes BC7 (most PCs). Side by side we saw no difference, normals included. At quality 128 it is 396 KB.
+- **KTX2, UASTC:** 1.8 to 2.4 MB, 4.5 MB on the card. Closer to the source than we need.
 
 Sizes on the card are worked out, not read from it. The decoder is another 245 KB, once. Textures are shared, so this grows with the kinds of part, not with their number. Before using it: `useGLTF` and the loader in `src/sim/aero/shapes.ts` both need a `KTX2Loader`, or the craft loses its measured air.

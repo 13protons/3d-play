@@ -22,6 +22,7 @@ const KIT_VIEWS: Record<string, string[]> = {
   'booster-engine-far': ['booster-engine-far'],
   'large-tank': ['large-tank'],
   'large-tank-far': ['large-tank-far'],
+  ...Object.fromEntries(['interstage', 'upper-engine', 'short-tank', 'decoupler-ring', 'crew-pod'].flatMap((id) => [[id, [id]], [`${id}-far`, [`${id}-far`]]])),
   'first-stage': ['large-tank', 'booster-engine'],
   'first-stage-far': ['large-tank-far', 'booster-engine-far'],
 }

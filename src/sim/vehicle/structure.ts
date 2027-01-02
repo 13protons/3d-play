@@ -300,22 +300,56 @@ export class VehicleStructure {
     return this.stageSummaries().reduce((sum, s) => sum + s.deltaV, 0)
   }
 
+  /** The current stage's decouplers. */
+  private firingDecouplers() {
+    return this.parts.filter((part) => part.active && part.stage === this.currentStage).flatMap((part) => {
+      const decoupler = this.definitions.get(part.defId)?.modules.find((mod) => mod.kind === 'decoupler')
+      return decoupler ? [{ part, decoupler }] : []
+    })
+  }
+
+  /** How hard firing the current stage pushes what stays (N·s). */
+  separationPush(): number {
+    return this.canStage() ? this.firingDecouplers().reduce((sum, { decoupler }) => sum + decoupler.push, 0) : 0
+  }
+
+  /** What stays joined to the last stage's parts once the current decouplers have cut; null if there are none. */
+  private keptByDecouplers(): Set<string> | null {
+    const firing = this.firingDecouplers()
+    if (firing.length === 0) return null
+    const cut = (id: string | null, point: string | null) => firing.some(({ part, decoupler }) => part.instanceId === id && decoupler.cuts === point)
+    const active = this.parts.filter((part) => part.active)
+    const joints = active.filter((part) => part.parentInstanceId && !cut(part.instanceId, part.myAttachPointId) && !cut(part.parentInstanceId, part.parentAttachPointId))
+    const last = Math.max(...active.map(({ stage }) => stage))
+    const kept = new Set(active.filter(({ stage }) => stage === last).map(({ instanceId }) => instanceId))
+    for (let before = -1; before !== kept.size;) {
+      before = kept.size
+      for (const { instanceId, parentInstanceId } of joints) {
+        if (kept.has(instanceId)) kept.add(parentInstanceId!)
+        else if (kept.has(parentInstanceId!)) kept.add(instanceId)
+      }
+    }
+    return kept
+  }
+
   /** True while a later stage exists to advance to. */
   canStage(): boolean {
     return this.parts.some((p) => p.active && p.stage > this.currentStage)
   }
 
   /**
-   * Fire the current stage: jettison its active parts (decouple), advance to the
-   * next stage, and rebuild the skeleton + fuel map for the new active set.
+   * Fire the current stage: jettison what its decouplers cut off, or its active
+   * parts if it has none, advance to the next stage, and rebuild the skeleton +
+   * fuel map for the new active set.
    * Returns the jettisoned instance ids for the structural-sync event. A no-op
    * (empty array) when no later stage exists.
    */
   stage(): string[] {
     if (!this.canStage()) return []
     const jettisoned: string[] = []
+    const kept = this.keptByDecouplers()
     for (const part of this.parts) {
-      if (part.active && part.stage === this.currentStage) {
+      if (part.active && (kept ? !kept.has(part.instanceId) : part.stage === this.currentStage)) {
         part.active = false
         jettisoned.push(part.instanceId)
       }

@@ -445,6 +445,7 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
 
   if (msg.type === 'stage') {
     if (craft.structure) {
+      const push = craft.structure.separationPush()
       const jettisoned = craft.structure.stage()
       if (jettisoned.length > 0) {
         // Structural-sync: tell the outside render mirror what was dropped.
@@ -453,6 +454,8 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
         if (craft.resources) {
           const agg = craft.structure.aggregate()
           craft.resources = { dryMass: craft.resources.dryMass, fuelMass: craft.structure.totalFuel(), mass: agg.mass }
+          // shortcut: along the nose, turn it with the decoupler once parts can come off sideways.
+          if (craft.surfaceContact.type === 'flying') mat3MulVec(mat3FromQuaternion(craft.orientation), [0, 0, push / agg.mass]).forEach((by, axis) => { craft.stateVec[3 + axis] += by })
         }
         emitControls(craft)
       }

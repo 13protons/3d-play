@@ -51,9 +51,13 @@ export interface EngineModule {
   restarts?: number
 }
 
-/** A decoupler is the cut point a stage fires to jettison everything below it. */
+/** Cuts a joint when its stage is fired, and everything on the far side from the crew falls away. */
 export interface DecouplerModule {
   kind: 'decoupler'
+  /** The attach point whose joint it cuts. */
+  cuts: string
+  /** How hard it pushes the two sides apart (N·s). */
+  push: number
 }
 
 /** A reaction wheel contributes attitude-control torque about the vehicle axes. */

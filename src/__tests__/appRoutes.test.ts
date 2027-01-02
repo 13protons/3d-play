@@ -57,6 +57,7 @@ describe('appRoutes', () => {
       'two-stage-ascent',
       'finned-rocket',
       'mercury-first-stage',
+      'mercury-orbit',
       'mountain-valley',
       'river-bank',
       'lake-shore',

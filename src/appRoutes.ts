@@ -36,6 +36,7 @@ export const scenarios = [
   { id: 'two-stage-ascent', label: 'Launch: Two-Stage Ascent' },
   { id: 'finned-rocket', label: 'Launch: Finned Rocket' },
   { id: 'mercury-first-stage', label: 'Launch: Mercury Kit, First Stage' },
+  { id: 'mercury-orbit', label: 'Launch: Mercury Kit, Orbit' },
   { id: 'mountain-valley', label: 'Launch: Mountain Valley' },
   { id: 'river-bank', label: 'Launch: River Bank' },
   { id: 'lake-shore', label: 'Launch: Lake Shore' },
