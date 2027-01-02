@@ -204,20 +204,28 @@ export class DrawnTiles {
   }
 }
 
-/** Has a page draw only these slots: the graphics card would work through the vertices of all others to show nothing. */
+/**
+ * Has a page draw only these slots: the graphics card would work through the vertices of all others to show nothing.
+ * Those it draws already stay where they are in the index, so that little is uploaded while the camera turns.
+ */
 function showSlots(page: Page, slots: number[]): void {
-  const { geometry } = page.mesh
+  const { shown, mesh: { geometry } } = page
   const index = geometry.index!
   const size = TILE_INDEX.length
   if (slots.length) page.mesh.visible = true
-  geometry.setDrawRange(0, slots.length * size)
-  slots.forEach((slot, i) => {
-    if (page.shown[i] === slot) return
-    page.shown[i] = slot
+  // Never nothing, which browsers warn about: a triangle out of view costs as little.
+  geometry.setDrawRange(0, Math.max(3, slots.length * size))
+  const wanted = new Set(slots)
+  const drawn = new Set(shown)
+  const toPlace = [...slots.filter((slot) => !drawn.has(slot)), ...shown.slice(slots.length).filter((slot) => wanted.has(slot))]
+  shown.length = Math.min(shown.length, slots.length)
+  for (let i = 0; i < slots.length; i++) {
+    if (wanted.has(shown[i])) continue
+    const slot = shown[i] = toPlace.pop()!
     ;(index.array as Uint16Array).set(pageIndex.subarray(slot * size, (slot + 1) * size), i * size)
     index.addUpdateRange(i * size, size)
     index.needsUpdate = true
-  })
+  }
 }
 
 const SLOT_OFFSET = TILE_LAYOUT.position + TILE_LAYOUT.parentDrop + TILE_LAYOUT.up

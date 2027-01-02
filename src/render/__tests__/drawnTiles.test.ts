@@ -44,7 +44,7 @@ function view() {
         const position = mesh.geometry.getAttribute('position') as InterleavedBufferAttribute
         const slot = mesh.geometry.getAttribute('slot')
         const index = mesh.geometry.index!
-        for (let i = 0; i < mesh.geometry.drawRange.count; i += TILE_INDEX.length) {
+        for (let i = 0; i + TILE_INDEX.length <= mesh.geometry.drawRange.count; i += TILE_INDEX.length) {
           const vertex = index.getX(i) - TILE_INDEX[0]
           expect(index.getX(i + TILE_INDEX.length - 1)).toBe(vertex + TILE_INDEX[TILE_INDEX.length - 1])
           const key = position.getX(vertex)
@@ -107,6 +107,34 @@ describe('DrawnTiles', () => {
     tiles.show(() => set([]))
     expect(drawn()).toEqual([1])
     expect(drawn(new Matrix4().makeTranslation(1e6, 0, 0))).toEqual([])
+  })
+
+  it('uploads only what changes as tiles come into view and leave it', () => {
+    const { tiles, arrive, drawn } = view()
+    const spread = () => set(range(1, 6))
+    for (let i = 0; i < 2; i++) {
+      tiles.show(spread)
+      arrive()
+    }
+    tiles.show(spread)
+    expect(drawn()).toEqual(range(1, 6))
+    const index = (tiles.group.children[0] as Mesh).geometry.index!
+    const uploads = () => {
+      const count = index.updateRanges.length
+      index.clearUpdateRanges()
+      return count
+    }
+    expect(uploads()).toBe(6)
+    const without = (gone: number[]) => () => set(range(1, 6).filter((key) => !gone.includes(key)))
+    const show = (ground: () => ReturnType<typeof set>) => {
+      tiles.show(ground)
+      tiles.show(ground)
+      return drawn()
+    }
+    expect(show(without([2]))).toEqual([1, 3, 4, 5, 6])
+    expect(uploads()).toBe(1)
+    expect(show(without([1, 2, 3]))).toEqual([4, 5, 6])
+    expect(uploads()).toBeLessThanOrEqual(2)
   })
 
   it('tells the shader how far its ground is stretched, and keeps mountains raised into sight', () => {
