@@ -131,13 +131,12 @@ perform({
   to: 'chopin-prelude-4.mid',
   beats: 4,
   pickup: 1,
-  order: [[1, 26]],
+  // The second half only: both halves open with the same tune, so the whole sounds like one that starts over.
+  order: [[13, 26]],
   pedalEvery: 2,
   shape: [
-    // The bar before the first note is hurried through.
-    [1, 600, 0.3], [1.6, 600, 0.3], [1.65, 44, 0.32], [2, 52, 0.34], [6, 54, 0.36], [10, 53, 0.33], [12, 50, 0.32], [13, 44, 0.36],
-    [14, 52, 0.36], [16, 56, 0.44], [17, 62, 0.56], [18.5, 64, 0.66], [20, 54, 0.44], [22, 50, 0.32], [23.5, 42, 0.26], [24, 38, 0.24],
-    [25, 38, 0.22], [26, 34, 0.2], [27, 34, 0.18],
+    [1, 44, 0.36], [2, 52, 0.36], [4, 56, 0.44], [5, 62, 0.56], [6.5, 64, 0.66], [8, 54, 0.44], [10, 50, 0.32], [11.5, 42, 0.26],
+    [12, 38, 0.24], [13, 38, 0.22], [14, 34, 0.2], [15, 34, 0.18],
   ],
   // The sinking chords stay far below the tune.
   weigh: (n) => (n.hand === 0 ? 1.4 : n.long > 384 ? 1 : 0.62),

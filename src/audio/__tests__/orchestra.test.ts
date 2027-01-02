@@ -23,7 +23,7 @@ describe('orchestra', () => {
       const [beats, unit] = header.timeSignatures[0]?.timeSignature ?? [4, 4]
       return Math.round(durationTicks / (header.ppq * beats * (4 / unit)))
     })
-    expect(bars).toEqual([64, 96, 50, 78, 35, 26, 277])
+    expect(bars).toEqual([64, 96, 50, 78, 35, 14, 277])
   })
 
   it('uses every voice', () => {

@@ -17,7 +17,7 @@ export type Situation = 'liftoff' | 'reachedOrbit' | 'orbit' | 'coast' | 'approa
 
 interface Cue {
   file: string
-  /** Seconds of quiet before it starts. */
+  /** Seconds from the moment to its music, in which the piece before it fades. */
   after: number
   fadeIn: number
   /** Seconds the piece before it takes to fade. */
@@ -26,19 +26,24 @@ interface Cue {
   again?: number
 }
 
+/** Moments are first heard for themselves, this many seconds. */
+const PAUSE = 7
+
 /** What each situation sounds like. One that is not here is silent. */
 export const CUES: Record<Situation, Cue> = {
+  // Its pause is the wait to be sure of a launch.
   liftoff: { file: 'affirmations.mp3', after: 0, fadeIn: 6, clears: 4 },
+  // The one moment that is met by its music at once.
   reachedOrbit: { file: 'clair-de-lune.mid', after: 0, fadeIn: 0, clears: 1 },
-  orbit: { file: 'gymnopedie-1.mid', after: 0, fadeIn: 0, clears: 4, again: 120 },
-  coast: { file: 'drift.mid', after: 2, fadeIn: 6, clears: 4, again: 120 },
-  approach: { file: 'affirmations.mp3', after: 0, fadeIn: 6, clears: 4 },
-  landed: { file: 'bach-prelude-1.mid', after: 2, fadeIn: 0, clears: 2 },
-  crashed: { file: 'chopin-prelude-4.mid', after: 4, fadeIn: 0, clears: 0.2 },
+  orbit: { file: 'gymnopedie-1.mid', after: PAUSE, fadeIn: 0, clears: 4, again: 120 },
+  coast: { file: 'drift.mid', after: PAUSE, fadeIn: 6, clears: 4, again: 120 },
+  approach: { file: 'affirmations.mp3', after: PAUSE, fadeIn: 6, clears: 4 },
+  landed: { file: 'bach-prelude-1.mid', after: PAUSE, fadeIn: 0, clears: 2 },
+  crashed: { file: 'chopin-prelude-4.mid', after: PAUSE, fadeIn: 0, clears: 0.2 },
 }
 
 /** Off the ground this long is a launch and not a bounce; also lets the engine be heard alone. */
-const LIFTOFF = 7
+const LIFTOFF = PAUSE
 /** A landing counts after this long in the air, so settling on the pad is none. */
 const FLIGHT = 20
 /** Coasting this long settles what comes next, so a short burn changes nothing. */
@@ -76,7 +81,7 @@ export class MusicDirector {
       this.situation = next
       const clears = next ? CUES[next].clears : ARRIVING
       if (this.sounding) action.stop = clears
-      this.wait = next && CUES[next].after + (this.sounding ? clears : 0)
+      this.wait = next && Math.max(CUES[next].after, this.sounding ? clears : 0)
       this.sounding = false
     }
     if (this.wait === null) return action

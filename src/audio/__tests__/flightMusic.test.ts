@@ -50,29 +50,29 @@ describe('flight music', () => {
   })
 
   it('starts with the background music in a mission that begins in space', () => {
-    expect(fly([[orbit, 10]])).toEqual(['0 gymnopedie-1'])
-    expect(fly([[coast, 10]])).toEqual(['2 drift'])
+    expect(fly([[orbit, 10]])).toEqual(['7 gymnopedie-1'])
+    expect(fly([[coast, 10]])).toEqual(['7 drift'])
   })
 
   it('keeps playing through a burn', () => {
-    expect(fly([[orbit, 30], [{ ...orbit, burning: true }, 60], [orbit, 30]])).toEqual(['0 gymnopedie-1'])
+    expect(fly([[orbit, 30], [{ ...orbit, burning: true }, 60], [orbit, 30]])).toEqual(['7 gymnopedie-1'])
   })
 
   it('celebrates an orbit round each new body, once', () => {
     const moon = { ...orbit, bodyId: 'moon' }
     expect(fly([[orbit, 30], [coast, 30], [moon, 220, 'ends'], [{ ...moon, burning: true }, 10], [moon, 130]])).toEqual([
-      '0 gymnopedie-1', '30 stop', '36 drift', '60 stop', '61 clair-de-lune', '400 gymnopedie-1',
+      '7 gymnopedie-1', '30 stop', '37 drift', '60 stop', '61 clair-de-lune', '400 gymnopedie-1',
     ])
   })
 
   it('lets the orbit piece finish before the coast', () => {
-    expect(fly([[pad, 1], [climb, 300, 'ends'], [orbit, 20], [coast, 50, 'ends'], [coast, 10]])).toEqual(['8 affirmations', '301 clair-de-lune', '373 drift'])
+    expect(fly([[pad, 1], [climb, 300, 'ends'], [orbit, 20], [coast, 50, 'ends'], [coast, 10]])).toEqual(['8 affirmations', '301 clair-de-lune', '378 drift'])
   })
 
   it('goes quiet on the way down, then plays the approach and the landing', () => {
     const descent = { ...climb, burning: false, secondsToGround: 900 }
     expect(fly([[orbit, 30], [descent, 60], [falling, 60], [climb, 60], [landed, 30]])).toEqual([
-      '0 gymnopedie-1', '35 stop', '90 affirmations', '210 stop', '214 bach-prelude-1',
+      '7 gymnopedie-1', '35 stop', '97 affirmations', '210 stop', '217 bach-prelude-1',
     ])
   })
 
@@ -81,11 +81,15 @@ describe('flight music', () => {
   })
 
   it('does not start the launch music over when a launch is aborted', () => {
-    expect(fly([[pad, 1], [climb, 40], [falling, 40], [landed, 10]])).toEqual(['8 affirmations', '81 stop', '85 bach-prelude-1'])
+    expect(fly([[pad, 1], [climb, 40], [falling, 40], [landed, 10]])).toEqual(['8 affirmations', '81 stop', '88 bach-prelude-1'])
+  })
+
+  it('plays the crash and landing music once', () => {
+    for (const after of [crashed, landed]) expect(fly([[pad, 1], [climb, 40], [after, 130, 'ends'], [after, 300]])).toHaveLength(3)
   })
 
   it('cuts dead for a crash', () => {
-    expect(fly([[pad, 1], [climb, 40], [crashed, 60]])).toEqual(['8 affirmations', '41 stop', '45 chopin-prelude-4'])
+    expect(fly([[pad, 1], [climb, 40], [crashed, 60]])).toEqual(['8 affirmations', '41 stop', '48 chopin-prelude-4'])
   })
 })
 
