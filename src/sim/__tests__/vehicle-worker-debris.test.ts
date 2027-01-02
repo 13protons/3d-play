@@ -3,6 +3,7 @@ import ascent from '../../../public/data/scenarios/two-stage-ascent.json'
 import mercury from '../../../public/data/scenarios/mercury-orbit.json'
 import { craftOf } from '../../data/__fixtures__/craftOf'
 import { partDefsFor } from '../../data/partCatalog'
+import { assembleShip } from '../../data/ship'
 import type { TrajectoryCurve, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 import { evaluateCurve } from '../curves'
 import { mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Scale, vec3Sub, type Vec3 } from '../vehicle/mat3'
@@ -94,15 +95,35 @@ it('leaves the stage that it drops on the ground standing, and stands on it unti
   expect(controls(id).surfaceState).toBe('landed')
 })
 
-it('stays on the stage below while its engine is too weak to lift it', () => {
+it.each(['before', 'after'])('stays on the stage below while its engine is too weak to lift it, throttled up %s staging', (when) => {
+  const throttle = () => send({ type: 'set-throttle', id: 'craft', value: 0.1 })
   start(0, [0, 0, 0], { parts: craftOf(mercury).parts, gm: 3.986e14 })
+  if (when === 'before') throttle()
   fly(0, 0.5)
   const before = origin(curve('craft')!.p1, 'craft')
   send({ type: 'stage', id: 'craft' })
-  send({ type: 'set-throttle', id: 'craft', value: 0.1 })
+  if (when === 'after') throttle()
   fly(0.5, 3)
   expect(controls('craft')).toMatchObject({ surfaceState: 'flying', heldUp: true })
   expectClose(origin(curve('craft')!.p1, 'craft'), before, 1)
+})
+
+it('pushes what was on the nose ahead', () => {
+  const { parts } = assembleShip({ format: 1, name: 'Tower', parts: [
+    { id: 'pod', part: 'crew-pod' },
+    { id: 'ring', part: 'decoupler-ring', on: 'pod', at: 'top', by: 'bottom' },
+    { id: 'tower', part: 'short-tank', on: 'ring', at: 'top', by: 'bottom' },
+  ] })
+  start(100_000, [0, 0, 0], { parts })
+  fly(0, 0.1)
+  send({ type: 'stage', id: 'craft' })
+  const [{ debris: [{ id }] }] = all('vehicle-structure')
+  const ahead = () => mat3MulVec(mat3Transpose(mat3FromQuaternion(controls('craft').orientation)), vec3Sub(curve(id)!.p1, curve('craft')!.p1))[2]
+  fly(0.1, 0.2)
+  const soon = ahead()
+  expect(soon).toBeGreaterThan(0)
+  fly(0.2, 2)
+  expect(ahead()).toBeGreaterThan(soon + 0.5)
 })
 
 it('does not stage a wreck', () => {

@@ -487,7 +487,7 @@ function stage(craft: Craft): void {
     const { mass, centerOfMass } = built.aggregate()
     const toWorld = mat3FromQuaternion(whole.orientation)
     const arm = vec3Sub(centerOfMass, whole.centerOfMass)
-    const flying = craft.surfaceContact.type === 'flying'
+    const flying = craft.surfaceContact.type === 'flying' && !craft.heldUp
     // shortcut: along the nose, turn it with the decoupler once parts can come off sideways.
     const kick = vec3Add(vec3Cross(whole.angularVelocity, arm), [0, 0, flying ? impulse / mass : 0])
     const [position, velocity] = [mat3MulVec(toWorld, arm), mat3MulVec(toWorld, kick)]
@@ -496,8 +496,11 @@ function stage(craft: Craft): void {
     // shortcut: on the ground every piece goes on standing straight above the craft's one contact point, give each its own once stages can hang at the side.
     piece.perch = flying ? 0 : Math.max(0, centerOfMass[2] - base - built.groundClearance())
   }
-  if (jettisoned.length) part(craft, structure, push)
-  const debris = pieces.map((built) => {
+  // Away from the rest: what was on the nose goes ahead.
+  const restAt = structure.aggregate().centerOfMass[2]
+  const pushes = pieces.map((built) => (built.aggregate().centerOfMass[2] > restAt ? push : -push) / pieces.length)
+  if (jettisoned.length) part(craft, structure, -pushes.reduce((sum, one) => sum + one, 0))
+  const debris = pieces.map((built, i) => {
     const { inertia } = built.aggregate()
     const piece: Craft = {
       ...whole,
@@ -513,7 +516,7 @@ function stage(craft: Craft): void {
       airLoads: null,
       droppedFrom: craft,
     }
-    part(piece, built, -push / pieces.length)
+    part(piece, built, pushes[i])
     crafts.set(piece.id, piece)
     return piece
   })
