@@ -2,9 +2,15 @@ import { useEffect, useMemo } from 'react'
 import { Color } from 'three'
 import type { ColorRepresentation, Vector3 } from 'three'
 import type { ThreeElements } from '@react-three/fiber'
+import { screenDPR, uniform } from 'three/tsl'
 import { Line2NodeMaterial } from 'three/webgpu'
 import { Line2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+
+// three makes a new value for the pixel ratio with each shader, and keeps only the last one current: after a change of
+// resolution, all other lines would have the wrong width. This has every shader share one value.
+const sharedDPR = uniform(1)
+Object.assign(screenDPR, { setup: () => Object.assign(screenDPR, { _output: sharedDPR })._output })
 
 export type LinePoint = Vector3 | [number, number, number] | number[]
 

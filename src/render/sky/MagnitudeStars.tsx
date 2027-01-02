@@ -76,7 +76,8 @@ function createMagnitudeStarMaterial(data: StarInstanceData): PointsNodeMaterial
   const size = add(1.0, mul(visible, mul(pow(bright01, STAR_SIZE_CURVE), STAR_SIZE_SPREAD)))
   // The material multiplies by screenDPR, which three keeps current only for the canvas that
   // built its shader last. Cancel it and use this canvas's own ratio.
-  material.sizeNode = size.mul(dpr).div(screenDPR)
+  // Anything smaller than a rendered pixel could fall between pixels and vanish.
+  material.sizeNode = size.mul(dpr).max(1).div(screenDPR)
   material.sizeAttenuation = false
   material.userData.limit = limit
   material.userData.dpr = dpr
