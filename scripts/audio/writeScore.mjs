@@ -56,11 +56,11 @@ bars.forEach(([low, mid, high, figure], bar) => {
 })
 
 // Each tune: note, beats (r = rest)
-const tune = (play, line, velocity) => {
+const tune = (play, line, velocity, ring = 0.98) => {
   let beat = 0
   for (const step of line.trim().split(/\s+/)) {
     const [note, beats] = step.split(':')
-    if (note !== 'r') play(note, beat, Number(beats) * 0.98, velocity)
+    if (note !== 'r') play(note, beat, Number(beats) * ring, velocity)
     beat += Number(beats)
   }
 }
@@ -71,7 +71,7 @@ tune(horn, `D3:2 A3:2  A#3:3 A3:1  F3:2 C4:2  G3:4
 tune(piano, `r:1 A5:1.5 E5:1.5  r:2 D5:2  r:1 C5:1 A4:2  r:2 G5:2
              r:1 F5:1.5 E5:1.5  r:2 D5:2  r:1 A#4:1 F5:2  E5:4
              r:1 A5:1.5 F5:1.5  r:2 G5:2  r:1 F5:1 D5:2  r:4
-             r:1 D5:1.5 A#4:1.5  r:2 A4:2  r:1 F4:1 A#4:2  C5:4`, 0.5)
+             r:1 D5:1.5 A#4:1.5  r:2 A4:2  r:1 F4:1 A#4:2  C5:4`, 0.5, 1.4)
 
 writeFileSync('public/audio/ascent.mid', score.toArray())
 console.log(`${score.duration.toFixed(1)} s, ${score.tracks.map((t) => `${t.name} ${t.notes.length}`).join(', ')}`)

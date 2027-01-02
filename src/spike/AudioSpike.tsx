@@ -338,6 +338,13 @@ const panel: React.CSSProperties = {
 const row: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0 14px' }
 const button: React.CSSProperties = { padding: '6px 10px', background: '#1d2430', color: '#dfe7f2', border: '1px solid #3b4659', cursor: 'pointer', font: 'inherit' }
 
+/** The last two bring players in and out themselves, so every voice is let in. */
+const PIECES = [
+  { name: 'Ascent', file: 'ascent', follows: true },
+  { name: 'Drift', file: 'drift', follows: false },
+  { name: 'Clair de lune', file: 'clair-de-lune', follows: false },
+]
+
 export function AudioSpikePage() {
   const [flight] = useState(() => new Flight())
   const readout = useRef<HTMLDivElement>(null)
@@ -346,7 +353,7 @@ export function AudioSpikePage() {
   const [stage, setStage] = useState<Stage | null>(null)
   const [status, setStatus] = useState('')
   const [music, setMusic] = useState(false)
-  const [scoreName, setScoreName] = useState('Ascent (written for this game)')
+  const [scoreName, setScoreName] = useState('Ascent')
   const [placed, setPlaced] = useState<Placed[]>([])
   const [chosen, setChosen] = useState<number | null>(null)
 
@@ -380,7 +387,7 @@ export function AudioSpikePage() {
     space.add(s, 'falloff', 0.2, 1.2).name('fades with distance')
     space.add(s, 'hull', 0, 1).name('heard through hull')
     const score = gui.addFolder('Music follows the flight')
-    score.add(s, 'follow').name('follow')
+    score.add(s, 'follow').name('follow').listen()
     score.add(s, 'intensity', 0, 1).listen().onChange(() => flight.stopFollowing())
     for (const voice of Object.keys(VOICES) as Voice[]) {
       score.add({ [voice]: true }, voice).onChange((on: boolean) => stage.orchestra.setMuted(voice, !on))
@@ -405,6 +412,21 @@ export function AudioSpikePage() {
     if (music) stage.orchestra.stop()
     else stage.orchestra.play()
     setMusic(!music)
+  }
+
+  async function choosePiece({ name, file, follows }: (typeof PIECES)[number]) {
+    if (!stage) return
+    try {
+      const response = await fetch(`/audio/${file}.mid`)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      stage.orchestra.setScore(await response.arrayBuffer())
+      flight.settings.follow = follows
+      if (!follows) flight.settings.intensity = 1
+      setScoreName(name)
+      setStatus('')
+    } catch {
+      setStatus(`${name} could not be loaded.`)
+    }
   }
 
   async function openScore(file: File | undefined) {
@@ -516,6 +538,11 @@ export function AudioSpikePage() {
             ))}
             {placed.length > 0 && <p>Drag the arrows to move the chosen sound.</p>}
             <strong>Music</strong>
+            <div style={row}>
+              {PIECES.map((piece) => (
+                <button key={piece.file} style={button} aria-pressed={scoreName === piece.name} onClick={() => void choosePiece(piece)}>{piece.name}</button>
+              ))}
+            </div>
             <div style={row}>
               <button style={button} onClick={toggleMusic}>{music ? 'Stop' : 'Play'}</button>
               <label style={button}>

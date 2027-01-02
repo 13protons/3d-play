@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { VOICES, nearestSample, voiceFor } from '../orchestra'
 
 const samples = JSON.parse(readFileSync('public/audio/orchestra.json', 'utf8')) as Record<string, { midi: number }[]>
-const score = new Midi(readFileSync('public/audio/ascent.mid'))
+const scores = ['ascent', 'drift', 'clair-de-lune'].map((name) => new Midi(readFileSync(`public/audio/${name}.mid`)))
+const tracks = scores.flatMap((score) => score.tracks)
 
 describe('orchestra', () => {
-  it('has a recording within half an octave of every note in the score', () => {
-    for (const track of score.tracks) {
+  it('has a recording within half an octave of every note in the scores', () => {
+    for (const track of tracks) {
       const voice = voiceFor(track.name, track.instrument.number)
       expect(voice).toBe(track.name)
       for (const { midi } of track.notes) {
@@ -17,8 +18,16 @@ describe('orchestra', () => {
     }
   })
 
+  it('ends each score on the bar where it starts over', () => {
+    const bars = scores.map(({ header, durationTicks }) => {
+      const [beats, unit] = header.timeSignatures[0]?.timeSignature ?? [4, 4]
+      return Math.round(durationTicks / (header.ppq * beats * (4 / unit)))
+    })
+    expect(bars).toEqual([16, 96, 50])
+  })
+
   it('uses every voice', () => {
-    expect(score.tracks.map((t) => t.name).sort()).toEqual(Object.keys(VOICES).sort())
+    expect([...new Set(tracks.map((t) => t.name))].sort()).toEqual(Object.keys(VOICES).sort())
   })
 
   it('finds a voice for instruments it does not have', () => {

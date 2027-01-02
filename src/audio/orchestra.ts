@@ -14,7 +14,9 @@ interface Sample {
 /** The order the voices join in, where they sit, and how long they ring on. */
 export const VOICES = {
   piano: { joinsAt: 0, volume: 0.9, pan: -0.25, release: 0.5 },
+  organ: { joinsAt: 0, volume: 0.6, pan: 0, release: 1 },
   cellos: { joinsAt: 0, volume: 0.55, pan: 0.3, release: 0.5 },
+  tick: { joinsAt: 0.1, volume: 0.35, pan: 0.2, release: 0.1 },
   violins: { joinsAt: 0.15, volume: 0.4, pan: -0.4, release: 0.5 },
   bass: { joinsAt: 0.3, volume: 0.7, pan: 0.45, release: 0.4 },
   harp: { joinsAt: 0.45, volume: 0.6, pan: -0.55, release: 0.8 },
@@ -110,8 +112,8 @@ export class Orchestra {
     this.notes = notes
     // Repeat on a bar line, letting the last notes ring over the start.
     const [beats, unit] = score.header.timeSignatures[0]?.timeSignature ?? [4, 4]
-    const bar = (60 / (score.header.tempos[0]?.bpm ?? 120)) * beats * (4 / unit)
-    this.length = Math.max(1, Math.round(score.duration / bar)) * bar
+    const bar = score.header.ppq * beats * (4 / unit)
+    this.length = score.header.ticksToSeconds(Math.max(1, Math.round(score.durationTicks / bar)) * bar)
     if (wasPlaying) this.play()
   }
 
@@ -177,8 +179,8 @@ export class Orchestra {
     tone.frequency.value = 1200 + 9000 * note.velocity
     const gain = context.createGain()
     gain.gain.setValueAtTime(note.velocity, when)
-    // Struck and plucked notes ring for as long as they were recorded.
-    const ends = sample.loop ? when + note.duration : when + Math.max(note.duration, 2)
+    // Plucked and drummed notes ring on; a piano's stop when key and pedal are let go.
+    const ends = sample.loop || note.voice === 'piano' ? when + note.duration : when + Math.max(note.duration, 2)
     gain.gain.setTargetAtTime(0, ends, release / 3)
     source.connect(tone).connect(gain).connect(this.buses[note.voice])
     source.onended = () => {

@@ -214,7 +214,8 @@ INSTRUMENTS = {
     'bass': ('Strings/Solo Contrabass/SusVib', 'BKCtbss_SusVib_{}_v1_rr1.wav', every('F#0 A#0 D1 F#1 A1 C#2 E2'), 4, True),
     'horn': ('Brass/F Horn/sus', 'MOHorn_sus_{}.wav', every('G1_v2_1 A#1_v2_1 D2_v2_1 F2_v2_1 A2_v2_1 C3_v2_1 D4_v1_1 F4_v1_1'), 5, True),
     'harp': ('Strings/Harp', 'KSHarp_{}_mf.wav', every('D2 A2 E3 B3 F4 C5 G5 D6'), 4, False),
-    'piano': ('Keys/Upright Piano', 'Player_dyn2_rr1_{}.wav', every('008 010 012 014 016 018 020 022 024 026 028 030 032 034 036'), 5, False),
+    'piano': ('Keys/Upright Piano', 'Player_dyn2_rr1_{}.wav', every('002 004 006 008 010 012 014 016 018 020 022 024 026 028 030 032 034 036'), 5, False),
+    'organ': ('Keys/Organ/Quiet', 'NT5_PedalQuiet_{}_rr1.wav', every('064 067 070 073 076 079 082'), 5, True),
     'timpani': ('Percussion/Timpani', 'Timpani{}_Hit_v3_rr1_Sum.wav', every('1 2 3 4 5'), 3, False),
 }
 STEP = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
@@ -282,4 +283,8 @@ def instrument(name):
 if __name__ == '__main__':
     with ThreadPoolExecutor(4) as pool: list(pool.map(lambda kv: fetch(kv[0], *kv[1]), SOURCES.items()))
     sounds()
-    json.dump({n: instrument(n) for n in INSTRUMENTS}, open(f'{OUT}/orchestra.json', 'w'))
+    # A soft wooden tap. It has no pitch of its own, so it stands for one note.
+    tap = mix(.3, (fade_out(begin(read(fetch('vsco/Claves1_Hit_v1_rr2_Sum.wav', VSCO + 'Percussion/Claves1_Hit_v1_rr2_Sum.wav'))), .03), 0, .5))
+    write('orchestra-tick', lowpass(tap, 2500), 80)
+    tick = {'tick': [{'midi': 76, 'at': 0, 'seconds': .3}]}
+    json.dump({n: instrument(n) for n in INSTRUMENTS} | tick, open(f'{OUT}/orchestra.json', 'w'))

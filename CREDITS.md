@@ -11,6 +11,11 @@ NASA and the other people and agencies named here do not endorse this game.
 - [klangfabrik](https://freesound.org/people/klangfabrik/sounds/220127/): shuttlelaunch.wav, from NASA recordings. CC0 1.0.
 - [felix.blume](https://freesound.org/people/felix.blume/sounds/613855/): Rocket Launch Rumble at Canaveral. CC0 1.0.
 
+## Music
+
+- Ascent and Drift were written for this game.
+- Claude Debussy, Clair de lune (1905): notes from the [Mutopia Project](https://www.ibiblio.org/mutopia/cgibin/piece-info.cgi?id=1778), public domain. The opening 50 bars, with loudness, tempo and pedal added.
+
 ## Sky and worlds
 
 - [BSC5P-JSON-XYZ](https://github.com/frostoven/BSC5P-JSON-XYZ): the stars, from the Bright Star Catalogue, 5th edition, and SIMBAD. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Joined, converted to directions, and cut to the stars the eye can see.
