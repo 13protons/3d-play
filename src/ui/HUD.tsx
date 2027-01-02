@@ -18,6 +18,8 @@ import { attitudeDiagnostics, type AttitudeAxisDiagnostic } from './attitudeDiag
 import { countRender } from '../render/perfCounters'
 import { useThrottledRender } from './useThrottledRender'
 import { TooltipOverlay } from './Tooltip'
+import { TouchKey } from './TouchControls'
+import { useTouch } from './useTouch'
 import { COLORS } from '../render/flightDebugColors'
 import type { VehicleControlMeta } from '../state/trajectories'
 import { groundHeightBelow } from '../state/flightMoment'
@@ -64,6 +66,7 @@ export function HUD() {
   const followTargetId = useCameraStore((s) => s.followTargetId)
   const activeView = useModeStore((s) => s.activeView)
   const showKeyboardShortcuts = useModeStore((s) => s.showKeyboardShortcuts)
+  const touch = useTouch()
   const targetName = bodies[followTargetId]?.name ?? vehicles[followTargetId]?.name ?? followTargetId
 
   return (
@@ -81,27 +84,35 @@ export function HUD() {
         userSelect: 'none',
       }}
     >
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 32px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: touch ? '8px 16px' : '8px 32px' }}>
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>SIM TIME</div>
           <SimClock />
         </div>
         <div>
           <div style={{ opacity: 0.6, fontSize: 11 }}>WARP</div>
-          <div>{warpRate}x</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {touch && <TouchKey press="[" label="Slower time" style={warpKeyStyle}>−</TouchKey>}
+            {warpRate}x
+            {touch && <TouchKey press="]" label="Faster time" style={warpKeyStyle}>+</TouchKey>}
+          </div>
           {(waitingForTerrain || warpLimited) && (
             <div style={{ opacity: 0.6, fontSize: 11 }}>{waitingForTerrain ? 'LOADING TERRAIN' : 'max this close'}</div>
           )}
           <ClockTrouble />
         </div>
-        <div>
-          <div style={{ opacity: 0.6, fontSize: 11 }}>FOLLOWING</div>
-          <div>{targetName}</div>
-        </div>
-        <div>
-          <div style={{ opacity: 0.6, fontSize: 11 }}>VIEW</div>
-          <div>{activeView.toUpperCase()}</div>
-        </div>
+        {!touch && (
+          <>
+            <div>
+              <div style={{ opacity: 0.6, fontSize: 11 }}>FOLLOWING</div>
+              <div>{targetName}</div>
+            </div>
+            <div>
+              <div style={{ opacity: 0.6, fontSize: 11 }}>VIEW</div>
+              <div>{activeView.toUpperCase()}</div>
+            </div>
+          </>
+        )}
         <CoastingPass />
       </div>
 
@@ -109,6 +120,12 @@ export function HUD() {
         <DebugMenu />
         <VolumeButton of="effects" label="SFX" />
         <VolumeButton of="music" label="Music" />
+        {touch && (
+          <>
+            <TouchKey press="m" label="Map" style={menuKeyStyle}>{activeView === 'orbital' ? 'Ship' : 'Map'}</TouchKey>
+            <TouchKey press="Escape" label="Menu" style={menuKeyStyle}>Menu</TouchKey>
+          </>
+        )}
       </div>
 
       {showKeyboardShortcuts && (
@@ -119,7 +136,8 @@ export function HUD() {
         </div>
       )}
       <FlightReadouts />
-      <TooltipOverlay />
+      {/* A finger never leaves a button, so its label would stay. */}
+      {!touch && <TooltipOverlay />}
     </div>
   )
 }
@@ -180,6 +198,9 @@ const controlBaseStyle: CSSProperties = {
   fontSize: 12,
   textAlign: 'left',
 }
+
+const warpKeyStyle: CSSProperties = { width: 36, height: 32 }
+const menuKeyStyle: CSSProperties = { ...controlBaseStyle, display: 'inline-block', marginLeft: 6, background: '#1a1a2e', borderRadius: 0 }
 
 /** Shared style for the debug-menu items; `active` highlights toggles that are on. */
 function controlStyle(active: boolean): CSSProperties {
@@ -493,6 +514,7 @@ function nodeDeltaV({ deltaV }: ManeuverNode): number {
 }
 
 function ResourcesPanel({ control }: { control: VehicleControlMeta }) {
+  const touch = useTouch()
   const { mass, fuelMass, isp, currentThrust } = control
   if (mass === undefined || fuelMass === undefined) return null
   const flow = isp && currentThrust ? currentThrust / exhaustVelocity(isp) : 0
@@ -505,6 +527,8 @@ function ResourcesPanel({ control }: { control: VehicleControlMeta }) {
     { label: 'FLOW', value: `${thousands(flow, 1)} kg/s` },
   ]
   if (burnLeft !== null) rows.push({ label: 'BURN', value: formatBurnDuration(burnLeft) })
+  // Only what a pilot decides by, where there is no room for more.
+  const shown = touch ? rows.filter(({ label }) => label === 'FUEL' || label === 'ΔV') : rows
 
   return (
     <div
@@ -514,12 +538,12 @@ function ResourcesPanel({ control }: { control: VehicleControlMeta }) {
         // ran off the top of the screen). Hugs the top-right corner; that region
         // is clear (the status readouts are all top-left).
         position: 'fixed',
-        right: 16,
-        top: 16,
-        width: 170,
+        right: touch ? 12 : 16,
+        top: touch ? 12 : 16,
+        width: touch ? 136 : 170,
         maxHeight: 'calc(100vh - 220px)',
         overflowY: 'auto',
-        padding: 12,
+        padding: touch ? 6 : 12,
         background: 'rgba(0,0,0,0.6)',
         border: '1px solid rgba(210,225,255,0.3)',
         borderRadius: 4,
@@ -529,8 +553,8 @@ function ResourcesPanel({ control }: { control: VehicleControlMeta }) {
         pointerEvents: 'none',
       }}
     >
-      <div style={{ color: '#9cd8ff', fontWeight: 'bold', marginBottom: 8 }}>RESOURCES</div>
-      {rows.map((row) => (
+      {!touch && <div style={{ color: '#9cd8ff', fontWeight: 'bold', marginBottom: 8 }}>RESOURCES</div>}
+      {shown.map((row) => (
         <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
           <span style={{ opacity: 0.7 }}>{row.label}</span>
           <span style={{ color: row.warn ? '#ff7777' : '#ffcd70' }}>{row.value}</span>
@@ -542,8 +566,10 @@ function ResourcesPanel({ control }: { control: VehicleControlMeta }) {
 
 /** Per-stage ΔV breakdown + the STAGE control, pinned to the bottom-right. */
 function StagingPanel({ control }: { control: VehicleControlMeta }) {
+  const touch = useTouch()
   const { stages, currentStage, canStage } = control
-  if (!stages || stages.length === 0) return null
+  // By touch the stage button is with the other controls.
+  if (touch || !stages || stages.length === 0) return null
   return (
     <div
       style={{

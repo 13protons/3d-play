@@ -10,9 +10,8 @@
  * / CoM-pivoted / vehicle-layer group, so its markers line up with the craft.
  */
 
-import { Suspense, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { useGLTF } from '@react-three/drei'
 import { AdditiveBlending, DoubleSide, Matrix4, Quaternion } from 'three'
 import type { Group, Mesh } from 'three'
 import { useVehicleStore } from '../state/vehicle'
@@ -25,25 +24,15 @@ import { RENDER_LAYERS } from './renderLayers'
 import { countRender } from './perfCounters'
 import { allFinite } from './finite'
 import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
-import { partMeshUrl, usesBakedMesh } from './partMesh'
-import { PartMeshBoundary } from './PartMeshBoundary'
+import { FIN_THICKNESS } from './partMesh'
+import { PartModel } from './PartModel'
 import { createPlumeTexture } from './plume'
-import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from './partEnvMap'
-import { nozzleExitRadius, nozzleExitZ } from '../sim/vehicle/nozzle'
+import { nozzleOf } from '../sim/vehicle/nozzle'
 
 const DEFAULT_RENDER: PartRender = { shape: 'cylinder', radius: 1.5, length: 4, color: '#cccccc' }
 
-/** Metres. */
-const FIN_THICKNESS = 0.1
-
 const PLUME_TEXTURE = createPlumeTexture()
 
-/**
- * Something for the part metals to reflect. Scoped to the baked parts' own
- * materials rather than scene.environment so the planet, terrain and sky are
- * untouched — see partEnvMap.ts.
- */
-const PART_ENV_MAP = createPartEnvMap()
 
 interface PlacedPart {
   instanceId: string
@@ -51,8 +40,9 @@ interface PlacedPart {
   quaternion: [number, number, number, number]
   render: PartRender
   meshId?: string
+  farMeshId?: string
   /** Engine geometry when this part has an engine module. */
-  engine?: { pushesAt: Vec3, direction: Vec3, stage: number, nozzleZ: number }
+  engine?: { pushesAt: Vec3, direction: Vec3, stage: number, nozzle: { exitZ: number, exitRadius: number } }
   fin?: FinModule
 }
 
@@ -85,13 +75,14 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           quaternion: quaternionFromMat3(t.rotation),
           render,
           meshId: def.meshId,
+          farMeshId: def.farMeshId,
           fin: def.modules.find((m) => m.kind === 'fin'),
           engine: engineMod && engineMod.kind === 'engine'
             ? {
                 pushesAt: vec3Add(t.position, mat3MulVec(t.rotation, engineMod.position ?? [0, 0, 0])),
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
-                stage: p.stage,
-                nozzleZ: nozzleExitZ(render.length ?? 4, render.radius ?? 1.5),
+                stage: p.lights ?? p.stage,
+                nozzle: nozzleOf(def),
               }
             : undefined,
         }
@@ -122,9 +113,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       if (com && allFinite(com)) comRef.current.position.set(-com[0], -com[1], -com[2])
       else if (!com) comRef.current.position.set(0, 0, 0)
     }
-    // Each engine's flame fires only when its stage is the firing one and the
-    // throttle is up — so the flame sits at the active stage's nozzle, not the
-    // gap between stages (the old shared-ref bug).
+    // An engine burns from the stage it lights in, while the throttle is up.
+    // shortcut: shown until it is dropped even if its own section is dry while others burn; have the worker name the firing ones once sections can hang side by side.
     const stage = controls.currentStage ?? 0
     const lit = controls.throttle > 0
     for (const [id, angle] of controls.finAngles ?? []) {
@@ -132,7 +122,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       if (fin) fin.rotation.x = angle
     }
     for (const f of flames.current.values()) {
-      f.mesh.visible = lit && f.stage === stage
+      f.mesh.visible = lit && f.stage <= stage
       f.mesh.layers.set(RENDER_LAYERS.plume)
     }
   })
@@ -158,13 +148,11 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
                 <boxGeometry args={[p.fin.span, FIN_THICKNESS, p.fin.chord]} />
                 <meshStandardMaterial color={p.render.color ?? '#cccccc'} />
               </mesh>
-            ) : usesBakedMesh(p) ? (
-              <BakedPart meshId={p.meshId!} render={p.render} />
             ) : (
-              <PartShape render={p.render} />
+              <PartModel meshId={p.meshId} farMeshId={p.farMeshId} render={p.render} />
             )}
             {p.engine && (() => {
-              const exitR = nozzleExitRadius(p.render.radius ?? 1.5)
+              const { exitZ, exitRadius } = p.engine.nozzle
               const plumeLen = (p.render.radius ?? 1.5) * 3
               return (
                 <mesh
@@ -172,11 +160,11 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
                     if (m) flames.current.set(p.instanceId, { mesh: m, stage: p.engine!.stage })
                     else flames.current.delete(p.instanceId)
                   }}
-                  position={[0, 0, p.engine.nozzleZ - plumeLen / 2]}
+                  position={[0, 0, exitZ - plumeLen / 2]}
                   rotation={[-Math.PI / 2, 0, 0]}
                   visible={false}
                 >
-                  <coneGeometry args={[exitR, plumeLen, 20, 1, true]} />
+                  <coneGeometry args={[exitRadius, plumeLen, 20, 1, true]} />
                   <meshBasicMaterial
                     map={PLUME_TEXTURE}
                     color="#ffd0a0"
@@ -196,54 +184,6 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
         <FlightDebugOverlay vehicleId={vehicleId} engines={debugEngines} />
       )}
     </group>
-  )
-}
-
-/**
- * A baked .glb part loaded by meshId. Materials travel with the asset.
- * Suspense covers loading; the boundary covers failure, degrading to the same
- * primitive an un-baked part would render. Keyed on meshId so a cached load
- * failure can't retry-loop.
- */
-function BakedPart({ meshId, render }: { meshId: string; render: PartRender }) {
-  return (
-    <PartMeshBoundary key={meshId} meshId={meshId} fallback={<PartShape render={render} />}>
-      <Suspense fallback={null}>
-        <BakedPartMesh meshId={meshId} />
-      </Suspense>
-    </PartMeshBoundary>
-  )
-}
-
-/** Loads and clones the baked .glb; suspends while loading (see BakedPart's boundary). */
-function BakedPartMesh({ meshId }: { meshId: string }) {
-  const { scene } = useGLTF(partMeshUrl(meshId))
-  const object = useMemo(() => {
-    const clone = scene.clone(true)
-    // glTF carries no environment, so the baked metals arrive with envMap null.
-    // Attach ours here, per loaded asset, instead of scene-wide.
-    applyPartEnvMap(clone, PART_ENV_MAP, PART_ENV_MAP_INTENSITY)
-    return clone
-  }, [scene])
-  return <primitive object={object} />
-}
-
-/** A single part's mesh, oriented so its length runs along the part's local +Z. */
-function PartShape({ render }: { render: PartRender }) {
-  const radius = render.radius ?? 1.5
-  const length = render.length ?? 4
-  const color = render.color ?? '#cccccc'
-  return (
-    <mesh rotation={[Math.PI / 2, 0, 0]}>
-      {render.shape === 'box' ? (
-        <boxGeometry args={[radius * 2, length, radius * 2]} />
-      ) : render.shape === 'cone' ? (
-        <coneGeometry args={[radius, length, 16]} />
-      ) : (
-        <cylinderGeometry args={[radius, radius, length, 16]} />
-      )}
-      <meshStandardMaterial color={color} />
-    </mesh>
   )
 }
 

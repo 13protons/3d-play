@@ -1,3 +1,5 @@
+import { partDefsFor } from '../../../data/partCatalog'
+import { craftOf } from '../../../data/__fixtures__/craftOf'
 import { describe, expect, it } from 'vitest'
 import {
   aggregate,
@@ -74,7 +76,7 @@ describe('resolvePartTransforms', () => {
  * in the data, not in the resolver.
  */
 describe('two-stage-ascent scenario stacks flush', () => {
-  const vehicle = twoStageAscent.vehicles[0]
+  const vehicle = craftOf(twoStageAscent)
 
   const parts: PartInstance[] = vehicle.parts.map((p) => part({
     instanceId: p.instanceId,
@@ -88,8 +90,8 @@ describe('two-stage-ascent scenario stacks flush', () => {
   }))
 
   const lengthByDefId = new Map(
-    (vehicle.partDefs as unknown as [string, { render: { length: number } }][])
-      .map(([id, def]) => [id, def.render.length]),
+    partDefsFor(vehicle.parts)
+      .map(([id, def]) => [id, def.render!.length!]),
   )
 
   const transforms = resolvePartTransforms(parts)
@@ -109,10 +111,10 @@ describe('two-stage-ascent scenario stacks flush', () => {
   })
 
   it('resolves each part centre to the running half-sum of the stack', () => {
-    // booster at the body origin; upper at (12+8)/2 = 10; capsule at 10 + (8+4)/2 = 16.
-    expect(extent('booster').centre).toBeCloseTo(0, 9)
-    expect(extent('upper').centre).toBeCloseTo(10, 9)
-    expect(extent('capsule').centre).toBeCloseTo(16, 9)
+    // capsule at the body origin; upper at -(4+8)/2 = -6; booster at -6 - (8+12)/2 = -16.
+    expect(extent('booster').centre).toBeCloseTo(-16, 9)
+    expect(extent('upper').centre).toBeCloseTo(-6, 9)
+    expect(extent('capsule').centre).toBeCloseTo(0, 9)
   })
 
   it('leaves no gap or overlap at the booster/upper joint', () => {
@@ -124,8 +126,8 @@ describe('two-stage-ascent scenario stacks flush', () => {
   })
 
   it('spans a contiguous 24 m from the booster aft face to the capsule tip', () => {
-    expect(extent('booster').aft).toBeCloseTo(-6, 9)
-    expect(extent('capsule').forward).toBeCloseTo(18, 9)
+    expect(extent('booster').aft).toBeCloseTo(-22, 9)
+    expect(extent('capsule').forward).toBeCloseTo(2, 9)
   })
 })
 

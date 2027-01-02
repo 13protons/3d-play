@@ -52,8 +52,6 @@ export interface TankTerm {
   position: Vec3
   /** Inertia about the origin per unit fuel mass: |r|²I − r⊗r. */
   inertiaUnit: Mat3
-  /** Staging group this tank belongs to (drives which stage drains it). */
-  stage: number
 }
 
 /** An active engine's geometry. Net force/torque also need throttle (dynamic). */
@@ -69,6 +67,7 @@ export interface EngineTerm {
   /** Sea-level thrust/Isp; absent = no atmospheric dependence (constant). */
   thrustSeaLevel?: number
   ispSeaLevel?: number
+  /** The stage it lights in. */
   stage: number
   /** Max gimbal deflection from nominal (radians). 0 = fixed. */
   gimbalRange: number
@@ -225,7 +224,7 @@ export function buildSkeleton(
 
     for (const mod of def.modules) {
       if (mod.kind === 'tank') {
-        tanks.push({ instanceId: part.instanceId, position, inertiaUnit: pointMassInertiaUnit(position), stage: part.stage })
+        tanks.push({ instanceId: part.instanceId, position, inertiaUnit: pointMassInertiaUnit(position) })
       } else if (mod.kind === 'engine') {
         engines.push({
           instanceId: part.instanceId,
@@ -235,7 +234,7 @@ export function buildSkeleton(
           isp: mod.isp,
           thrustSeaLevel: mod.thrustSeaLevel,
           ispSeaLevel: mod.ispSeaLevel,
-          stage: part.stage,
+          stage: part.lights ?? part.stage,
           gimbalRange: mod.gimbalRange !== undefined ? (mod.gimbalRange * Math.PI) / 180 : 0,
           gimbalRate: ((mod.gimbalRate ?? DEFAULT_GIMBAL_RATE) * Math.PI) / 180,
           controlLevel,

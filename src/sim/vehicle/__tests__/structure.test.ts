@@ -211,6 +211,7 @@ describe('VehicleStructure with a real tree', () => {
       [
         part({ instanceId: 'a', defId: 'tank', fuel: 1000 }),
         part({ instanceId: 'b', defId: 'tank', localPosition: [0, 0, 2], fuel: 3000 }),
+        part({ instanceId: 'e', defId: 'core' }),
       ],
       defs,
     )

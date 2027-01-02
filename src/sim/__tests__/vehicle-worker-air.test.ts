@@ -1,17 +1,19 @@
+import { partDefsFor } from '../../data/partCatalog'
+import { craftOf } from '../../data/__fixtures__/craftOf'
 import { ConeGeometry } from 'three'
 import { beforeEach, expect, it, vi } from 'vitest'
 import finnedRocket from '../../../public/data/scenarios/finned-rocket.json'
 import { measure } from '../aero/measure'
-import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
+import type { TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 import type { PartDefinition } from '../vehicle/parts'
 
 type Vec3 = [number, number, number]
 type Controls = Extract<VehicleWorkerOutbound, { type: 'vehicle-controls' }>
 
 const RADIUS = 6_371_000
-const craft = finnedRocket.vehicles[0]
-const parts = craft.parts as unknown as PartInstance[]
-const partDefs = craft.partDefs as unknown as [string, PartDefinition][]
+const craft = craftOf(finnedRocket)
+const parts = craft.parts
+const partDefs = partDefsFor(craft.parts)
 const earth: TrajectoryCurve = { id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }
 const send = (data: VehicleWorkerInbound) => (globalThis.onmessage as unknown as (event: { data: VehicleWorkerInbound }) => void)({ data })
 let controls: Controls
@@ -53,7 +55,7 @@ it('swings a falling capsule no harder in a slow game than in a quick one', asyn
   for (const rate of [60, 30, 12]) {
     vi.resetModules()
     await import('../vehicle/worker')
-    launch(60_000, [2000, 0, 6700], [{ ...parts.find(({ defId }) => defId === 'capsule')!, parentInstanceId: null, localPosition: [0, 0, 0] }])
+    launch(60_000, [2000, 0, 6700], [{ ...parts.find(({ defId }) => defId === 'capsule-without-wheels')!, parentInstanceId: null, localPosition: [0, 0, 0] }])
     send({ type: 'air-table', id: 'craft', stage: 0, table })
     let spin = 0
     fly(0, 24, rate, () => { spin = Math.max(spin, Math.hypot(...controls.angularVelocity)) })

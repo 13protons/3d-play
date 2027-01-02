@@ -1,5 +1,5 @@
 /**
- * Part catalog: what a part *is*. A `PartDefinition` is static, shared, and
+ * What a part *is*; `src/data/partCatalog.ts` lists them. A `PartDefinition` is static, shared, and
  * referenced by `PartInstance.defId` (`src/sim/types.ts`); an instance adds tree
  * placement and runtime state. The behaviours a part contributes are its
  * `modules` — this is what mass aggregation, thrust, and staging read.
@@ -11,7 +11,7 @@
 
 import type { Mat3, Vec3 } from './mat3'
 
-/** A tank holds propellant; the engines of its stage draw from it. */
+/** A tank holds propellant; the engines of its section draw from it, see sections.ts. */
 export interface TankModule {
   kind: 'tank'
   /** Maximum propellant mass (kg). */
@@ -42,11 +42,22 @@ export interface EngineModule {
   gimbalRange?: number
   /** How fast it gimbals (degrees per second). */
   gimbalRate?: number
+  /** The bell's mouth, in metres along the part's Z and across. Without it, that of the parts made in the sandbox (see nozzle.ts). */
+  nozzle?: { exitZ: number; exitRadius: number }
+  // shortcut: these two are only recorded, until the throttle and the igniter obey them.
+  /** Share of its thrust below which it goes out. */
+  lowestThrottle?: number
+  /** How often it can be lit again. */
+  restarts?: number
 }
 
-/** A decoupler is the cut point a stage fires to jettison everything below it. */
+/** Cuts a joint when its stage ends, and everything on the far side from the crew falls away. */
 export interface DecouplerModule {
   kind: 'decoupler'
+  /** The attach point whose joint it cuts. */
+  cuts: string
+  /** How hard it pushes the two sides apart (N·s). */
+  push: number
 }
 
 /** A reaction wheel contributes attitude-control torque about the vehicle axes. */
@@ -89,12 +100,35 @@ export interface PartRender {
   color?: string
 }
 
+/** A flat face that another part can be joined to, see joints.ts. */
+export interface AttachPoint {
+  id: string
+  /** Middle of the face, from the part's own (m). */
+  position: Vec3
+  /** Which way it faces, outwards. */
+  normal: Vec3
+  /** Metres. Of two that differ, the narrower one sets the strength. */
+  width: number
+}
+
+/** What breaks the part, or a joint of it. */
+export interface PartStrength {
+  /** Hardest touchdown (m/s). */
+  landingSpeed: number
+  /** Newtons along the joint, and newton metres across it. */
+  pull: number
+  push: number
+  bend: number
+}
+
 export interface PartDefinition {
   id: string
   /** Structural (dry) mass, kg. */
   dryMass: number
   /** Mesh id used by the renderer. */
   meshId?: string
+  /** Simpler mesh for distant views. */
+  farMeshId?: string
   /** Inertia tensor about the part's own origin, in its local frame (kg·m²). */
   inertia: Mat3
   /**
@@ -104,5 +138,14 @@ export interface PartDefinition {
    */
   dragArea?: number
   modules: PartModule[]
+  /** People ride in it, so it is what flies to the end. */
+  crew?: true
   render?: PartRender
+  attachPoints?: AttachPoint[]
+  /** Round wall about the part's Z, which takes a face anywhere along it. Joints name it `side`. */
+  wall?: { radius: number; length: number }
+  // shortcut: these two are only recorded, until parts can break.
+  strength?: PartStrength
+  /** Kelvin. */
+  heatLimit?: number
 }

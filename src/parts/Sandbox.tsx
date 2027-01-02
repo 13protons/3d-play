@@ -1,18 +1,110 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import GUI from 'lil-gui'
 import { useSearchParams } from 'react-router-dom'
+import { Box3, Group } from 'three'
 import { Canvas } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
+import { Bounds, OrbitControls, useGLTF } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
+import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from '../render/partEnvMap'
+import { partMeshUrl } from '../render/partMesh'
 import { PART_IDS, PART_SPECS, type PartId } from './builders/assemblies'
+import { Workshop } from './Workshop'
 import { exportGroupToGlb, loadParamsFromRepo, saveGroupToRepo, saveParamsToRepo } from './builders/exportGlb'
 
 function isPartId(value: string | null): value is PartId {
   return value !== null && (PART_IDS as readonly string[]).includes(value)
 }
 
+/** Models made by scripts/parts in Blender. Nothing to adjust here, only to look at. */
+// Each view stacks its parts from the top down, so their joints can be checked.
+const KIT_VIEWS: Record<string, string[]> = {
+  'booster-engine': ['booster-engine'],
+  'booster-engine-far': ['booster-engine-far'],
+  'large-tank': ['large-tank'],
+  'large-tank-far': ['large-tank-far'],
+  ...Object.fromEntries(['interstage', 'upper-engine', 'short-tank', 'decoupler-ring', 'crew-pod'].flatMap((id) => [[id, [id]], [`${id}-far`, [`${id}-far`]]])),
+  'first-stage': ['large-tank', 'booster-engine'],
+  'first-stage-far': ['large-tank-far', 'booster-engine-far'],
+}
+const KIT_IDS = Object.keys(KIT_VIEWS)
+/** Joins parts by their attach points. */
+const WORKSHOP = 'workshop'
+
 export function PartsSandboxPage() {
-  const [search, setSearch] = useSearchParams()
+  const [search] = useSearchParams()
+  if (search.get('part') === WORKSHOP) return <Workshop><PartButtons active={WORKSHOP} /></Workshop>
+  const kitId = KIT_IDS.find((id) => id === search.get('part'))
+  return kitId ? <KitPage id={kitId} /> : <BuilderPage />
+}
+
+function PartButtons({ active }: { active: string }) {
+  const [, setSearch] = useSearchParams()
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {[...PART_IDS, ...KIT_IDS, WORKSHOP].map((id) => (
+        <button
+          key={id}
+          onClick={() => setSearch({ part: id }, { replace: true })}
+          style={{
+            padding: '6px 12px',
+            cursor: 'pointer',
+            fontFamily: 'monospace',
+            background: id === active ? '#cfe' : 'transparent',
+            color: id === active ? '#15171c' : '#cfe',
+            border: '1px solid #cfe',
+          }}
+        >
+          {id}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A model as the game draws it, standing on its engine end. */
+function KitPage({ id }: { id: string }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: '#15171c' }}>
+      <Canvas camera={{ position: [3.9, -0.9, 5.6], near: 0.01, far: 100, fov: 45 }} gl={makeWebGPURenderer()}>
+        <directionalLight position={[5, 4, 5]} intensity={3} />
+        <ambientLight intensity={0.15} />
+        <Suspense fallback={null}>
+          <KitModel key={id} ids={KIT_VIEWS[id]} />
+        </Suspense>
+        <OrbitControls makeDefault />
+      </Canvas>
+      <div style={{ position: 'absolute', top: 12, left: 12 }}>
+        <PartButtons active={id} />
+      </div>
+    </div>
+  )
+}
+
+function KitModel({ ids }: { ids: string[] }) {
+  const models = useGLTF(ids.map(partMeshUrl))
+  const stack = useMemo(() => {
+    const group = new Group()
+    let top = 0
+    for (const { scene } of models) {
+      const part = scene.clone(true)
+      const { min, max } = new Box3().setFromObject(part)
+      part.position.z = top - max.z
+      top -= max.z - min.z
+      group.add(part)
+    }
+    for (const part of group.children) part.position.z -= top / 2
+    applyPartEnvMap(group, createPartEnvMap(), PART_ENV_MAP_INTENSITY)
+    return group
+  }, [models])
+  return (
+    <Bounds fit margin={1.1}>
+      <group rotation={[-Math.PI / 2, 0, 0]}><primitive object={stack} /></group>
+    </Bounds>
+  )
+}
+
+function BuilderPage() {
+  const [search] = useSearchParams()
   const raw = search.get('part')
   // Unknown or absent → booster, so a stale link can't render nothing.
   const part: PartId = isPartId(raw) ? raw : 'booster'
@@ -128,33 +220,16 @@ export function PartsSandboxPage() {
         {/*
           `key` is load-bearing. R3F does reconcile a new `object` prop, but it
           only flushes the reconstruct when the primitive is the last child of
-          its parent — <OrbitControls /> below makes that false, so the swap is
+          its parent — <OrbitControls makeDefault /> below makes that false, so the swap is
           computed and never applied, leaving the previous Group in the scene
           while the URL and button highlight both update. Keying on the object's
           own uuid forces the remount and does not depend on sibling order.
         */}
         {object && <primitive key={object.uuid} object={object} />}
-        <OrbitControls />
+        <OrbitControls makeDefault />
       </Canvas>
       <div style={{ position: 'absolute', top: 12, left: 12, color: '#cfe', fontFamily: 'monospace' }}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {PART_IDS.map((id) => (
-            <button
-              key={id}
-              onClick={() => setSearch({ part: id }, { replace: true })}
-              style={{
-                padding: '6px 12px',
-                cursor: 'pointer',
-                fontFamily: 'monospace',
-                background: id === part ? '#cfe' : 'transparent',
-                color: id === part ? '#15171c' : '#cfe',
-                border: '1px solid #cfe',
-              }}
-            >
-              {id}
-            </button>
-          ))}
-        </div>
+        <PartButtons active={part} />
         <button onClick={() => void onExport()} style={{ marginTop: 8, padding: '8px 14px', cursor: 'pointer' }}>
           Export GLB
         </button>

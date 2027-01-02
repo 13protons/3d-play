@@ -13,7 +13,7 @@ export function MainMenu({ onLaunch }: MainMenuProps) {
         alignItems: 'center',
         // Plain centring would put the top of a long list out of reach.
         justifyContent: 'safe center',
-        height: '100vh',
+        height: '100dvh',
         overflowY: 'auto',
         padding: '48px 16px',
         background: '#0a0a12',

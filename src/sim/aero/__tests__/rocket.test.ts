@@ -1,11 +1,12 @@
+import { partDefsFor } from '../../../data/partCatalog'
+import { craftOf } from '../../../data/__fixtures__/craftOf'
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import ascent from '../../../../public/data/scenarios/two-stage-ascent.json'
 import { stageShapes, trianglesOf } from '../shapes'
-import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources, VehicleWorkerInbound, VehicleWorkerOutbound } from '../../types'
-import type { PartDefinition } from '../../vehicle/parts'
+import type { TrajectoryCurve, VehicleAero, VehicleAttitude, VehicleEngine, VehicleResources, VehicleWorkerInbound, VehicleWorkerOutbound } from '../../types'
 import { mat3FromQuaternion, mat3MulVec, type Vec3 } from '../../vehicle/mat3'
 import { measure } from '../measure'
 import { airLoads } from '../table'
@@ -15,9 +16,9 @@ type Controls = Extract<VehicleWorkerOutbound, { type: 'vehicle-controls' }>
 const RADIUS = 6_371_000
 const GM = 3.986e14
 const earth: TrajectoryCurve = { id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }
-const craft = ascent.vehicles[0]
-const parts = craft.parts as unknown as PartInstance[]
-const partDefs = craft.partDefs as unknown as [string, PartDefinition][]
+const craft = craftOf(ascent)
+const parts = craft.parts
+const partDefs = partDefsFor(craft.parts)
 
 describe('the two-stage rocket in the air', () => {
   let tables: Map<number, Float32Array>

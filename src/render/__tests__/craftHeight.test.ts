@@ -1,3 +1,5 @@
+import { partDefsFor } from '../../data/partCatalog'
+import { craftOf } from '../../data/__fixtures__/craftOf'
 import { describe, expect, it } from 'vitest'
 import { Box3, BoxGeometry, Group, Mesh, Quaternion } from 'three'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
@@ -26,7 +28,8 @@ function drawnDepth(parts: PartInstance[], defs: Map<string, PartDefinition>, ce
 
 describe('a craft on the ground', () => {
   it.each([['Moon Lander', moonLanding], ['Two-Stage Lifter', ascent]])('%s rests on its lowest drawn point in every stage', (_, scenario) => {
-    const { parts, partDefs } = structuredClone(scenario.vehicles[0]) as unknown as { parts: PartInstance[]; partDefs: [string, PartDefinition][] }
+    const { parts } = craftOf(scenario)
+    const partDefs = partDefsFor(parts)
     const defs = new Map(partDefs)
     const craft = new VehicleStructure(parts, defs)
     do {
@@ -39,7 +42,7 @@ describe('a craft on the ground', () => {
       id: 'engine', meshId: 'upper', dryMass: 1, inertia: [1, 0, 0, 0, 1, 0, 0, 0, 1],
       modules: [{ kind: 'engine', maxThrust: 1, isp: 1 }], render: { shape: 'cylinder', radius: 2, length: 2 },
     }
-    const part = structuredClone(moonLanding.vehicles[0].parts[0]) as unknown as PartInstance
+    const part = craftOf(moonLanding).parts[0]
     const sideways = new Quaternion().setFromAxisAngle({ x: 1, y: 0, z: 0 } as never, Math.PI / 2).toArray()
     const craft = new VehicleStructure([{ ...part, defId: 'engine', localRotation: sideways as PartInstance['localRotation'] }], new Map([['engine', engine]]))
     expect(craft.groundClearance()).toBeCloseTo(1, 9)

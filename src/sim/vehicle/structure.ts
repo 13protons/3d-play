@@ -27,7 +27,8 @@ import {
   resolvePartTransforms,
   solveGimbalForTorque,
 } from './aggregation'
-import { nozzleExitZ } from './nozzle'
+import { nozzleOf } from './nozzle'
+import { sectionsOf } from './sections'
 import type { Fin } from '../aero/fins'
 import type { PartDefinition } from './parts'
 import type { PartInstance, StageSummary } from '../types'
@@ -51,6 +52,7 @@ export class VehicleStructure {
   private parts: PartInstance[]
   private definitions: Map<string, PartDefinition>
   private skeleton: DrySkeleton
+  private sections: Map<string, string>
   /** Current propellant per tank instance id. */
   private fuel: Map<string, number>
   /** How far each engine is gimbaled and each fin turned now, by instance id; nothing if straight. */
@@ -67,6 +69,7 @@ export class VehicleStructure {
     this.definitions = definitions
     this.currentStage = currentStage
     this.skeleton = buildSkeleton(parts, definitions)
+    this.sections = sectionsOf(parts, definitions)
     this.fuel = new Map(this.skeleton.tanks.map((t) => [t.instanceId, initialFuel(parts, definitions, t.instanceId)]))
   }
 
@@ -123,24 +126,33 @@ export class VehicleStructure {
       const def = this.definitions.get(part.defId)
       const transform = transforms.get(part.instanceId)
       if (!def || !transform) continue
-      const { length = 0, radius = 0 } = def.render ?? {}
+      const { length = 0 } = def.render ?? {}
       bottom = Math.min(bottom, transform.position[2] - length / 2)
       if (def.meshId && def.modules.some((m) => m.kind === 'engine')) {
-        bottom = Math.min(bottom, transform.position[2] + nozzleExitZ(length, radius) * transform.rotation[8])
+        bottom = Math.min(bottom, transform.position[2] + nozzleOf(def).exitZ * transform.rotation[8])
       }
     }
     if (!Number.isFinite(bottom)) return 0
     return Math.max(0, this.aggregate().centerOfMass[2] - bottom)
   }
 
-  /** Engines firing this step — those on parts in the current stage. */
-  get engines(): EngineTerm[] {
-    return this.skeleton.engines.filter((e) => e.stage === this.currentStage)
+  /** Engines lit by now. */
+  private get litEngines(): EngineTerm[] {
+    return this.skeleton.engines.filter((e) => e.stage <= this.currentStage)
   }
 
-  /** Tanks feeding the firing engines (current stage). */
-  private get firingTanks() {
-    return this.skeleton.tanks.filter((t) => t.stage === this.currentStage)
+  /** Engines firing this step: those lit that still have fuel, or all of them once none has. */
+  get engines(): EngineTerm[] {
+    const fed = this.litEngines.filter((e) => this.sectionFuel(this.sections.get(e.instanceId)!) > 0)
+    return fed.length ? fed : this.litEngines
+  }
+
+  private tanksOf(section: string) {
+    return this.skeleton.tanks.filter((t) => this.sections.get(t.instanceId) === section)
+  }
+
+  private sectionFuel(section: string): number {
+    return this.tanksOf(section).reduce((sum, t) => sum + (this.fuel.get(t.instanceId) ?? 0), 0)
   }
 
   get fins(): Fin[] {
@@ -169,11 +181,9 @@ export class VehicleStructure {
     return sum
   }
 
-  /** Propellant available to the firing stage. */
+  /** Propellant the lit engines can reach. */
   stageFuel(): number {
-    let sum = 0
-    for (const t of this.firingTanks) sum += this.fuel.get(t.instanceId) ?? 0
-    return sum
+    return [...new Set(this.litEngines.map((e) => this.sections.get(e.instanceId)!))].reduce((sum, section) => sum + this.sectionFuel(section), 0)
   }
 
   /** Summed max thrust of the firing engines at the given ambient pressure. */
@@ -183,10 +193,13 @@ export class VehicleStructure {
     return sum
   }
 
-  /** Representative Isp at the given ambient pressure (v1: engines share one). */
+  /** What the firing engines get out of a kilogram together, at the given ambient pressure. */
   isp(pressureRatio = 0): number {
-    const first = this.engines[0]
-    return first ? effectiveIsp(first, pressureRatio) : 0
+    const { engines } = this
+    if (engines.length < 2) return engines[0] ? effectiveIsp(engines[0], pressureRatio) : 0
+    const thrust = engines.reduce((sum, e) => sum + effectiveThrust(e, pressureRatio), 0)
+    const flow = engines.reduce((sum, e) => sum + effectiveThrust(e, pressureRatio) / effectiveIsp(e, pressureRatio), 0)
+    return flow > 0 ? thrust / flow : 0
   }
 
   /** Net thrust force + torque (about the CoM) in the body frame. */
@@ -248,56 +261,72 @@ export class VehicleStructure {
   }
 
   /**
-   * Remove `burnedKg` of propellant, drawn proportionally from the firing
-   * stage's tanks that still hold fuel (v1: per-stage draw, no crossfeed).
-   * Clamps at empty.
+   * Remove `burnedKg` of propellant. Each firing engine takes its share from the tanks of its own section,
+   * from all of them alike. Clamps at empty.
+   * shortcut: where sections burn side by side, the one that runs dry gives full thrust to the end of that step.
    */
   drain(burnedKg: number): void {
     if (!(burnedKg > 0)) return
-    const available = this.stageFuel()
-    if (available <= 0) return
-    const fraction = Math.min(burnedKg, available) / available
-    for (const t of this.firingTanks) {
-      const fuel = this.fuel.get(t.instanceId) ?? 0
-      if (fuel > 0) this.fuel.set(t.instanceId, Math.max(0, fuel - fuel * fraction))
+    const flows = flowBySection(this.engines, this.sections)
+    const total = [...flows.values()].reduce((sum, flow) => sum + flow, 0)
+    for (const [section, flow] of flows) {
+      const available = this.sectionFuel(section)
+      if (available <= 0) continue
+      const fraction = Math.min(burnedKg * (flow / total), available) / available
+      for (const t of this.tanksOf(section)) {
+        const fuel = this.fuel.get(t.instanceId) ?? 0
+        this.fuel.set(t.instanceId, Math.max(0, fuel - fuel * fraction))
+      }
     }
     this.aggregateCache = undefined // fuel changed
   }
 
   /**
-   * Per-stage ΔV for the remaining (active) stages, lowest first. Each stage's
-   * wet mass is itself + everything above it (payload); its dry mass drops its
-   * own propellant. Reflects current fuel, so a partially-burned stage shows its
-   * remaining ΔV. v1: stages fire in ascending order, one engine Isp per stage.
+   * What each stage from now on has left, from the current fuel. A stage lasts until the engines that fall away with
+   * it are dry, and the last until all are. What burns beside them goes on with what is left in the next.
    */
   stageSummaries(): StageSummary[] {
-    const firingStages = [...new Set(
-      this.skeleton.engines.map((e) => e.stage),
-    )].sort((a, b) => a - b)
-
-    const partDryMass = (p: PartInstance): number => this.definitions.get(p.defId)?.dryMass ?? 0
-    const tankFuel = (instanceId: string): number => this.fuel.get(instanceId) ?? 0
     const active = this.parts.filter((p) => p.active)
-
-    return firingStages.map((stage) => {
-      const attached = active.filter((p) => p.stage >= stage)
-      const dryStructure = attached.reduce((sum, p) => sum + partDryMass(p), 0)
-      const attachedFuel = this.skeleton.tanks
-        .filter((t) => t.stage >= stage)
-        .reduce((sum, t) => sum + tankFuel(t.instanceId), 0)
-      const ownFuel = this.skeleton.tanks
-        .filter((t) => t.stage === stage)
-        .reduce((sum, t) => sum + tankFuel(t.instanceId), 0)
-      const wetMass = dryStructure + attachedFuel
-      const dryMass = wetMass - ownFuel
-      const isp = this.skeleton.engines.find((e) => e.stage === stage)?.isp ?? 0
-      return { stage, wetMass, dryMass, isp, deltaV: deltaVBudget(wetMass, dryMass, isp) }
-    })
+    const dropsIn = new Map(active.map((p) => [p.instanceId, p.stage]))
+    const last = Math.max(...active.map((p) => p.stage))
+    const left = new Map(active.map((p) => [this.sections.get(p.instanceId)!, { stage: p.stage, fuel: this.sectionFuel(this.sections.get(p.instanceId)!) }]))
+    const summaries: StageSummary[] = []
+    for (let stage = this.currentStage; stage <= last; stage++) {
+      const lit = this.skeleton.engines.filter((e) => e.stage <= stage && dropsIn.get(e.instanceId)! >= stage)
+      if (!lit.length) continue
+      const wetMass = active.reduce((sum, p) => sum + (p.stage >= stage ? this.definitions.get(p.defId)?.dryMass ?? 0 : 0), 0)
+        + [...left.values()].reduce((sum, section) => sum + (section.stage >= stage ? section.fuel : 0), 0)
+      let [mass, deltaV, isp] = [wetMass, 0, 0]
+      for (;;) {
+        const burning = lit.filter((e) => e.isp > 0 && e.maxThrust > 0 && left.get(this.sections.get(e.instanceId)!)!.fuel > 0)
+        isp ||= burning.length ? combinedIsp(burning) : lit[0].isp
+        if (!burning.some((e) => stage === last || dropsIn.get(e.instanceId) === stage)) break
+        const flows = [...flowBySection(burning, this.sections)].map(([section, flow]) => ({ tank: left.get(section)!, flow }))
+        const time = Math.min(...flows.map(({ tank, flow }) => tank.fuel / flow))
+        let burned = 0
+        for (const { tank, flow } of flows) {
+          const used = tank.fuel / flow <= time ? tank.fuel : flow * time
+          tank.fuel -= used
+          burned += used
+        }
+        deltaV += deltaVBudget(mass, mass - burned, combinedIsp(burning))
+        mass -= burned
+      }
+      summaries.push({ stage, wetMass, dryMass: mass, isp, deltaV })
+    }
+    return summaries
   }
 
   /** Total remaining ΔV across all stages. */
   totalDeltaV(): number {
     return this.stageSummaries().reduce((sum, s) => sum + s.deltaV, 0)
+  }
+
+  /** How hard the decouplers push what stays when the current stage ends (N·s). */
+  separationPush(): number {
+    return this.parts.filter((part) => part.active && part.cuts === this.currentStage)
+      .flatMap((part) => this.definitions.get(part.defId)?.modules ?? [])
+      .reduce((sum, mod) => sum + (mod.kind === 'decoupler' ? mod.push : 0), 0)
   }
 
   /** True while a later stage exists to advance to. */
@@ -306,8 +335,8 @@ export class VehicleStructure {
   }
 
   /**
-   * Fire the current stage: jettison its active parts (decouple), advance to the
-   * next stage, and rebuild the skeleton + fuel map for the new active set.
+   * End the current stage: jettison its parts, advance to the next stage, and
+   * rebuild the skeleton + fuel map for the new active set.
    * Returns the jettisoned instance ids for the structural-sync event. A no-op
    * (empty array) when no later stage exists.
    */
@@ -329,6 +358,22 @@ export class VehicleStructure {
     this.fuel = survivors
     return jettisoned
   }
+}
+
+/** Kilograms each section gives its engines, in any one unit of time. */
+function flowBySection(engines: EngineTerm[], sections: Map<string, string>): Map<string, number> {
+  const flows = new Map<string, number>()
+  for (const { instanceId, maxThrust, isp } of engines) {
+    const section = sections.get(instanceId)!
+    if (isp > 0) flows.set(section, (flows.get(section) ?? 0) + maxThrust / isp)
+  }
+  return flows
+}
+
+/** In a vacuum. */
+function combinedIsp(engines: EngineTerm[]): number {
+  if (engines.every(({ isp }) => isp === engines[0].isp)) return engines[0].isp
+  return engines.reduce((sum, e) => sum + e.maxThrust, 0) / engines.reduce((sum, e) => sum + e.maxThrust / e.isp, 0)
 }
 
 function initialFuel(

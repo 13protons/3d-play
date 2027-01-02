@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "Mercury",
+  "parts": [
+    {"id": "pod", "part": "crew-pod"},
+    {"id": "decoupler", "part": "decoupler-ring", "on": "pod", "at": "bottom", "by": "top"},
+    {"id": "tank-2", "part": "short-tank", "on": "decoupler", "at": "bottom", "by": "top"},
+    {"id": "tank-1", "part": "short-tank", "on": "tank-2", "at": "bottom", "by": "top"},
+    {"id": "upper-engine", "part": "upper-engine", "on": "tank-1", "at": "bottom", "by": "top"},
+    {"id": "interstage", "part": "interstage", "on": "upper-engine", "at": "ring", "by": "top"},
+    {"id": "large-tank", "part": "large-tank", "on": "interstage", "at": "bottom", "by": "top"},
+    {"id": "booster-engine", "part": "booster-engine", "on": "large-tank", "at": "bottom", "by": "top"}
+  ]
+}

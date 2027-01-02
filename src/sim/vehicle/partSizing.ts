@@ -13,7 +13,8 @@ export interface PartSize {
  * cross-section.
  *
  * shortcut: mass, inertia and tank capacity stay as authored; derive them from
- * size once parts are meant to be balanced by their dimensions.
+ * size once parts are meant to be balanced by their dimensions. So do the faces,
+ * wall and nozzle of Blender's parts, whose sizes the sandbox cannot change.
  */
 export function applyPartSizes(
   parts: PartInstance[],

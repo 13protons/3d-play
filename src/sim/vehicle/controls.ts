@@ -107,16 +107,10 @@ export function angularVelocityForReactionWheelKeys(keys: Set<string>): Vec3 {
   ]
 }
 
-export function reactionWheelTorqueForKeys(
-  keys: Set<string>,
-  reactionWheelTorque: Vec3,
-): Vec3 {
+/** Which way the held keys turn the craft, -1 to 1 per axis. */
+export function steeringForKeys(keys: Set<string>): Vec3 {
   const has = (key: string) => keys.has(key.toLowerCase())
-  return [
-    axisValue(has('w'), has('s')) * reactionWheelTorque[0],
-    axisValue(has('d'), has('a')) * reactionWheelTorque[1],
-    axisValue(has('e'), has('q')) * reactionWheelTorque[2],
-  ]
+  return [axisValue(has('w'), has('s')), axisValue(has('d'), has('a')), axisValue(has('e'), has('q'))]
 }
 
 export function angularVelocityAfterTorque(

@@ -1,3 +1,5 @@
+import { NavballTouch } from './TouchControls';
+import { TOUCH_DIAMETER, useTouch } from './useTouch';
 import {
   computeNavballState,
   shouldRenderNavballMarker,
@@ -68,6 +70,7 @@ const MODE_TITLES: Record<string, string> = {
 // status badges). Tweak these two numbers to dial the whole set in:
 const CIRCLE_DIAMETER = 24; // outer diameter of the round cell, px
 const CIRCLE_GLYPH_SIZE = 16; // glyph size inside the cell, px (smaller = more padding)
+const TOUCH_GLYPH_SIZE = 22;
 // Right-side status badges: a bit smaller than the autopilot buttons.
 const STATUS_DIAMETER = 20;
 const STATUS_GLYPH_SIZE = 13;
@@ -82,8 +85,8 @@ function CircleIcon({
   title,
   active = false,
   disabled = false,
-  diameter = CIRCLE_DIAMETER,
-  glyphSize = CIRCLE_GLYPH_SIZE,
+  diameter: givenDiameter,
+  glyphSize: givenGlyphSize,
   onSelect,
 }: {
   glyph: NavGlyph;
@@ -95,6 +98,9 @@ function CircleIcon({
   glyphSize?: number;
   onSelect?: () => void;
 }) {
+  const finger = useTouch() && !!onSelect;
+  const diameter = givenDiameter ?? (finger ? TOUCH_DIAMETER : CIRCLE_DIAMETER);
+  const glyphSize = givenGlyphSize ?? (finger ? TOUCH_GLYPH_SIZE : CIRCLE_GLYPH_SIZE);
   const cell = {
     width: diameter,
     height: diameter,
@@ -153,13 +159,14 @@ function AutopilotColumn({
   // reposition. Rows: Hold, prograde/retrograde, normal/antinormal,
   // radial out/in, maneuver. Hold is always available; the steering modes
   // only while flying; maneuver also needs a node.
+  const touch = useTouch();
   const rowStyle = { display: 'flex', gap: 4 } as const;
   return (
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 7,
+        gap: touch ? 3 : 7,
         alignItems: 'end',
         pointerEvents: 'auto',
       }}
@@ -563,11 +570,12 @@ export function NavballCluster({
   onSelectMode,
   hasManeuverNode,
 }: NavballClusterProps) {
+  const touch = useTouch();
   return (
     <div
       style={{
         position: 'fixed',
-        left: 72, // the autopilot buttons overhang ~56px to the left → ~16px viewport gap
+        left: touch ? 88 : 72, // the autopilot buttons overhang to the left
         bottom: 18, // bottom shelf overhangs ~2px below the instrument → ~16px viewport gap
         pointerEvents: 'none',
         zIndex: 10, // keep the cluster (and its hover targets) above the 3D canvas
@@ -614,6 +622,7 @@ export function NavballCluster({
         <div style={{ position: 'absolute', left: '100%', bottom: 16, marginLeft: -8 }}>
           <StatusColumn orbit={orbit} surfaceState={surfaceState} />
         </div>
+        {touch && <NavballTouch />}
       </div>
     </div>
   );

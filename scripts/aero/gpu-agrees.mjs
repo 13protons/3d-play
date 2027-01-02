@@ -12,9 +12,11 @@ const chromePath = process.env.CHROME ?? '/Applications/Google Chrome.app/Conten
 async function compare() {
   const [{ measure }, { measureGpu }, { craftShapes }, { COLUMNS }] = await Promise.all(
     ['measure', 'measureGpu', 'shapes', 'table'].map((name) => import(`/src/sim/aero/${name}.ts`)))
-  const { vehicles: [{ parts, partDefs }] } = await (await fetch('/data/scenarios/two-stage-ascent.json')).json()
+  const { partDefsFor } = await import('/src/data/partCatalog.ts')
+  const { assembleShip } = await import('/src/data/ship.ts')
+  const { parts } = assembleShip(await (await fetch('/data/ships/two-stage-lifter.json')).json())
   // The stage with the capsule alone, which is small enough for finer pixels, and the whole craft.
-  const shapes = await craftShapes(parts, partDefs)
+  const shapes = await craftShapes(parts, partDefsFor(parts))
   const device = await (await navigator.gpu.requestAdapter()).requestDevice()
   // Axes together, as the twist about the length of a round craft is next to nothing.
   const kindOf = (column) => `${column < 6 ? 'windward' : column < 12 ? 'sheltered' : column < 30 ? 'spin' : 'lengthwise'} ${column < 30 && column % 6 < 3 ? 'push' : 'twist'}`

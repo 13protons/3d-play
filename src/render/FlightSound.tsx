@@ -37,7 +37,7 @@ function soundParts(model: VehicleModel | undefined, controls: VehicleControlMet
     const [x, y, z] = transform.position
     const at: Vec3 = [x - cx, y - cy, z - cz]
     const servo = def.modules.some((m) => m.kind === 'fin' && m.steerRange) ? 'servo-fin' : def.modules.some((m) => m.kind === 'engine' && m.gimbalRange) ? 'servo-engine' : undefined
-    const thrust = part.stage === controls.currentStage ? def.modules.reduce((sum, m) => sum + (m.kind === 'engine' ? m.maxThrust : 0), 0) : 0
+    const thrust = (part.lights ?? part.stage) <= (controls.currentStage ?? 0) ? def.modules.reduce((sum, m) => sum + (m.kind === 'engine' ? m.maxThrust : 0), 0) : 0
     return [{ id: part.instanceId, at, mass: def.dryMass, thrust, drag: def.dragArea ?? 0, radius: def.render?.radius ?? 1, parent: part.parentInstanceId ?? undefined, servo }]
   })
 }

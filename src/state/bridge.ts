@@ -34,6 +34,9 @@ import { G } from '../sim/constants'
 import { computeAttitudeTarget } from '../sim/autopilot'
 import { maneuverBurnDirection } from '../sim/maneuverNode'
 import { VehicleStructure } from '../sim/vehicle/structure'
+import { partDefsFor } from '../data/partCatalog'
+import { assembleShip, type Ship } from '../data/ship'
+import { loadBuiltInShip } from './shipStorage'
 import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
 import { maxWarpRate, warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
@@ -171,7 +174,8 @@ function addVector(
 }
 
 /** Resolves to false if the sim was stopped or started again before this start finished. */
-export async function startSim(scenarioId: string): Promise<boolean> {
+/** `ship` flies the mission instead of its own. */
+export async function startSim(scenarioId: string, ship?: Ship): Promise<boolean> {
   const run = ++currentRun
   const scenarioResp = await fetch(`/data/scenarios/${scenarioId}.json`)
   if (!scenarioResp.ok) {
@@ -179,6 +183,7 @@ export async function startSim(scenarioId: string): Promise<boolean> {
   }
   const scenario = await scenarioResp.json()
   if (run !== currentRun) return false
+  if (ship) Object.assign(scenario.vehicles[0], { name: ship.name, ship })
   return startSimWithScenario(scenario)
 }
 
@@ -355,8 +360,14 @@ export async function startSimWithScenario(scenario: {
     useTrajectoriesStore.setState({ playerVehicleId })
     useCameraStore.getState().setFollowTarget(playerVehicleId)
     for (const v of vehicles as Record<string, unknown>[]) {
-      if (v.parts && v.partDefs) {
-        const partDefs = v.partDefs as [string, PartDefinition][]
+      // Scenes saved before there were ship files bring their own parts.
+      if (v.ship) {
+        const ship = typeof v.ship === 'string' ? await loadBuiltInShip(v.ship) : v.ship as Ship
+        if (run !== currentRun) return false
+        Object.assign(v, assembleShip(ship))
+      }
+      if (v.parts) {
+        const partDefs = partDefsFor(v.parts as PartInstance[], v.partDefs as [string, PartDefinition][] | undefined)
         const savedSizes = await loadSavedPartSizes(partDefs)
         if (run !== currentRun) return false
         Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, savedSizes))
