@@ -10,6 +10,7 @@ import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
 import { Vessel } from './Vessel';
+import { DistanceLabel } from './DistanceLabel';
 import { followPivot, type Pivot } from './followPivot';
 import { feltG, gShake } from './gShake';
 import { allFinite } from './finite';
@@ -383,13 +384,23 @@ function VehicleMesh() {
   );
 }
 
-/** The pieces that the player's craft has dropped, where they fall beside it. */
-function Debris() {
-  const ids = useTrajectoriesStore((s) => s.debris);
-  return ids.map((id) => <DroppedPiece key={id} id={id} />);
+/** Metres. Farther off, a stage is less than a pixel. */
+const DRAWN_WITHIN = 30_000;
+
+/** Every craft but the player's, where it flies beside that one: other craft, and pieces that were dropped. */
+function NearbyCraft() {
+  const debris = useTrajectoriesStore((s) => s.debris);
+  const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const playerId = useTrajectoriesStore((s) => s.playerVehicleId);
+  return (
+    <>
+      {debris.map((id) => <CraftBeside key={id} id={id} name='Dropped stage' />)}
+      {Object.values(vehicles).filter(({ id }) => id !== playerId).map(({ id, name }) => <CraftBeside key={id} id={id} name={name} />)}
+    </>
+  );
 }
 
-function DroppedPiece({ id }: { id: string }) {
+function CraftBeside({ id, name }: { id: string; name: string }) {
   const ref = useRef<Group>(null);
   useFrame(() => {
     const { curves, playerVehicleId, getSimTime } = useTrajectoriesStore.getState();
@@ -399,10 +410,12 @@ function DroppedPiece({ id }: { id: string }) {
     const [x, y, z] = evaluateCurve(player, t);
     const [ownX, ownY, ownZ] = evaluateCurve(own, t);
     ref.current.position.set(ownX - x, ownY - y, ownZ - z);
+    ref.current.visible = ref.current.position.length() < DRAWN_WITHIN;
   });
   return (
-    <group ref={ref}>
+    <group ref={ref} visible={false}>
       <Vessel vehicleId={id} />
+      <DistanceLabel name={name} />
     </group>
   );
 }
@@ -461,7 +474,7 @@ function VehicleSceneContent() {
       />
       <EnableSceneLayers />
       <VehicleMesh />
-      <Debris />
+      <NearbyCraft />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}

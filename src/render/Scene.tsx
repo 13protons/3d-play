@@ -12,7 +12,7 @@ import { FrameDriver } from './FrameDriver';
 import { ManeuverNodeOverlay } from './ManeuverNodeOverlay';
 import { OrbitMarkers } from './OrbitMarkers';
 import { OrbitPrediction } from './OrbitPrediction';
-import { VehicleMarker } from './VehicleMarker';
+import { MapMarkers } from './MapMarker';
 import { VehicleOrbitPrediction } from './VehicleOrbitPrediction';
 import { CameraRig } from './CameraRig';
 import { PerfLogger } from './PerfLogger';
@@ -71,12 +71,7 @@ export function Scene() {
           bodyId={id}
         />
       ))}
-      {Object.keys(vehicles).map((id) => (
-        <VehicleMarker
-          key={`vm-${id}`}
-          vehicleId={id}
-        />
-      ))}
+      <MapMarkers />
       {Object.keys(vehicles).map((id) => (
         <VehicleOrbitPrediction
           key={`vprediction-${id}`}

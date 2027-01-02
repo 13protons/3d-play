@@ -217,7 +217,6 @@ export function Body({ bodyId }: BodyProps) {
       <OrbitalMarker
         ref={spriteRef}
         color={body.color}
-        shape="circle"
         bodyId={body.id}
         hdrBoost={body.emissive ? EMISSIVE_SPRITE_HDR_GAIN : undefined}
       />
