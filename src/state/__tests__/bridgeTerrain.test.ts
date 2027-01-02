@@ -144,7 +144,7 @@ async function pass(ms: number) {
     if (real.ground) await new Promise((resolve) => { setImmediate(resolve) })
   }
 }
-const tilesSent = () => [...(sent('vehicle', 'init')[0].groundTiles as TerrainTile[]), ...sent('vehicle', 'ground').flatMap((m) => m.tiles as TerrainTile[])]
+const tilesSent = () => [...((sent('vehicle', 'init')[0].vehicles as { groundTiles: TerrainTile[] }[])[0].groundTiles), ...sent('vehicle', 'ground').flatMap((m) => m.tiles as TerrainTile[])]
 
 const spin = { rotationPhase: 0.5, angularVelocity: moon.physics.angularVelocity, axialTilt: moon.physics.axialTilt }
 const UP: Vec3 = [0.6, 0, 0.8]
@@ -238,7 +238,7 @@ describe('starting at a body with ground', () => {
     const init = sent('vehicle', 'init')[0]
     expect(init.bodyGround).toEqual([['moon', spin.rotationPhase, spin.axialTilt, -3000, 4000]])
     const at = toBodyFixed(UP, spin, 0)
-    expect((init.groundTiles as TerrainTile[]).map(({ id }) => tileKey(id, ''))).toContain(tileKey(tileAt('moon', at, 16), ''))
+    expect((init.vehicles as { groundTiles: TerrainTile[] }[])[0].groundTiles.map(({ id }) => tileKey(id, ''))).toContain(tileKey(tileAt('moon', at, 16), ''))
     expect(state()).toBe('landed')
     expect(altitude()).toBeCloseTo(GROUND, 1)
   })
@@ -434,7 +434,7 @@ describe('waiting for ground', () => {
     const line = worker('terrain')
     stopSim({ preserveScene: true })
     expect(waiting()).toBe(false)
-    expect(line.posted.at(-1)).toMatchObject({ type: 'cancel', id: 'contact' })
+    expect(line.posted.at(-1)).toMatchObject({ type: 'cancel', id: 'contact:craft' })
     expect(workers.filter(({ alive }) => alive)).toEqual([line])
     const { length } = line.posted
     await pass(1000)
@@ -576,7 +576,7 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
   beforeEach(() => { real.ground = true })
 
   it('has all the ground a parked craft needs', async () => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     const lacking: string[] = []
     for (const [east, north] of [[0, 0], [30, 0], [-20, 45], [60, -50]]) {
       for (const clearance of [5, 12, 40]) {
@@ -587,9 +587,9 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
           const over = RADIUS + (tile ? heightAt(tile, up) : 0) + clearance
           const position = fromBodyFixed(up.map((value) => value * over) as Vec3, spin, 0)
           const parked: Craft = { bodyId: 'moon', time: 0, position, velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance, flying: false }
-          lookAhead(parked)
+          lookAhead('craft', parked)
           await pass(FRAME)
-          ready = tile?.id.lod === 16 && isGroundReady(parked, 0.1)
+          ready = tile?.id.lod === 16 && isGroundReady('craft', parked, 0.1)
         }
         if (!ready) lacking.push(`${clearance} m high, ${east} ${north} m beside`)
       }
@@ -653,7 +653,7 @@ describe('the ground asked for', () => {
   })
 
   it('is forgotten soon behind a low, fast flight', async () => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     let most = 0
     const over = RADIUS + GROUND + 40
     for (let t = 0; t < 30_000; t += FRAME) {
@@ -662,7 +662,7 @@ describe('the ground asked for', () => {
       const position = UP.map((value, i) => (value * cos + ALONG[i] * sin) * over) as Vec3
       const velocity = UP.map((value, i) => (ALONG[i] * cos - value * sin) * 1700) as Vec3
       looks.count = 0
-      lookAhead({ bodyId: 'moon', time: 0, position, velocity, acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true })
+      lookAhead('craft', { bodyId: 'moon', time: 0, position, velocity, acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true })
       // Each costs about a third of a microsecond.
       if (t > 500) most = Math.max(most, looks.count)
       await pass(FRAME)
@@ -675,7 +675,7 @@ describe('the ground asked for', () => {
     await started({ height: 1_000_000, across: 1300, parentId: 'earth' })
     await pass(2000)
     expect(store().vehicles.craft.parentId).toBe('moon')
-    expect(sent('terrain', 'interest').at(-1)!.interest).toMatchObject({ id: 'contact', bodyId: 'moon' })
+    expect(sent('terrain', 'interest').at(-1)!.interest).toMatchObject({ id: 'contact:craft', bodyId: 'moon' })
     expect(tilesSent().length).toBeGreaterThan(0)
   })
 
@@ -728,15 +728,15 @@ describe('the ground asked for', () => {
   }, 30_000)
 
   it.each([5, 40, 100])('has the finest ground as far aside as a craft %i m high needs, wherever in a tile it is', async (clearance) => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     for (let i = 0; i < 12; i++) {
       const at = UP.map((value, k) => (value + ALONG[k] * i * 7.3 / RADIUS) * (RADIUS + GROUND + clearance)) as Vec3
       const parked: Craft = { bodyId: 'moon', time: 0, position: at, velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance, flying: false }
-      for (let t = 0; t < 3000 && !(t > 500 && isGroundReady(parked, 0.1)); t += FRAME) {
-        lookAhead(parked)
+      for (let t = 0; t < 3000 && !(t > 500 && isGroundReady('craft', parked, 0.1)); t += FRAME) {
+        lookAhead('craft', parked)
         await pass(FRAME)
       }
-      expect(isGroundReady(parked, 0.1)).toBe(true)
+      expect(isGroundReady('craft', parked, 0.1)).toBe(true)
     }
   })
 
@@ -747,18 +747,18 @@ describe('the ground asked for', () => {
   })
 
   it('sends ground again to a worker that forgot it while the craft was away', async () => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     // Held and forgotten as the vehicle worker does it.
     const relief = { held: new HeldGround('moon', RADIUS, -3000, 4000), radius: RADIUS, spin }
     const over = (direction: Vec3) => direction.map((value) => value * (RADIUS + GROUND + 3)) as Vec3
     const craft: Craft = { bodyId: 'moon', time: 0, position: over(UP), velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true }
     const visit = async (position: Vec3) => {
       for (let i = 0; i < 300; i++) {
-        for (const tile of lookAhead({ ...craft, position })) relief.held.add(tile)
+        for (const tile of lookAhead('craft', { ...craft, position })) relief.held.add(tile)
         forgetFarGround(relief, toBodyFixed(position, spin, 0))
         await pass(FRAME)
       }
-      expect(isGroundReady({ ...craft, position }, 0.1)).toBe(true)
+      expect(isGroundReady('craft', { ...craft, position }, 0.1)).toBe(true)
     }
     const here = toBodyFixed(over(UP), spin, 0)
     await visit(over(UP))

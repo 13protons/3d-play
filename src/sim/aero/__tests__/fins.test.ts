@@ -96,19 +96,21 @@ describe('a rocket with nothing else to hold it', () => {
     const earth: TrajectoryCurve = { id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }
     send({
       type: 'init',
-      vehicle: { id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_372_000, 0, 0] }, velocity: [-100, 0, 465 + 9] },
       bodyCurves: [earth],
       bodyGMs: [['earth', 3.986e14]],
       bodySurfaces: [['earth', 6_371_000, 7.292e-5, 0, { loadRadiusMultiplier: 1.25, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
-      resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
-      parts: structuredClone(instances),
-      partDefs: defs,
+      vehicles: [{
+        id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_372_000, 0, 0] }, velocity: [-100, 0, 465 + 9],
+        resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
+        parts: structuredClone(instances),
+        partDefs: defs,
+      }],
     })
-    send({ type: 'air-table', stage: 0, table: body })
-    send({ type: 'set-throttle', value: 1 })
+    send({ type: 'air-table', id: 'craft', stage: 0, table: body })
+    send({ type: 'set-throttle', id: 'craft', value: 1 })
     let [toWind, toLean] = [0, 0]
     for (let step = 1; step <= 40 * 60; step++) {
-      if (step === 5 * 60 && lean) send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: lean } })
+      if (step === 5 * 60 && lean) send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector: lean } })
       send({ type: 'advance', targetTime: step / 60, bodyCurves: [earth] })
       if (step < 15 * 60) continue
       toWind = Math.max(toWind, controls.windAngle! * 180 / Math.PI)

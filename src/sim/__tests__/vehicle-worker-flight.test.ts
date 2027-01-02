@@ -28,20 +28,22 @@ const bodyCurves = [still('earth', [0, 0, 0]), still('moon', [MOON_X, 0, 0])]
 function launch(parentId: string, position: Vec3, velocity: Vec3, moonGm = MOON_GM): void {
   send({
     type: 'init',
-    vehicle: { id: 'craft', parentId, position: { sector: [0, 0, 0], local: position }, velocity },
     bodyCurves,
     bodyGMs: [['earth', moonGm === 0 ? 0 : 3.986e14], ['moon', moonGm]],
     bodySurfaces: [['earth', 6_371_000, 7.29e-5, 0], ['moon', MOON_RADIUS, 0, 0]],
     bodySois: [['earth', 929_000_000], ['moon', 66_100_000]],
-    resources: { dryMass: 1000, fuelMass: 9000, mass: 10_000 },
-    engine: { maxThrust: 600_000, isp: 340 },
-    attitude: { momentOfInertia: [8000, 8000, 3000], reactionWheelTorque: [4000, 4000, 2000] },
+    vehicles: [{
+      id: 'craft', parentId, position: { sector: [0, 0, 0], local: position }, velocity,
+      resources: { dryMass: 1000, fuelMass: 9000, mass: 10_000 },
+      engine: { maxThrust: 600_000, isp: 340 },
+      attitude: { momentOfInertia: [8000, 8000, 3000], reactionWheelTorque: [4000, 4000, 2000] },
+    }],
   })
 }
 
 function fly(seconds: number, step: number, burn?: { direction: Vec3; remaining: number }): void {
   for (let t = step; t <= seconds + 1e-9; t += step) {
-    send({ type: 'advance', targetTime: t, bodyCurves, burn })
+    send({ type: 'advance', targetTime: t, bodyCurves, burns: burn && { craft: burn } })
   }
 }
 
@@ -138,23 +140,25 @@ describe('vehicle worker planned burn', () => {
     const lander = moonLanding.vehicles[0]
     send({
       type: 'init',
-      vehicle: { id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-20_000_000, 0, 0] }, velocity: [0, 0, 0] },
       bodyCurves,
       bodyGMs: [['earth', 0], ['moon', 0]],
       bodySurfaces: [['earth', 6_371_000, 7.29e-5, 0], ['moon', MOON_RADIUS, 0, 0]],
-      resources: { ...lander.resources, mass: 33_000 },
-      aero: lander.aero as VehicleAero,
-      parts: lander.parts as unknown as PartInstance[],
-      partDefs: lander.partDefs as unknown as [string, PartDefinition][],
+      vehicles: [{
+        id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-20_000_000, 0, 0] }, velocity: [0, 0, 0],
+        resources: { ...lander.resources, mass: 33_000 },
+        aero: lander.aero as VehicleAero,
+        parts: lander.parts as unknown as PartInstance[],
+        partDefs: lander.partDefs as unknown as [string, PartDefinition][],
+      }],
     })
     // Settle on a new heading before the engine lights, as a real burn does.
-    send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: [-0.8, 0, 0.6] } })
+    send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector: [-0.8, 0, 0.6] } })
     for (let i = 1; i <= 30 * rate; i++) send({ type: 'advance', targetTime: i / rate, bodyCurves })
-    send({ type: 'set-throttle', value: 1 })
+    send({ type: 'set-throttle', id: 'craft', value: 1 })
     let remaining = 50
     for (let i = 30 * rate + 1; i <= 35 * rate && remaining > 1e-6; i++) {
-      send({ type: 'advance', targetTime: i / rate, bodyCurves, burn: { direction: [-0.8, 0, 0.6], remaining } })
-      remaining -= trajectories().at(-1)!.burnDeltaV ?? 0
+      send({ type: 'advance', targetTime: i / rate, bodyCurves, burns: { craft: { direction: [-0.8, 0, 0.6], remaining } } })
+      remaining -= trajectories().at(-1)!.burnDeltaV.craft ?? 0
     }
     expect(remaining).toBeCloseTo(0, 6)
     expect(lastControls().throttle).toBe(0)
@@ -163,11 +167,11 @@ describe('vehicle worker planned burn', () => {
   it('delivers exactly the planned speed change, then cuts the engine', () => {
     // Zero gravity, so every change in velocity is the engine's. Init points the nose along -X here.
     launch('earth', [-20_000_000, 0, 0], [0, 0, 0], 0)
-    send({ type: 'set-throttle', value: 1 })
+    send({ type: 'set-throttle', id: 'craft', value: 1 })
     let remaining = 100
     for (let i = 1; i <= 120 && remaining > 0; i++) {
-      send({ type: 'advance', targetTime: i / 60, bodyCurves, burn: { direction: [-1, 0, 0], remaining } })
-      remaining -= trajectories().at(-1)!.burnDeltaV ?? 0
+      send({ type: 'advance', targetTime: i / 60, bodyCurves, burns: { craft: { direction: [-1, 0, 0], remaining } } })
+      remaining -= trajectories().at(-1)!.burnDeltaV.craft ?? 0
     }
     expect(remaining).toBeCloseTo(0, 6)
     expect(lastControls().throttle).toBe(0)

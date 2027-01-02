@@ -17,7 +17,7 @@ import { buildTile, pointSpacing, TILE_SEGMENTS, tilePoint } from '../terrain/ti
 import type { PartDefinition } from '../vehicle/parts'
 import { meetGround } from '../vehicle/terrainContact'
 import type { Footing, GroundState } from '../vehicle/terrainContact'
-import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
+import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleInit, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 
 type Vec3 = [number, number, number]
 type Controls = Extract<VehicleWorkerOutbound, { type: 'vehicle-controls' }>
@@ -57,16 +57,18 @@ function launchFromEarth(): unknown[] {
   const craft = structuredClone(ascent.vehicles[0])
   send({
     type: 'init',
-    vehicle: { id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_371_000, 0, 0] }, velocity: [0, 0, 465] },
     bodyCurves: [earthCurve],
     bodyGMs: [['earth', 3.986e14]],
     bodySurfaces: [['earth', 6_371_000, 7.292e-5, 23.44, { loadRadiusMultiplier: 1, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
-    aero: craft.aero as VehicleAero,
-    resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
-    // Nor were there strakes.
-    parts: (craft.parts as unknown as PartInstance[]).filter(({ defId }) => defId !== 'strake'),
-    // Without the meshes there are no engine bells, which the clearance did not count then.
-    partDefs: (craft.partDefs as unknown as [string, PartDefinition][]).map(([id, def]) => [id, { ...def, meshId: undefined }]),
+    vehicles: [{
+      id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_371_000, 0, 0] }, velocity: [0, 0, 465],
+      aero: craft.aero as VehicleAero,
+      resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
+      // Nor were there strakes.
+      parts: (craft.parts as unknown as PartInstance[]).filter(({ defId }) => defId !== 'strake'),
+      // Without the meshes there are no engine bells, which the clearance did not count then.
+      partDefs: (craft.partDefs as unknown as [string, PartDefinition][]).map(([id, def]) => [id, { ...def, meshId: undefined }]),
+    }],
   })
   const seen: unknown[] = []
   const note = () => seen.push([lastControls().surfaceState, ...lastCurve().p1, ...lastCurve().v1, ...lastControls().orientation])
@@ -76,11 +78,11 @@ function launchFromEarth(): unknown[] {
     note()
   }
   fly(1, 0.0625)
-  send({ type: 'set-throttle', value: 0.02 })
+  send({ type: 'set-throttle', id: 'craft', value: 0.02 })
   fly(1, 0.0625)
-  send({ type: 'set-throttle', value: 1 })
+  send({ type: 'set-throttle', id: 'craft', value: 1 })
   fly(10, 0.0625)
-  send({ type: 'stage' })
+  send({ type: 'stage', id: 'craft' })
   fly(10, 0.0625)
   send({ type: 'set-warp', rate: 100 })
   fly(1600, 25)
@@ -162,19 +164,19 @@ describe('on ground with relief', () => {
     const craft = structuredClone(moonLanding.vehicles[0])
     send({
       type: 'init',
-      vehicle: {
-        id: 'craft', parentId: 'moon',
-        position: { sector: [0, 0, 0], local: plus(moonStart, fromBodyFixed(position, spin, 0)) },
-        velocity: plus(moonVelocity, fromBodyFixed(overGround(velocity, position), spin, 0)),
-      },
       bodyCurves: [moonCurve(0, 0)],
       bodyGMs: [['moon', MOON_GM]],
       bodySurfaces: [['moon', RADIUS, angularVelocity, axialTilt]],
-      resources: { ...craft.resources, mass: 33_000 },
-      parts: craft.parts as unknown as PartInstance[],
-      partDefs: craft.partDefs as unknown as [string, PartDefinition][],
       bodyGround: [['moon', spin.rotationPhase, axialTilt, highest === HIGHEST ? LOWEST : highest, highest]],
-      groundTiles: tiles,
+      vehicles: [{
+        id: 'craft', parentId: 'moon',
+        position: { sector: [0, 0, 0], local: plus(moonStart, fromBodyFixed(position, spin, 0)) },
+        velocity: plus(moonVelocity, fromBodyFixed(overGround(velocity, position), spin, 0)),
+        resources: { ...craft.resources, mass: 33_000 },
+        parts: craft.parts as unknown as PartInstance[],
+        partDefs: craft.partDefs as unknown as [string, PartDefinition][],
+        groundTiles: tiles,
+      }],
     })
   }
 
@@ -221,7 +223,7 @@ describe('on ground with relief', () => {
     expect(gap).toBeLessThan(clearance() / Math.cos(Math.PI / 6))
     expect(size(speed())).toBeLessThan(1e-4)
   }
-  const throttle = (value: number) => send({ type: 'set-throttle', value })
+  const throttle = (value: number) => send({ type: 'set-throttle', id: 'craft', value })
   const above = (metres: number, height = -2000) => at(PLACE, height + 6.4 + metres)
   const falling = (rate: number) => up.map((value) => -value * rate) as Vec3
 
@@ -246,7 +248,7 @@ describe('on ground with relief', () => {
       start(above(2), falling(1), tilesOf(slope(10)))
       fly(6)
       if (warp > 1) send({ type: 'set-warp', rate: warp })
-      send({ type: 'stage' })
+      send({ type: 'stage', id: 'craft' })
       advance(step)
       expect(surfaceState()).toBe('landed')
       expect(drawnOff(step)).toBeLessThan(0.01)
@@ -367,7 +369,7 @@ describe('on ground with relief', () => {
       before = centre()
       height = altitude(before)
     })
-    send({ type: 'stage' })
+    send({ type: 'stage', id: 'craft' })
     fly(0.5, STEP, () => {
       expect(surfaceState()).toBe('flying')
       expect(size(plus(centre(), before, -1))).toBeLessThan(0.5)
@@ -381,7 +383,7 @@ describe('on ground with relief', () => {
     fly(6)
     const foot = base(drawn(tiles))
     const whole = clearance()
-    send({ type: 'stage' })
+    send({ type: 'stage', id: 'craft' })
     advance()
     expect(clearance()).not.toBeCloseTo(whole, 1)
     expect(size(plus(base(drawn(tiles)), foot, -1))).toBeLessThan(0.001)
@@ -513,7 +515,7 @@ describe('on ground with relief', () => {
       start(at(PLACE, -2050), falling(-rate), [])
       throttle(power)
       advance()
-      send({ type: 'ground', tiles })
+      send({ type: 'ground', id: 'craft', tiles })
       const before = speed()
       advance()
       expect(surfaceState()).toBe('flying')
@@ -529,7 +531,7 @@ describe('on ground with relief', () => {
     for (const velocity of [falling(20), plus(falling(1), DOWNHILL, 100)]) {
       start(at(PLACE, -2050), velocity, [])
       advance()
-      send({ type: 'ground', tiles })
+      send({ type: 'ground', id: 'craft', tiles })
       advance()
       expectWreck(tiles)
     }
@@ -550,7 +552,7 @@ describe('on ground with relief', () => {
     start(at(PLACE, -2050), falling(-2), [])
     throttle(1)
     advance()
-    send({ type: 'ground', tiles })
+    send({ type: 'ground', id: 'craft', tiles })
     advance()
     expect(surfaceState()).toBe('flying')
     expect(altitude(centre()) + 2000 - clearance()).toBeGreaterThan(-0.001)
@@ -566,7 +568,7 @@ describe('on ground with relief', () => {
     start(above(2, -2030), falling(1), tilesOf(flat(-2030)))
     fly(6)
     expect(surfaceState()).toBe('landed')
-    send({ type: 'ground', tiles: tilesOf(flat(-2000)) })
+    send({ type: 'ground', id: 'craft', tiles: tilesOf(flat(-2000)) })
     throttle(1)
     fly(2, STEP, () => {
       expect(surfaceState()).toBe('flying')
@@ -580,7 +582,7 @@ describe('on ground with relief', () => {
     start(at(PLACE, -1000), [0, 0, 0], [])
     start(at(PLACE, -2000 + clearance() - 0.5), falling(-3), [])
     advance()
-    send({ type: 'ground', tiles: tilesOf(flat(-2000)) })
+    send({ type: 'ground', id: 'craft', tiles: tilesOf(flat(-2000)) })
     fly(1.5)
     expect(surfaceState()).toBe('flying')
     expect(altitude(centre())).toBeGreaterThan(-1998)
@@ -737,8 +739,8 @@ describe('on ground with relief', () => {
     fly(1.1)
     expect(surfaceState()).toBe(state)
     const before = nose()
-    send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: fromBodyFixed(DOWNHILL, spin, time) } })
-    send({ type: 'set-attitude', pitch: 1, yaw: 0, roll: 0 })
+    send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector: fromBodyFixed(DOWNHILL, spin, time) } })
+    send({ type: 'set-attitude', id: 'craft', pitch: 1, yaw: 0, roll: 0 })
     fly(20)
     expect(tilt(nose(), before)).toBeLessThan(0.01)
     expect(lastControls().commandedTorque).toEqual([0, 0, 0])
@@ -755,7 +757,7 @@ describe('on ground with relief', () => {
     start(at(PLACE, -1000), [0, 0, 0], [])
     start(at(PLACE, -2000 + clearance() - 0.5), DOWNHILL.map((value) => value * 1700) as Vec3, [])
     advance(1e-3)
-    send({ type: 'ground', tiles: tilesOf(flat(-2000)) })
+    send({ type: 'ground', id: 'craft', tiles: tilesOf(flat(-2000)) })
     advance(10)
     expect(sweep.mock.calls.length).toBeGreaterThan(10)
     expect(sweep.mock.calls.length).toBeLessThan(6000)
@@ -787,8 +789,8 @@ describe('on ground with relief', () => {
     const keep = vi.spyOn((await import('../terrain/contact')).HeldGround.prototype, 'keepWithin')
     start(above(50), falling(0), [])
     const tiles = tilesOf(flat(-2000))
-    send({ type: 'ground', tiles })
-    send({ type: 'ground', tiles: tiles.map((tile) => ({ ...tile, id: { ...tile.id, bodyId: 'mars' } })) })
+    send({ type: 'ground', id: 'craft', tiles })
+    send({ type: 'ground', id: 'craft', tiles: tiles.map((tile) => ({ ...tile, id: { ...tile.id, bodyId: 'mars' } })) })
     fly(20)
     expect(surfaceState()).toBe('crashed')
     expectStanding(tiles)
@@ -802,5 +804,81 @@ describe('on ground with relief', () => {
     fly(10)
     expect(surfaceState()).toBe('landed')
     expect(altitude(centre())).toBeCloseTo(clearance(), 3)
+  })
+
+  describe('two craft in one worker', () => {
+    const rocket = ascent.vehicles[0]
+    const moonCraft = moonLanding.vehicles[0]
+    const tiles = tilesOf(slope(10))
+    /** A rocket on Earth's pad, flown in small slices through its air, and a lander coming down on the Moon. */
+    const CRAFT: VehicleInit[] = [{
+      id: 'rocket', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_371_000, 0, 0] }, velocity: [0, 0, 465],
+      aero: rocket.aero as VehicleAero,
+      resources: { ...rocket.resources, mass: rocket.resources.dryMass + rocket.resources.fuelMass },
+      parts: rocket.parts as unknown as PartInstance[],
+      partDefs: rocket.partDefs as unknown as [string, PartDefinition][],
+    }, {
+      id: 'lander', parentId: 'moon',
+      position: { sector: [0, 0, 0], local: plus(moonStart, fromBodyFixed(above(20), spin, 0)) },
+      velocity: plus(moonVelocity, fromBodyFixed(overGround(falling(3), above(20)), spin, 0)),
+      resources: { ...moonCraft.resources, mass: 33_000 },
+      parts: moonCraft.parts as unknown as PartInstance[],
+      partDefs: moonCraft.partDefs as unknown as [string, PartDefinition][],
+      groundTiles: tiles,
+    }]
+
+    type Command = Extract<VehicleWorkerInbound, { id: string }>
+    /** Before the advance of that number. */
+    const COMMANDS: [step: number, command: Command][] = [
+      [5, { type: 'set-throttle', id: 'rocket', value: 1 }],
+      [20, { type: 'set-attitude-target', id: 'rocket', target: { kind: 'seek-forward', vector: [-0.95, 0.1, 0.3] } }],
+      [30, { type: 'set-attitude', id: 'lander', pitch: 1, yaw: 0, roll: -1 }],
+      [40, { type: 'set-attitude', id: 'lander', pitch: 0, yaw: 0, roll: 0 }],
+      [50, { type: 'set-attitude-target', id: 'lander', target: { kind: 'damp' } }],
+      [90, { type: 'stage', id: 'rocket' }],
+      [110, { type: 'set-throttle', id: 'lander', value: 0.5 }],
+    ]
+    const BURNS = { rocket: { direction: [-1, 0, 0] as Vec3, remaining: 900 }, lander: { direction: up, remaining: 3 } }
+
+    /** What the worker says of each craft over 15 s. */
+    function flown(craft: VehicleInit[], commands = COMMANDS): Record<string, unknown[]> {
+      posted = []
+      const curvesTo = (to: number) => [earthCurve, moonCurve(Math.max(0, to - 0.1), to)]
+      send(structuredClone<VehicleWorkerInbound>({
+        type: 'init',
+        bodyCurves: curvesTo(0),
+        bodyGMs: [['earth', 3.986e14], ['moon', MOON_GM]],
+        bodySurfaces: [
+          ['earth', 6_371_000, 7.292e-5, 23.44, { loadRadiusMultiplier: 1, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }],
+          ['moon', RADIUS, angularVelocity, axialTilt],
+        ],
+        bodyGround: [['moon', spin.rotationPhase, axialTilt, LOWEST, HIGHEST]],
+        vehicles: craft,
+      }))
+      for (let step = 1; step <= 150; step++) {
+        for (const [when, command] of commands) if (when === step) send(command)
+        send({ type: 'advance', targetTime: step / 10, bodyCurves: curvesTo(step / 10), burns: BURNS })
+      }
+      return Object.fromEntries(craft.map(({ id }) => [id, posted.flatMap((message): unknown[] =>
+        message.type === 'vehicle-trajectories'
+          ? [message.curves.find((curve) => curve.id === id), message.burnDeltaV[id]]
+          : 'id' in message && message.id === id ? [message] : [])]))
+    }
+
+    it('each fly exactly as they do alone', () => {
+      const [rocket, lander] = CRAFT
+      const together = flown(CRAFT)
+      expect(posted.filter(({ type }) => type === 'vehicle-trajectories')).toHaveLength(151)
+      expect(lastControls()).toMatchObject({ id: 'lander', parentId: 'moon' })
+      expect(together.rocket.at(-1)).toMatchObject({ parentId: 'earth', surfaceState: 'flying', currentStage: 1 })
+      expect(together).toEqual({ ...flown([rocket]), ...flown([lander]) })
+    })
+
+    it.each([['rocket', 'lander'], ['lander', 'rocket']])('commands to the %s leave the %s alone', (commanded, other) => {
+      const both = flown(CRAFT)
+      const without = flown(CRAFT, COMMANDS.filter(([, { id }]) => id !== commanded))
+      expect(without[other]).toEqual(both[other])
+      expect(without[commanded]).not.toEqual(both[commanded])
+    })
   })
 })

@@ -27,14 +27,16 @@ beforeEach(async () => {
 function launch(height: number, velocity: Vec3, instances = parts, defs = partDefs) {
   send({
     type: 'init',
-    vehicle: { id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-RADIUS - height, 0, 0] }, velocity },
     bodyCurves: [earth],
     bodyGMs: [['earth', 3.986e14]],
     bodySurfaces: [['earth', RADIUS, 0, 0, { loadRadiusMultiplier: 1.25, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
-    resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
-    aero: craft.aero as VehicleAero,
-    parts: structuredClone(instances),
-    partDefs: defs,
+    vehicles: [{
+      id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-RADIUS - height, 0, 0] }, velocity,
+      resources: { ...craft.resources, mass: craft.resources.dryMass + craft.resources.fuelMass },
+      aero: craft.aero as VehicleAero,
+      parts: structuredClone(instances),
+      partDefs: defs,
+    }],
   })
 }
 function fly(from: number, to: number, rate: number, each = () => {}) {
@@ -52,7 +54,7 @@ it('swings a falling capsule no harder in a slow game than in a quick one', asyn
     vi.resetModules()
     await import('../vehicle/worker')
     launch(60_000, [2000, 0, 6700], [{ ...parts.find(({ defId }) => defId === 'capsule')!, parentInstanceId: null, localPosition: [0, 0, 0] }])
-    send({ type: 'air-table', stage: 0, table })
+    send({ type: 'air-table', id: 'craft', stage: 0, table })
     let spin = 0
     fly(0, 24, rate, () => { spin = Math.max(spin, Math.hypot(...controls.angularVelocity)) })
     most.push(spin)
@@ -63,7 +65,7 @@ it('swings a falling capsule no harder in a slow game than in a quick one', asyn
 
 it('steers with its fins before the craft is measured, and holds them straight in time warp', () => {
   launch(1000, [-200, 0, 0])
-  send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: [-Math.cos(0.3), Math.sin(0.3), 0] } })
+  send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector: [-Math.cos(0.3), Math.sin(0.3), 0] } })
   let turned = 0
   fly(0, 0.5, 60, () => { turned = Math.max(turned, ...turns().map(Math.abs)) })
   expect(controls.airMeasured).toBe(false)
@@ -81,8 +83,8 @@ it('turns its fins less when its engine helps', async () => {
     vi.resetModules()
     await import('../vehicle/worker')
     launch(1000, [-200, 0, 0], parts, defs)
-    send({ type: 'set-throttle', value: 1 })
-    send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: [-Math.cos(0.05), Math.sin(0.05), 0] } })
+    send({ type: 'set-throttle', id: 'craft', value: 1 })
+    send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector: [-Math.cos(0.05), Math.sin(0.05), 0] } })
     let turned = 0
     fly(0, 0.5, 60, () => { turned = Math.max(turned, ...turns().map(Math.abs)) })
     most.push(turned)

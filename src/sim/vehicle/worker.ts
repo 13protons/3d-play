@@ -5,7 +5,7 @@
  * Driven by the bridge via 'advance' messages. No self-scheduling.
  */
 
-import type { AttitudeTarget, BodyGround, TrajectoryCurve, VehicleWorkerInbound } from '../types'
+import type { AttitudeTarget, BodyGround, PlannedBurn, TrajectoryCurve, VehicleInit, VehicleWorkerInbound } from '../types'
 import { fromBodyFixed } from '../terrain/bodyFrame'
 import { HeldGround } from '../terrain/contact'
 import type { TerrainTile } from '../terrain/messages'
@@ -140,7 +140,7 @@ interface Craft {
   airLoads: AeroForceOutput | null
 }
 
-let onlyCraft: Craft | null = null
+const crafts = new Map<string, Craft>()
 
 /** rad/s */
 const NEARLY_STILL = 0.05
@@ -221,40 +221,33 @@ function centerOfPressure(craft: Craft): Vec3 | undefined {
   return [0, 0, craft.lastCenterOfMass[2] + (turnY * x - turnX * y) / aside]
 }
 
-function emitCurves(craft: Craft, prevTime: number, prevState: Float64Array, burnDeltaV?: number): void {
-  const curve: TrajectoryCurve = {
-    id: craft.id,
+function curveSince({ id, stateVec, simTime }: Craft, prevTime: number, prevState: Float64Array): TrajectoryCurve {
+  return {
+    id,
     parentId: '',
     p0: [prevState[0], prevState[1], prevState[2]],
     v0: [prevState[3], prevState[4], prevState[5]],
     t0: prevTime,
-    p1: [craft.stateVec[0], craft.stateVec[1], craft.stateVec[2]],
-    v1: [craft.stateVec[3], craft.stateVec[4], craft.stateVec[5]],
-    t1: craft.simTime,
+    p1: [stateVec[0], stateVec[1], stateVec[2]],
+    v1: [stateVec[3], stateVec[4], stateVec[5]],
+    t1: simTime,
   }
-
-  postMessage({
-    type: 'vehicle-trajectories',
-    simTime: craft.simTime,
-    curves: [curve],
-    burnDeltaV,
-  })
 }
 
-function createCraft(msg: Extract<VehicleWorkerInbound, { type: 'init' }>): Craft {
-  const absPos = toAbsolute(msg.vehicle.position)
+function createCraft(init: VehicleInit, bodyCurves: TrajectoryCurve[], bodyGround: BodyGround[]): Craft {
+  const absPos = toAbsolute(init.position)
   const craft: Craft = {
-    id: msg.vehicle.id,
-    parentId: msg.vehicle.parentId,
+    id: init.id,
+    parentId: init.parentId,
     stateVec: new Float64Array([
       absPos[0], absPos[1], absPos[2],
-      msg.vehicle.velocity[0], msg.vehicle.velocity[1], msg.vehicle.velocity[2],
+      init.velocity[0], init.velocity[1], init.velocity[2],
     ]),
     simTime: 0,
-    resources: msg.resources,
-    engine: msg.engine,
-    attitude: msg.attitude,
-    aero: msg.aero,
+    resources: init.resources,
+    engine: init.engine,
+    attitude: init.attitude,
+    aero: init.aero,
     airTables: new Map(),
     structure: null,
     thrustForceBody: [0, 0, 0],
@@ -283,8 +276,8 @@ function createCraft(msg: Extract<VehicleWorkerInbound, { type: 'init' }>): Craf
   // Build the structural model. An authored part tree wins; otherwise, a
   // powered craft gets a degenerate 1-part structure that reproduces the
   // single-body numbers exactly. Unpowered craft (no engine) have none.
-  if (msg.parts && msg.parts.length > 0 && msg.partDefs) {
-    craft.structure = new VehicleStructure(msg.parts, new Map(msg.partDefs))
+  if (init.parts && init.parts.length > 0 && init.partDefs) {
+    craft.structure = new VehicleStructure(init.parts, new Map(init.partDefs))
   } else if (craft.resources && craft.engine) {
     craft.structure = VehicleStructure.singleBody({
       dryMass: craft.resources.dryMass,
@@ -305,10 +298,10 @@ function createCraft(msg: Extract<VehicleWorkerInbound, { type: 'init' }>): Craf
       }
     }
   }
-  setBodyGround(craft, msg.bodyGround ?? [])
-  holdGround(craft, msg.groundTiles ?? [])
+  setBodyGround(craft, bodyGround)
+  holdGround(craft, init.groundTiles ?? [])
 
-  const parentCurve = msg.bodyCurves.find((curve) => curve.id === craft.parentId)
+  const parentCurve = bodyCurves.find((curve) => curve.id === craft.parentId)
   const parentSurface = bodySurfaces.get(craft.parentId)
   if (parentCurve && parentSurface) {
     const parentPosition = evaluateCurve(parentCurve, craft.simTime)
@@ -379,12 +372,50 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     bodyRadii = new Map(msg.bodySurfaces.map(([id, radius]) => [id, radius]))
     bodySois = msg.bodySois ?? []
     warpRate = 1
-    onlyCraft = createCraft(msg)
-    emitCurves(onlyCraft, 0, onlyCraft.stateVec)
-    emitControls(onlyCraft)
+    crafts.clear()
+    for (const vehicle of msg.vehicles) crafts.set(vehicle.id, createCraft(vehicle, msg.bodyCurves, msg.bodyGround ?? []))
+    postMessage({
+      type: 'vehicle-trajectories',
+      simTime: 0,
+      curves: [...crafts.values()].map((craft) => curveSince(craft, 0, craft.stateVec)),
+      burnDeltaV: {},
+    })
+    crafts.forEach(emitControls)
   }
 
-  const craft = onlyCraft
+  if (msg.type === 'set-warp') {
+    warpRate = msg.rate
+    for (const craft of crafts.values()) {
+      let changedControls = false
+      if (shouldStabilizeAngularVelocityForWarp(msg.rate)) {
+        craft.angularVelocity = [0, 0, 0]
+        craft.manualTorque = [0, 0, 0]
+        craft.manualHoldTime = [0, 0, 0]
+        craft.attitudeTarget = { kind: 'manual' }
+        changedControls = true
+      }
+      if (shouldDisableThrottleForWarp(msg.rate)) {
+        craft.throttle = 0
+        changedControls = true
+      }
+      if (changedControls) emitControls(craft)
+    }
+  }
+
+  if (msg.type === 'advance') {
+    const moved = [...crafts.values()].filter((craft) => craft.simTime < msg.targetTime)
+    const burnDeltaV: Record<string, number> = {}
+    const curves = [...crafts.values()].map((craft) => {
+      const { curve, delivered } = advanceCraft(craft, msg)
+      if (delivered !== undefined) burnDeltaV[craft.id] = delivered
+      return curve
+    })
+    // All in one message, as its arrival tells the bridge that the advance is done.
+    postMessage({ type: 'vehicle-trajectories', simTime: msg.targetTime, curves, burnDeltaV })
+    moved.forEach(emitControls)
+  }
+
+  const craft = 'id' in msg && crafts.get(msg.id)
   if (!craft) return
 
   if (msg.type === 'air-table') craft.airTables.set(msg.stage, msg.table)
@@ -425,58 +456,39 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
       }
     }
   }
+}
 
-  if (msg.type === 'set-warp') {
-    warpRate = msg.rate
-    let changedControls = false
-    if (shouldStabilizeAngularVelocityForWarp(msg.rate)) {
-      craft.angularVelocity = [0, 0, 0]
-      craft.manualTorque = [0, 0, 0]
-      craft.manualHoldTime = [0, 0, 0]
-      craft.attitudeTarget = { kind: 'manual' }
-      changedControls = true
-    }
-    if (shouldDisableThrottleForWarp(msg.rate)) {
-      craft.throttle = 0
-      changedControls = true
-    }
-    if (changedControls) emitControls(craft)
+/** Flies one craft to the time asked for. `delivered` is the planned burn's ΔV, if any. */
+function advanceCraft(craft: Craft, msg: Extract<VehicleWorkerInbound, { type: 'advance' }>): { curve: TrajectoryCurve; delivered?: number } {
+  const { targetTime } = msg
+  const burn = msg.burns?.[craft.id]
+  if (targetTime <= craft.simTime) return { curve: curveSince(craft, craft.simTime, craft.stateVec) }
+
+  const startTime = craft.simTime
+  const startState = new Float64Array(craft.stateVec)
+  const turns = craft.structure && !shouldStabilizeAngularVelocityForWarp(warpRate) && (craft.airTables.has(craft.structure.currentStage) || craft.structure.fins.length > 0)
+  const length = turns ? MAX_TURNING_SLICE_SECONDS : MAX_SLICE_SECONDS
+  // A frame of just about one slice is one: the sliver left over would fly without air.
+  const slices = Math.max(1, Math.ceil((targetTime - startTime) / length - 1e-6))
+  let delivered: number | undefined
+  for (let i = 1; i <= slices; i++) {
+    const sliceEnd = i === slices ? targetTime : startTime + i * length
+    const more = advanceSlice(craft, msg.bodyCurves, sliceEnd, burn && { ...burn, remaining: burn.remaining - (delivered ?? 0) })
+    if (more !== undefined) delivered = (delivered ?? 0) + more
   }
-
-  if (msg.type === 'advance') {
-    const targetTime = msg.targetTime
-    if (targetTime <= craft.simTime) {
-      emitCurves(craft, craft.simTime, new Float64Array(craft.stateVec))
-      return
-    }
-
-    const startTime = craft.simTime
-    const startState = new Float64Array(craft.stateVec)
-    const turns = craft.structure && !shouldStabilizeAngularVelocityForWarp(warpRate) && (craft.airTables.has(craft.structure.currentStage) || craft.structure.fins.length > 0)
-    const length = turns ? MAX_TURNING_SLICE_SECONDS : MAX_SLICE_SECONDS
-    // A frame of just about one slice is one: the sliver left over would fly without air.
-    const slices = Math.max(1, Math.ceil((targetTime - startTime) / length - 1e-6))
-    let burnDeltaV: number | undefined
-    for (let i = 1; i <= slices; i++) {
-      const sliceEnd = i === slices ? targetTime : startTime + i * length
-      const burn = msg.burn && { ...msg.burn, remaining: msg.burn.remaining - (burnDeltaV ?? 0) }
-      const delivered = advanceSlice(craft, { ...msg, burn }, sliceEnd)
-      if (delivered !== undefined) burnDeltaV = (burnDeltaV ?? 0) + delivered
-    }
-    const relief = craft.reliefs.get(craft.parentId)
-    const parentCurve = msg.bodyCurves.find((curve) => curve.id === craft.parentId)
-    if (parentCurve && (craft.surfaceContact.type !== 'flying' || craft.heldUp)) startState.set(groundBefore(craft, parentCurve, startTime))
-    if (relief && parentCurve) forgetFarGround(relief, groundState(relief, craft.stateVec, parentCurve, craft.simTime).position)
-    emitCurves(craft, startTime, startState, burnDeltaV)
-    emitControls(craft)
-  }
+  const relief = craft.reliefs.get(craft.parentId)
+  const parentCurve = msg.bodyCurves.find((curve) => curve.id === craft.parentId)
+  if (parentCurve && (craft.surfaceContact.type !== 'flying' || craft.heldUp)) startState.set(groundBefore(craft, parentCurve, startTime))
+  if (relief && parentCurve) forgetFarGround(relief, groundState(relief, craft.stateVec, parentCurve, craft.simTime).position)
+  return { curve: curveSince(craft, startTime, startState), delivered }
 }
 
 /** Fly (or sit on the ground) until `targetTime`. Returns the planned burn's delivered ΔV, if any. */
 function advanceSlice(
   craft: Craft,
-  msg: Extract<VehicleWorkerInbound, { type: 'advance' }>,
+  bodyCurves: TrajectoryCurve[],
   targetTime: number,
+  burn?: PlannedBurn,
 ): number | undefined {
   const { stateVec } = craft
   const prevTime = craft.simTime
@@ -493,7 +505,7 @@ function advanceSlice(
     craft.parentId = dominantBody(
       position,
       bodySois.flatMap(([id, soiRadius]) => {
-        const curve = msg.bodyCurves.find((c) => c.id === id)
+        const curve = bodyCurves.find((c) => c.id === id)
         return curve ? [{ id, position: evaluateCurve(curve, craft.simTime), soiRadius }] : []
       }),
       craft.parentId,
@@ -505,7 +517,7 @@ function advanceSlice(
   // scaled down on the step that empties the tank, zero when dry. Net thrust
   // (force + torque about the CoM) and the inertia tensor are stashed for the
   // derivative and the attitude integrator below.
-  const parentCurve = msg.bodyCurves.find((curve) => curve.id === craft.parentId)
+  const parentCurve = bodyCurves.find((curve) => curve.id === craft.parentId)
   const parentSurface = bodySurfaces.get(craft.parentId)
   const relief = craft.reliefs.get(craft.parentId)
 
@@ -566,16 +578,16 @@ function advanceSlice(
 
     // Planned burn: shorten the last step's thrust so the burn ends on the
     // exact ΔV instead of overshooting by up to a frame, then cut the engine.
-    if (msg.burn && effectiveThrottle > 0) {
+    if (burn && effectiveThrottle > 0) {
       const force = mat3MulVec(mat3FromQuaternion(craft.orientation), craft.thrustForceBody)
-      const [dx, dy, dz] = msg.burn.direction
+      const [dx, dy, dz] = burn.direction
       burnDeltaV = ((force[0] * dx + force[1] * dy + force[2] * dz) / agg.mass) * elapsedSeconds
-      if (burnDeltaV > 0 && burnDeltaV >= msg.burn.remaining) {
-        const scale = msg.burn.remaining / burnDeltaV
+      if (burnDeltaV > 0 && burnDeltaV >= burn.remaining) {
+        const scale = burn.remaining / burnDeltaV
         craft.thrustForceBody = [craft.thrustForceBody[0] * scale, craft.thrustForceBody[1] * scale, craft.thrustForceBody[2] * scale]
         craft.thrustTorqueBody = [craft.thrustTorqueBody[0] * scale, craft.thrustTorqueBody[1] * scale, craft.thrustTorqueBody[2] * scale]
         effectiveThrottle *= scale
-        burnDeltaV = msg.burn.remaining
+        burnDeltaV = burn.remaining
         craft.throttle = 0
       }
     }
@@ -649,9 +661,9 @@ function advanceSlice(
     : vec3Sub(desired, craft.thrustTorqueBody)
 
   const deriv = vehicleDerivatives({
-    gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
+    gravity: pointMassDerivatives(bodyCurves, bodyGMs, bodyRadii),
     parentId: craft.parentId,
-    bodyCurves: msg.bodyCurves,
+    bodyCurves,
     bodySurfaces,
     resources: craft.resources,
     engine: craft.engine,

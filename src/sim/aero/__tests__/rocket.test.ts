@@ -51,14 +51,16 @@ describe('the two-stage rocket in the air', () => {
     const { resources, engine, attitude, aero } = structuredClone(craft) as unknown as { resources: VehicleResources; engine: VehicleEngine; attitude: VehicleAttitude; aero: VehicleAero }
     send({
       type: 'init',
-      vehicle: { id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-RADIUS, 0, 0] }, velocity: [0, 0, 465] },
       bodyCurves: [earth],
       bodyGMs: [['earth', GM]],
       bodySurfaces: [['earth', RADIUS, 7.292e-5, 0, { loadRadiusMultiplier: 1.25, model: 'exponential', surfaceDensity: 1.225, scaleHeight: 8500, maxAltitude: 140_000 }]],
-      resources, engine, attitude, aero, parts: structuredClone(parts).filter(({ defId }) => strakes || defId !== 'strake').map((part) => ({ ...part, controlLevel })), partDefs,
+      vehicles: [{
+        id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-RADIUS, 0, 0] }, velocity: [0, 0, 465],
+        resources, engine, attitude, aero, parts: structuredClone(parts).filter(({ defId }) => strakes || defId !== 'strake').map((part) => ({ ...part, controlLevel })), partDefs,
+      }],
     })
-    if (measured) for (const [stage, table] of tables) send({ type: 'air-table', stage, table })
-    send({ type: 'set-throttle', value: 1 })
+    if (measured) for (const [stage, table] of tables) send({ type: 'air-table', id: 'craft', stage, table })
+    send({ type: 'set-throttle', id: 'craft', value: 1 })
     return { now, send }
   }
 
@@ -68,7 +70,7 @@ describe('the two-stage rocket in the air', () => {
     let most = 0
     for (let step = 1; step < 60 * 60; step++) {
       const lean = step < 45 * 60 ? 0 : degrees * Math.PI / 180
-      send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector: [-Math.cos(lean), 0, Math.sin(lean)] } })
+      send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector: [-Math.cos(lean), 0, Math.sin(lean)] } })
       send({ type: 'advance', targetTime: step / 60, bodyCurves: [earth] })
       if (lean) most = Math.max(most, now.controls!.windAngle! * 180 / Math.PI)
     }
@@ -99,10 +101,10 @@ describe('the two-stage rocket in the air', () => {
       const along = [up[2], 0, -up[0]]
       const lean = high ? Math.PI / 2 : Math.min(1, Math.sqrt(Math.max(0, height - 500) / 90_000)) * 1.4
       const vector = up.map((value, k) => value * Math.cos(lean) + along[k] * Math.sin(lean)) as Vec3
-      send({ type: 'set-attitude-target', target: { kind: 'seek-forward', vector } })
-      send({ type: 'set-throttle', value: high && height < 185_000 ? 0 : 1 })
+      send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'seek-forward', vector } })
+      send({ type: 'set-throttle', id: 'craft', value: high && height < 185_000 ? 0 : 1 })
       if (!staged && (controls?.fuelMass ?? Infinity) <= 30_001) {
-        send({ type: 'stage' })
+        send({ type: 'stage', id: 'craft' })
         staged = true
       }
       send({ type: 'advance', targetTime: t, bodyCurves: [earth] })
@@ -144,7 +146,7 @@ describe('the two-stage rocket in the air', () => {
 
   it('holds where the keys leave it, on SAS', async () => {
     const { now, send } = await board()
-    send({ type: 'set-attitude-target', target: { kind: 'damp' } })
+    send({ type: 'set-attitude-target', id: 'craft', target: { kind: 'damp' } })
     /** Degrees from straight up. */
     const tilt = () => Math.acos(-mat3MulVec(mat3FromQuaternion(now.controls!.orientation), [0, 0, 1])[0]) * 180 / Math.PI
     let [start, pressed, left, most] = [0, false, 0, 0]
@@ -153,10 +155,10 @@ describe('the two-stage rocket in the air', () => {
       if (step === 20 * 60) {
         start = tilt()
         pressed = true
-        send({ type: 'set-attitude', pitch: 0, yaw: 1e4, roll: 0 })
+        send({ type: 'set-attitude', id: 'craft', pitch: 0, yaw: 1e4, roll: 0 })
       } else if (pressed && tilt() > start + 10) {
         pressed = false
-        send({ type: 'set-attitude', pitch: 0, yaw: 0, roll: 0 })
+        send({ type: 'set-attitude', id: 'craft', pitch: 0, yaw: 0, roll: 0 })
       }
       if (step === 25 * 60) left = tilt()
       if (step > 25 * 60) most = Math.max(most, Math.abs(tilt() - left))
