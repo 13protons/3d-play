@@ -21,6 +21,7 @@ import { resolvePartTransforms } from '../sim/vehicle/aggregation'
 import type { FinModule, PartDefinition, PartRender } from '../sim/vehicle/parts'
 import { type Mat3, type Vec3, mat3MulVec, vec3Add } from '../sim/vehicle/mat3'
 import { RENDER_LAYERS } from './renderLayers'
+import { reflectSurroundings } from './surroundings'
 import { countRender } from './perfCounters'
 import { allFinite } from './finite'
 import { FlightDebugOverlay, type DebugEngine } from './FlightDebugOverlay'
@@ -100,6 +101,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     const group = groupRef.current
     if (!group) return
     setLayerRecursively(group, RENDER_LAYERS.vehicle)
+    group.traverse(reflectSurroundings)
     const controls = useTrajectoriesStore.getState().vehicleControls[vehicleId]
     if (!controls) return
     if (allFinite(controls.orientation)) {

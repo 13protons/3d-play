@@ -7,6 +7,7 @@ import { useTrajectoriesStore } from '../../state/trajectories'
 import type { BodyMeta } from '../../state/trajectories'
 import { evaluateCurve } from '../../sim/curves'
 import { DISTANT_BODY_APPARENT_SCALE, distantBodyApparentScale } from '../lighting'
+import { EXPOSURE, SKY_H, SKY_W } from '../surroundings'
 
 /**
  * The vehicle view's atmosphere, after Hillaire 2020: sky, horizon and ground haze from one model.
@@ -20,10 +21,6 @@ import { DISTANT_BODY_APPARENT_SCALE, distantBodyApparentScale } from '../lighti
  * ground is a smooth sphere. Use the real distance once terrain has relief.
  * All shader lengths are km. Heights are carried as h, not r, or float32 loses the horizon.
  */
-/** 1 matches the ground, whose albedo is drawn as if lit by a sun of pi; slightly over reads better. */
-const EXPOSURE = 1.2
-const SKY_W = 192
-const SKY_H = 128
 const VIEW_T_H = 256
 
 function commonWgsl(body: BodyMeta): string {
@@ -259,6 +256,18 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
   return vec4<f32>(color * T + L, scene.a);
 }`
 
+/** Texels of the sky view to one of its blurred copy, which the craft's dull surfaces reflect. */
+const BLUR = 16
+const dullSkyWgsl = /* wgsl */ `
+fn aDullSky(px: vec2<f32>, tS: texture_2d<f32>, sS: sampler) -> vec4<f32> {
+  var sum = vec4<f32>(0.0);
+  for (var i = 0; i < 64; i++) {
+    let at = floor(px) * ${BLUR}.0 + vec2<f32>(f32(i % 8), f32(i / 8)) * 2.0 + 1.0;
+    sum += textureSampleLevel(tS, sS, at / vec2<f32>(${SKY_W}.0, ${SKY_H}.0), 0.0);
+  }
+  return sum / 64.0;
+}`
+
 const towardSunWgsl = /* wgsl */ `
 fn aTowardSun(h: f32, sunMu: f32, tV: texture_2d<f32>, sV: sampler) -> vec3<f32> {
   // A half-set sun still shines past the limb, not through the shorter path to the ground.
@@ -283,6 +292,7 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
   const transmittance = lut(256, 64)
   const multi = lut(32, 32)
   const skyView = lut(SKY_W, SKY_H)
+  const dullSky = lut(SKY_W / BLUR, SKY_H / BLUR)
   const viewT = lut(1, VIEW_T_H)
   const h = uniform(0)
   const sunMu = uniform(0)
@@ -306,6 +316,7 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     [skyView, quad(wgslFn(skyViewWgsl, [common])({ px, h, sunMu, tT, sT: sampler(tT), tM, sM: sampler(tM) }))],
     [viewT, quad(wgslFn(viewTransmittanceWgsl, [common])({ px, h }))],
   ]
+  perFrame.push([dullSky, quad(wgslFn(dullSkyWgsl)({ px, tS, sS: sampler(tS) }))])
   const node = wgslFn(compositeWgsl, [common])({
     scene: sceneColor, depth: depth.r, suv: uv(), right, camUp, fwd, up, sun, h, near, far, exposure: float(EXPOSURE),
     tS, sS: sampler(tS), tV, sV: sampler(tV), tT, sT: sampler(tT),
@@ -363,5 +374,5 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
       ;(mesh.material as NodeMaterial).dispose()
     }
   }
-  return { node, sunlight, update, dispose }
+  return { node, sunlight, sky: skyView.texture, dullSky: dullSky.texture, update, dispose }
 }

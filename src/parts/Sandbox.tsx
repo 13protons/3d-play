@@ -5,7 +5,7 @@ import { Box3, Group } from 'three'
 import { Canvas } from '@react-three/fiber'
 import { Bounds, OrbitControls, useGLTF } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
-import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from '../render/partEnvMap'
+import { addPartEnvMap } from '../render/partEnvMap'
 import { partMeshUrl } from '../render/partMesh'
 import { PART_IDS, PART_SPECS, type PartId } from './builders/assemblies'
 import { Workshop } from './Workshop'
@@ -65,7 +65,7 @@ function PartButtons({ active }: { active: string }) {
 function KitPage({ id }: { id: string }) {
   return (
     <div style={{ position: 'absolute', inset: 0, background: '#15171c' }}>
-      <Canvas camera={{ position: [3.9, -0.9, 5.6], near: 0.01, far: 100, fov: 45 }} gl={makeWebGPURenderer()}>
+      <Canvas camera={{ position: [3.9, -0.9, 5.6], near: 0.01, far: 100, fov: 45 }} gl={makeWebGPURenderer()} onCreated={addPartEnvMap}>
         <directionalLight position={[5, 4, 5]} intensity={3} />
         <ambientLight intensity={0.15} />
         <Suspense fallback={null}>
@@ -93,7 +93,6 @@ function KitModel({ ids }: { ids: string[] }) {
       group.add(part)
     }
     for (const part of group.children) part.position.z -= top / 2
-    applyPartEnvMap(group, createPartEnvMap(), PART_ENV_MAP_INTENSITY)
     return group
   }, [models])
   return (
