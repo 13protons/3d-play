@@ -200,12 +200,12 @@ def interface(arm):
     write('confirm', mix(.6, (dry('drum', .6, .05), 0, .5), (dry('click'), 0, .3), (dry('claves', 1.2, .02), .07, .35)), 96)
     write('denied', mix(.5, (dry('drum', .8, .03), 0, .45), (dry('drum', .7, .03), .1, .45)), 96)
     # A switch, then a motor settling at its new speed. The fin servo has gears to hear; a purer tone would slide like a whistle.
-    t = np.arange(int(.21 * RATE)) / RATE
-    settle = np.exp(-t / .045)
+    t = np.arange(int(.315 * RATE)) / RATE
+    settle = np.exp(-t / .0675)
     for name, by in (('time-faster', -.25), ('time-slower', .33)):
-        at = (RATE + np.cumsum(.45 * (1 + by * settle)))
-        motor = lowpass(np.interp(at, np.arange(len(arm)), arm), 1400) * np.minimum(1, t / .01) * np.minimum(1, (.21 - t) / .125)
-        write(name, mix(.25, (dry('click', .8), 0, .4), (motor, .01, .22)), 96)
+        at = (RATE + np.cumsum(.225 * (1 + by * settle)))
+        motor = lowpass(np.interp(at, np.arange(len(arm)), arm), 1400) * np.minimum(1, t / .015) * np.minimum(1, (.315 - t) / .1875)
+        write(name, mix(.375, (dry('click', .4), 0, .4), (motor, .015, .3)), 96)
 
 
 # --- The orchestra ------------------------------------------------------------
