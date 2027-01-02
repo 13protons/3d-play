@@ -501,7 +501,7 @@ export async function startSimWithScenario(scenario: {
         const { parts = [], partDefs = [] } = useVehicleStore.getState().models[msg.id] ?? {}
         for (const piece of msg.debris) {
           const own = parts.map((part) => ({ ...part, active: piece.parts.includes(part.instanceId) }))
-          useVehicleStore.getState().setVehicleModel(piece.id, { resources: { dryMass: 0, fuelMass: 0 }, parts: own, partDefs })
+          useVehicleStore.getState().setVehicleModel(piece.id, { resources: { dryMass: 0, fuelMass: 0 }, parts: own, partDefs, droppedAt: simTime })
           stopMeasuring.push(measureCraft(own, partDefs, (stage, table) => physics.postMessage({ type: 'air-table', id: piece.id, stage, table }, [table.buffer])))
         }
         useVehicleStore.getState().applyStaging(msg.id, msg.jettisoned)

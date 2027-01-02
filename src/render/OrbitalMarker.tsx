@@ -2,11 +2,8 @@ import { forwardRef, useEffect, useMemo } from 'react'
 import { CanvasTexture, SpriteMaterial, type Sprite } from 'three'
 import { markerStyleForBody } from './markerStyle'
 
-export type OrbitalMarkerShape = 'circle' | 'triangle'
-
 interface OrbitalMarkerProps {
   color: string
-  shape: OrbitalMarkerShape
   bodyId?: string
   /**
    * HDR multiplier on the marker colour so the sprite crosses the bloom
@@ -29,7 +26,6 @@ function withAlpha(hex: string, alpha: number): string {
 
 function makeMarkerTexture(
   color: string,
-  shape: OrbitalMarkerShape,
   bodyId?: string,
   soft = false,
 ): CanvasTexture {
@@ -72,31 +68,21 @@ function makeMarkerTexture(
     ctx.strokeStyle = style.outline
     ctx.lineWidth = style.outlineWidth
 
-    if (shape === 'circle') {
-      if (style.ring) {
-        ctx.save()
-        ctx.translate(size / 2, size / 2)
-        ctx.rotate(-0.35)
-        ctx.strokeStyle = style.ringColor ?? style.fill
-        ctx.lineWidth = 4
-        ctx.beginPath()
-        ctx.ellipse(0, 0, size * 0.42, size * 0.14, 0, 0, Math.PI * 2)
-        ctx.stroke()
-        ctx.restore()
-      }
+    if (style.ring) {
+      ctx.save()
+      ctx.translate(size / 2, size / 2)
+      ctx.rotate(-0.35)
+      ctx.strokeStyle = style.ringColor ?? style.fill
+      ctx.lineWidth = 4
       ctx.beginPath()
-      ctx.arc(size / 2, size / 2, size * 0.34, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.ellipse(0, 0, size * 0.42, size * 0.14, 0, 0, Math.PI * 2)
       ctx.stroke()
-    } else {
-      ctx.beginPath()
-      ctx.moveTo(size / 2, size * 0.16)
-      ctx.lineTo(size * 0.82, size * 0.78)
-      ctx.lineTo(size * 0.18, size * 0.78)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
+      ctx.restore()
     }
+    ctx.beginPath()
+    ctx.arc(size / 2, size / 2, size * 0.34, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
   }
 
   const texture = new CanvasTexture(canvas)
@@ -105,9 +91,9 @@ function makeMarkerTexture(
 }
 
 export const OrbitalMarker = forwardRef<Sprite, OrbitalMarkerProps>(
-  function OrbitalMarker({ color, shape, bodyId, hdrBoost }, ref) {
+  function OrbitalMarker({ color, bodyId, hdrBoost }, ref) {
     const material = useMemo(() => {
-      const texture = makeMarkerTexture(color, shape, bodyId, hdrBoost !== undefined)
+      const texture = makeMarkerTexture(color, bodyId, hdrBoost !== undefined)
       const material = new SpriteMaterial({
         map: texture,
         transparent: true,
@@ -118,7 +104,7 @@ export const OrbitalMarker = forwardRef<Sprite, OrbitalMarkerProps>(
       // texture carries the tint, this pushes it into HDR for bloom.
       if (hdrBoost !== undefined) material.color.setScalar(hdrBoost)
       return material
-    }, [color, shape, bodyId, hdrBoost])
+    }, [color, bodyId, hdrBoost])
     // R3F doesn't own a material passed as a prop.
     useEffect(() => () => {
       material.map?.dispose()

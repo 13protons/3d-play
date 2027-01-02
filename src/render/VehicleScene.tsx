@@ -3,13 +3,15 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { Vector3 } from 'three';
 import type { ReactNode, RefObject } from 'react';
-import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
+import type { Scene as WebGPUScene } from 'three/webgpu';
+import type { AmbientLight, DirectionalLight, PointLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { useGraphicsStore } from '../state/graphics';
+import { useRenderRatio } from '../state/graphics';
 import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
 import { Vessel } from './Vessel';
+import { DistanceLabel } from './DistanceLabel';
 import { followPivot, type Pivot } from './followPivot';
 import { feltG, gShake } from './gShake';
 import { allFinite } from './finite';
@@ -18,22 +20,27 @@ import { evaluateCurve } from '../sim/curves';
 import { evaluateCurveVelocity } from '../sim/curves';
 import { computeFlightReferenceFrame, northAlongY, rotationAxisFromAxialTilt, surfaceFrame } from '../sim/vehicle/referenceFrame';
 import {
-  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   distantBodyApparentScale,
   DISTANT_BODY_APPARENT_SCALE,
-  partEnvMapIntensityForSunlight,
   projectDistantSphere,
   type SunOccluder,
   sunCoverageFraction,
   type Vec3,
+  VEHICLE_SUN_LIGHT_MAX_INTENSITY,
   vehicleSceneSunLightIntensity,
   vehicleSceneSunLightPosition,
 } from './lighting';
-import { PART_ENV_MAP_INTENSITY, setPartEnvMapIntensity } from './partEnvMap';
+import { lookAround, surroundings } from './surroundings';
 import { BodyMaterial } from './BodyMaterial';
+import { FLAME_COLOR, flameLight } from './flame';
+import { Smoke } from './Smoke';
+import { WarmUp } from './WarmUp';
+import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
-import { SINGLE_BODY } from './craftShadow';
+import { craftOutline, SINGLE_BODY } from './craftShadow';
+import { nearestOutside } from './nearestOutside';
+import { aimShadow, BESIDE, castersRadius, craftShadowMap, sunPastShadowMaps, towardSun } from './sunShadows';
 import { cameraUpLerpAlpha, turnCameraUp, surfaceCameraPosition } from './cameraSmoothing';
 import { orbitOverGround } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
@@ -66,11 +73,10 @@ const VEHICLE_VIEW_MAX_DISTANCE_FALLBACK = 2e7;
 // sky stops being convincing. Anything wider is the orbital map's job.
 const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 
-// Closest the vehicle camera may zoom to the craft's centre of mass: just clear of the farthest end of
-// any craft, the bell of the lifter with an empty first stage, 17.2 m away. So it can tuck in low and
-// beside the rocket to angle up toward the sky; `orbitOverGround` stops it at the ground.
-// (Orbit-around-the-craft can't fully reach the zenith; this just gets as close as the geometry allows.)
-const VEHICLE_VIEW_MIN_DISTANCE = 18;
+/** Metres that the camera stays clear of the craft's hull. `orbitOverGround` stops it at the ground. */
+const VEHICLE_VIEW_CLEARANCE = 2.5;
+/** For a craft not known yet. */
+const VEHICLE_VIEW_MIN_DISTANCE = 4;
 
 // Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
 // toward the south) and height (along radial-out) from the tracked point — the craft's
@@ -252,15 +258,19 @@ function VehicleBody({
 // slow enough not to pop in a single frame.
 const SUN_LIGHT_EASE_RATE = 6;
 
+const ORIGIN = new Vector3();
+
+// Lights are on all layers, those of the shadow passes too: what one pass lacks, the materials first drawn after it lack for good.
 function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; visibleBodyIds: string[] }) {
   const lightRef = useRef<DirectionalLight>(null);
+  const scene = useThree((s) => s.scene);
 
   useFrame((_, delta) => {
     if (useModeStore.getState().activeView !== 'vehicle') return;
 
     const light = lightRef.current;
     if (!light) return;
-    enableRenderableLayers(light.layers);
+    light.layers.enableAll();
 
     const store = useTrajectoriesStore.getState();
     const { curves, bodies } = store;
@@ -292,27 +302,53 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     );
     const lightPosition = vehicleSceneSunLightPosition(vehiclePos, sunPos, SUN_RENDER_DISTANCE);
     light.position.set(...lightPosition);
+    towardSun.copy(light.position).normalize();
+    aimShadow(craftShadowMap, ORIGIN, castersRadius(scene));
     // Ease toward the coverage target so shadow entry/exit sweeps instead of
     // popping; partial eclipse phases dim the world proportionally.
     const target = vehicleSceneSunLightIntensity(sunCoverage);
     light.intensity += (target - light.intensity) * Math.min(1, delta * SUN_LIGHT_EASE_RATE);
-    // The parts' environment map is a static gradient that knows nothing about the
-    // sun, so on its own it leaves the craft fully lit inside the planet's shadow.
-    // Ride the already-eased light so reflection and direct light dim together.
-    setPartEnvMapIntensity(
-      partEnvMapIntensityForSunlight(
-        PART_ENV_MAP_INTENSITY,
-        light.intensity / VEHICLE_SUN_LIGHT_MAX_INTENSITY,
-      ),
-    );
+    const parent = bodies[store.vehicles[vehicleId]?.parentId ?? ''];
+    const parentCurve = parent && curves[parent.id];
+    if (parentCurve) {
+      const [x, y, z] = evaluateCurve(parentCurve, t);
+      lookAround(parent, [vehiclePos[0] - x, vehiclePos[1] - y, vehiclePos[2] - z], towardSun, light.intensity / VEHICLE_SUN_LIGHT_MAX_INTENSITY);
+    }
   });
 
   return (
     <directionalLight
       ref={lightRef}
-      intensity={2}
+      intensity={0}
+      castShadow
+      shadow-shadowNode={sunPastShadowMaps}
     />
   );
+}
+
+/** The light of the exhaust on the craft itself, weaker than on the ground, as the engine hides most of the flame. */
+function FlameLight() {
+  const ref = useRef<PointLight>(null);
+  useFrame(() => {
+    if (!ref.current) return;
+    ref.current.layers.enableAll();
+    ref.current.position.copy(flameLight.middle);
+    ref.current.intensity = flameLight.candela.value / 20;
+  });
+  return <pointLight ref={ref} color={FLAME_COLOR as unknown as [number, number, number]} intensity={0} />;
+}
+
+/** The launch pad's floodlights, for craft; the pad works out its own. They are always there, as their number is part of every part's shader. */
+function PadFloodlights() {
+  const groupRef = useRef<Group>(null);
+  useFrame(() => {
+    groupRef.current?.children.forEach((light, i) => {
+      light.layers.enableAll();
+      light.position.copy(padLamps.places[i].value);
+      (light as PointLight).intensity = lampStrength();
+    });
+  });
+  return <group ref={groupRef}>{LAMPS.map((_, i) => <pointLight key={i} color={LAMP_COLOR as unknown as [number, number, number]} intensity={0} />)}</group>;
 }
 
 function VehicleAmbientLight() {
@@ -320,7 +356,7 @@ function VehicleAmbientLight() {
 
   // Render layers don't change after mount — set them once instead of per frame.
   useEffect(() => {
-    if (lightRef.current) enableRenderableLayers(lightRef.current.layers);
+    lightRef.current?.layers.enableAll();
   }, []);
 
   return (
@@ -366,7 +402,7 @@ function VehicleMesh() {
   // its foot; give the craft a length in VehicleStructure.singleBody when it should turn about its middle.
   return (
     <group ref={groupRef}>
-      <mesh position={[0, 0, SINGLE_BODY.length / 2]} rotation={[Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0, SINGLE_BODY.length / 2]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[1.4, SINGLE_BODY.radius, SINGLE_BODY.length, 16]} />
         <meshStandardMaterial color='#cccccc' />
       </mesh>
@@ -383,13 +419,23 @@ function VehicleMesh() {
   );
 }
 
-/** The pieces that the player's craft has dropped, where they fall beside it. */
-function Debris() {
-  const ids = useTrajectoriesStore((s) => s.debris);
-  return ids.map((id) => <DroppedPiece key={id} id={id} />);
+/** Metres. Farther off, a stage is less than a pixel. */
+const DRAWN_WITHIN = 30_000;
+
+/** Every craft but the player's, where it flies beside that one: other craft, and pieces that were dropped. */
+function NearbyCraft() {
+  const debris = useTrajectoriesStore((s) => s.debris);
+  const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const playerId = useTrajectoriesStore((s) => s.playerVehicleId);
+  return (
+    <>
+      {debris.map((id) => <CraftBeside key={id} id={id} name='Dropped stage' />)}
+      {Object.values(vehicles).filter(({ id }) => id !== playerId).map(({ id, name }) => <CraftBeside key={id} id={id} name={name} />)}
+    </>
+  );
 }
 
-function DroppedPiece({ id }: { id: string }) {
+function CraftBeside({ id, name }: { id: string; name: string }) {
   const ref = useRef<Group>(null);
   useFrame(() => {
     const { curves, playerVehicleId, getSimTime } = useTrajectoriesStore.getState();
@@ -399,10 +445,12 @@ function DroppedPiece({ id }: { id: string }) {
     const [x, y, z] = evaluateCurve(player, t);
     const [ownX, ownY, ownZ] = evaluateCurve(own, t);
     ref.current.position.set(ownX - x, ownY - y, ownZ - z);
+    ref.current.visible = ref.current.position.length() < DRAWN_WITHIN;
   });
   return (
-    <group ref={ref}>
+    <group ref={ref} visible={false} userData={{ [BESIDE]: true }}>
       <Vessel vehicleId={id} />
+      <DistanceLabel name={name} />
     </group>
   );
 }
@@ -461,13 +509,17 @@ function VehicleSceneContent() {
       />
       <EnableSceneLayers />
       <VehicleMesh />
-      <Debris />
+      <NearbyCraft />
+      <Smoke />
+      <WarmUp />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}
           visibleBodyIds={visibleBodyIds}
         />
       )}
+      <PadFloodlights />
+      <FlameLight />
       {playerVehicle &&
         visibleBodyIds.map((id) => (
           <VehicleBody
@@ -594,6 +646,10 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
     // By the drawn ground, which can be coarser and higher than the finest held; until there is any, by that.
     if (controlsRef.current) {
       const [x, y, z] = relativePosition;
+      if (controls) {
+        const { foot, nose, radius } = craftOutline(useVehicleStore.getState().models[vehicle.id], controls);
+        controlsRef.current.minDistance = nearestOutside(camera.position, foot, nose, radius + VEHICLE_VIEW_CLEARANCE);
+      }
       if (keptPositionRef.current) camera.position.copy(keptPositionRef.current);
       keptPositionRef.current = orbitOverGround(controlsRef.current, [-x, -y, -z], (out) => {
         const direction = toBodyFixed(out, parent, t);
@@ -617,6 +673,8 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
   return (
     <OrbitControls
       ref={controlsRef}
+      // It would slide the craft out of view, with no way back.
+      enablePan={false}
       minDistance={VEHICLE_VIEW_MIN_DISTANCE}
       maxDistance={maxDistance}
     />
@@ -625,7 +683,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
 
 export function VehicleScene({ children }: { children?: ReactNode }) {
   const active = useModeStore((s) => s.activeView === 'vehicle');
-  const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
+  const dpr = useRenderRatio();
 
   return (
     <div
@@ -649,8 +707,10 @@ export function VehicleScene({ children }: { children?: ReactNode }) {
           fov: 50,
         }}
         frameloop='never'
-        dpr={[1, resolutionCap]}
-        gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
+        shadows='percentage'
+        dpr={dpr}
+        gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false, alpha: false })}
+        onCreated={({ scene }) => { (scene as WebGPUScene).environmentNode = surroundings; }}
         style={{ width: '100%', height: '100%' }}
       >
         <FrameDriver active={active} />

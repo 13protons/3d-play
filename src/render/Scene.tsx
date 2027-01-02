@@ -1,6 +1,6 @@
 import { Canvas } from '@react-three/fiber';
 import type { RaycasterParameters } from 'three';
-import { useGraphicsStore } from '../state/graphics';
+import { useRenderRatio } from '../state/graphics';
 import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { MagnitudeStars } from './sky/MagnitudeStars';
@@ -12,7 +12,7 @@ import { FrameDriver } from './FrameDriver';
 import { ManeuverNodeOverlay } from './ManeuverNodeOverlay';
 import { OrbitMarkers } from './OrbitMarkers';
 import { OrbitPrediction } from './OrbitPrediction';
-import { VehicleMarker } from './VehicleMarker';
+import { MapMarkers } from './MapMarker';
 import { VehicleOrbitPrediction } from './VehicleOrbitPrediction';
 import { CameraRig } from './CameraRig';
 import { PerfLogger } from './PerfLogger';
@@ -28,7 +28,7 @@ export function Scene() {
   const vehicles = useTrajectoriesStore((s) => s.vehicles);
   const playerVehicleId = useTrajectoriesStore((s) => s.playerVehicleId);
   const active = useModeStore((s) => s.activeView === 'orbital');
-  const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
+  const dpr = useRenderRatio();
   const bodyIds = Object.keys(bodies);
 
   return (
@@ -40,7 +40,7 @@ export function Scene() {
         fov: 50,
       }}
       frameloop='never'
-      dpr={[1, resolutionCap]}
+      dpr={dpr}
       gl={makeWebGPURenderer({ antialias: false })}
       raycaster={LINE_RAYCASTER}
       style={{
@@ -71,12 +71,7 @@ export function Scene() {
           bodyId={id}
         />
       ))}
-      {Object.keys(vehicles).map((id) => (
-        <VehicleMarker
-          key={`vm-${id}`}
-          vehicleId={id}
-        />
-      ))}
+      <MapMarkers />
       {Object.keys(vehicles).map((id) => (
         <VehicleOrbitPrediction
           key={`vprediction-${id}`}

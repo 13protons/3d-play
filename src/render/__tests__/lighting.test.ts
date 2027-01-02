@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PART_ENV_MAP_SHADOW_FLOOR,
   VEHICLE_SUN_LIGHT_MAX_INTENSITY,
+  canEclipse,
   distantBodyApparentScale,
   isSunOccluded,
-  partEnvMapIntensityForSunlight,
   projectDistantSphere,
   sunCoverageFraction,
   vehicleSceneSunLightIntensity,
@@ -88,8 +87,8 @@ describe('vehicleSceneSunLightPosition', () => {
     // Fully covered sun contributes nothing (only the ambient earthshine
     // stand-in lights the craft); partial coverage dims proportionally.
     expect(vehicleSceneSunLightIntensity(1)).toBe(0)
-    expect(vehicleSceneSunLightIntensity(0)).toBe(2)
-    expect(vehicleSceneSunLightIntensity(0.5)).toBe(1)
+    expect(vehicleSceneSunLightIntensity(0)).toBe(VEHICLE_SUN_LIGHT_MAX_INTENSITY)
+    expect(vehicleSceneSunLightIntensity(0.5)).toBe(VEHICLE_SUN_LIGHT_MAX_INTENSITY / 2)
   })
 })
 
@@ -185,48 +184,12 @@ describe('sunCoverageFraction', () => {
   })
 })
 
-describe('partEnvMapIntensityForSunlight', () => {
-  const base = 1.2
 
-  it('reflects at full strength in open sun', () => {
-    expect(partEnvMapIntensityForSunlight(base, 1)).toBeCloseTo(base, 10)
-  })
-
-  it('does not leave the craft fully lit at totality', () => {
-    // The bug: a static environment map knows nothing about the sun, so the
-    // craft kept reflecting at full strength inside the planet's shadow.
-    const eclipsed = partEnvMapIntensityForSunlight(base, 0)
-    expect(eclipsed).toBeLessThan(base * 0.2)
-    // ...but not to nothing: the planet below still bounces light up at it, and
-    // zero would make the craft vanish rather than read as shadowed.
-    expect(eclipsed).toBeGreaterThan(0)
-    expect(eclipsed).toBeCloseTo(base * PART_ENV_MAP_SHADOW_FLOOR, 10)
-  })
-
-  it('rises monotonically out of shadow', () => {
-    const steps = [0, 0.25, 0.5, 0.75, 1].map((lit) =>
-      partEnvMapIntensityForSunlight(base, lit),
-    )
-    for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1])
-  })
-
-  it('clamps a sunlit fraction outside 0..1', () => {
-    expect(partEnvMapIntensityForSunlight(base, 1.5)).toBeCloseTo(base, 10)
-    expect(partEnvMapIntensityForSunlight(base, -0.5)).toBeCloseTo(
-      base * PART_ENV_MAP_SHADOW_FLOOR,
-      10,
-    )
-  })
-
-  it('tracks the sun light, so both reach full brightness together', () => {
-    // Callers derive the sunlit fraction from the eased light intensity; an
-    // unlit sun must map to the floor and a full sun to the base.
-    const lit = vehicleSceneSunLightIntensity(0) / VEHICLE_SUN_LIGHT_MAX_INTENSITY
-    const dark = vehicleSceneSunLightIntensity(1) / VEHICLE_SUN_LIGHT_MAX_INTENSITY
-    expect(partEnvMapIntensityForSunlight(base, lit)).toBeCloseTo(base, 10)
-    expect(partEnvMapIntensityForSunlight(base, dark)).toBeCloseTo(
-      base * PART_ENV_MAP_SHADOW_FLOOR,
-      10,
-    )
-  })
+it('looks for an eclipse only while the other body can hide the sun from somewhere', () => {
+  const [earth, moon, far, sun] = [6.371e6, 1.737e6, 3.844e8, 0.00465]
+  const at = (degrees: number): [number, number, number] => [far * Math.cos(degrees * Math.PI / 180), far * Math.sin(degrees * Math.PI / 180), 0]
+  // From the limb the Moon looks up to 0.95 degrees aside, and both discs are half a degree wide.
+  for (const [degrees, possible] of [[0, true], [1.4, true], [1.6, false], [90, false], [180, false]] as const) {
+    expect(canEclipse(at(degrees), moon, { x: 1, y: 0, z: 0 }, sun, earth)).toBe(possible)
+  }
 })

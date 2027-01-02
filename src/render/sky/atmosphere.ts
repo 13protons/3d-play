@@ -7,6 +7,7 @@ import { useTrajectoriesStore } from '../../state/trajectories'
 import type { BodyMeta } from '../../state/trajectories'
 import { evaluateCurve } from '../../sim/curves'
 import { DISTANT_BODY_APPARENT_SCALE, distantBodyApparentScale } from '../lighting'
+import { EXPOSURE, SKY_H, SKY_W } from '../surroundings'
 
 /**
  * The vehicle view's atmosphere, after Hillaire 2020: sky, horizon and ground haze from one model.
@@ -20,10 +21,6 @@ import { DISTANT_BODY_APPARENT_SCALE, distantBodyApparentScale } from '../lighti
  * ground is a smooth sphere. Use the real distance once terrain has relief.
  * All shader lengths are km. Heights are carried as h, not r, or float32 loses the horizon.
  */
-/** 1 matches the ground, whose albedo is drawn as if lit by a sun of pi; slightly over reads better. */
-const EXPOSURE = 1.2
-const SKY_W = 192
-const SKY_H = 128
 const VIEW_T_H = 256
 
 function commonWgsl(body: BodyMeta): string {
@@ -229,13 +226,17 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
   var T = textureSampleLevel(tV, sV, vec2<f32>(0.5, aThetaToV(theta, h, ${VIEW_T_H}.0)), 0.0).rgb;
   if (theta < aThetaTop(h)) { L = vec3<f32>(0.0); T = vec3<f32>(1.0); }
   L *= exposure;
-  var color = scene.rgb;
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
-  if (depth <= 0.0) {
-    // Only stars live here. The eye can't pick them out against a bright sky.
-    color *= exp(-60.0 * dot(L, lum)) * select(1.0, 0.0, ground);
-    return vec4<f32>(color * T + L, scene.a);
-  }
+  // Flames and lamps, whose brightness is what alpha has over 1 (see overHaze.ts). The haze leaves them alone.
+  var glow = scene.rgb * clamp((scene.a - 1.0) / max(dot(scene.rgb, lum), 1e-5), 0.0, 1.0);
+  // Under 1 it is how much still shows of what is behind smoke, which the haze leaves alone too, and of the air there.
+  let clear = min(scene.a, 1.0);
+  // shortcut: a flame just as bright as the smoke behind it is dense cancels out, and is dimmed like the ground there;
+  // keep smoke in a picture of its own if that is seen
+  glow = max(glow, scene.rgb * (1.0 - clear));
+  var color = scene.rgb - glow;
+  // Stars, which a bright sky has already hidden (see MagnitudeStars.tsx), and the ground's share of pixels along the horizon.
+  if (depth <= 0.0) { return vec4<f32>(color * T + L * clear + glow, 1.0); }
   let d = near * far / (near + depth * (far - near)) * rayLen * 0.001;
   let span = aSpan(h, mu, ground);
   if (d < span.y * 1.05 || ground) {
@@ -256,7 +257,19 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
     // would draw the planet's horizon across it.
     color *= mix(tint, vec3<f32>(1.0), smoothstep(0.5 * A_H, A_H, hp));
   }
-  return vec4<f32>(color * T + L, scene.a);
+  return vec4<f32>(color * T + L * clear + glow, 1.0);
+}`
+
+/** Texels of the sky view to one of its blurred copy, which the craft's dull surfaces reflect. */
+const BLUR = 16
+const dullSkyWgsl = /* wgsl */ `
+fn aDullSky(px: vec2<f32>, tS: texture_2d<f32>, sS: sampler) -> vec4<f32> {
+  var sum = vec4<f32>(0.0);
+  for (var i = 0; i < 64; i++) {
+    let at = floor(px) * ${BLUR}.0 + vec2<f32>(f32(i % 8), f32(i / 8)) * 2.0 + 1.0;
+    sum += textureSampleLevel(tS, sS, at / vec2<f32>(${SKY_W}.0, ${SKY_H}.0), 0.0);
+  }
+  return sum / 64.0;
 }`
 
 const towardSunWgsl = /* wgsl */ `
@@ -277,12 +290,22 @@ function quad(node: unknown): QuadMesh {
   return new QuadMesh(material)
 }
 
+/**
+ * Whether the sky from height `h` can be read from tables drawn for `drawn`, all in km: whether the horizon, and the top
+ * of the air seen from above it, are within a quarter of a pixel. Across that top the tables are laid out differently.
+ */
+export function looksTheSame(drawn: number, h: number, radius: number, top: number): boolean {
+  if (drawn > top !== h > top) return false
+  return Math.abs(h - drawn) < 0.0002 * Math.sqrt(2 * radius * Math.min(h, Math.abs(h - top)))
+}
+
 export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: TextureNode) {
   const common = wgsl(commonWgsl(body))
   const px = screenCoordinate.xy
   const transmittance = lut(256, 64)
   const multi = lut(32, 32)
   const skyView = lut(SKY_W, SKY_H)
+  const dullSky = lut(SKY_W / BLUR, SKY_H / BLUR)
   const viewT = lut(1, VIEW_T_H)
   const h = uniform(0)
   const sunMu = uniform(0)
@@ -306,8 +329,11 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     [skyView, quad(wgslFn(skyViewWgsl, [common])({ px, h, sunMu, tT, sT: sampler(tT), tM, sM: sampler(tM) }))],
     [viewT, quad(wgslFn(viewTransmittanceWgsl, [common])({ px, h }))],
   ]
-  const node = wgslFn(compositeWgsl, [common])({
-    scene: sceneColor, depth: depth.r, suv: uv(), right, camUp, fwd, up, sun, h, near, far, exposure: float(EXPOSURE),
+  perFrame.push([dullSky, quad(wgslFn(dullSkyWgsl)({ px, tS, sS: sampler(tS) }))])
+  const composite = wgslFn(compositeWgsl, [common])
+  /** What is left of a colour at a depth, with the air in front of it. */
+  const haze = (scene: Node, at: Node) => composite({
+    scene, depth: at, suv: uv(), right, camUp, fwd, up, sun, h, near, far, exposure: float(EXPOSURE),
     tS, sS: sampler(tS), tV, sV: sampler(tV), tT, sT: sampler(tT),
   })
 
@@ -315,6 +341,8 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
   const sunlight = wgslFn(towardSunWgsl, [common])({ h, sunMu, tV, sV: sampler(tV) })
 
   let baked = false
+  /** Height and sun of the sky in the tables. */
+  const drawnFor = { h: 0, sunMu: 0 }
   const run = (renderer: WebGPURenderer, passes: Array<[RenderTarget, QuadMesh]>) => {
     const previous = renderer.getRenderTarget()
     for (const [target, mesh] of passes) {
@@ -354,6 +382,9 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
     far.value = cam.far / scale
     if (!baked) run(renderer, bakes)
     baked = true
+    if (looksTheSame(drawnFor.h, h.value, body.radius / 1000, body.atmosphereRender!.shellHeight / 1000) && Math.abs(sunMu.value - drawnFor.sunMu) < 0.0002) return
+    drawnFor.h = h.value
+    drawnFor.sunMu = sunMu.value
     run(renderer, perFrame)
   }
 
@@ -363,5 +394,5 @@ export function buildAtmosphere(body: BodyMeta, sceneColor: TextureNode, depth: 
       ;(mesh.material as NodeMaterial).dispose()
     }
   }
-  return { node, sunlight, update, dispose }
+  return { node: haze(sceneColor, depth.r), haze, sunlight, sky: skyView.texture, dullSky: dullSky.texture, update, dispose }
 }

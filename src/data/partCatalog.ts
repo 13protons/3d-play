@@ -1,11 +1,15 @@
 /** Every part a craft can be built from. Scenarios name them by `defId`. */
-import type { AttachPoint, PartDefinition } from '../sim/vehicle/parts'
+import type { AttachPoint, PartDefinition, PartLamp } from '../sim/vehicle/parts'
 
 /** Faces at both ends of a part that is centred on its length. */
 const ends = (length: number, width: number): AttachPoint[] => [
   { id: 'top', position: [0, 0, length / 2], normal: [0, 0, 1], width },
   { id: 'bottom', position: [0, 0, -length / 2], normal: [0, 0, -1], width },
 ]
+
+/** Two red lights across from each other, just off a wall. */
+const redLamps = (radius: number, height: number): PartLamp[] =>
+  [1, -1].map((side) => ({ kind: 'red', position: [side * (radius + 0.08), 0, height] }))
 
 /** The edge of a fin that lies on a wall. */
 const root = (span: number, chord: number): AttachPoint[] => [{ id: 'root', position: [-span / 2, 0, 0], normal: [-1, 0, 0], width: chord }]
@@ -22,6 +26,7 @@ const booster: PartDefinition = {
     { kind: 'decoupler', cuts: 'top', push: 0 },
   ],
   render: { shape: 'cylinder', radius: 2, length: 12, color: '#b8bcc4' },
+  lamps: redLamps(2, 5),
   attachPoints: ends(12, 4),
   wall: { radius: 2, length: 12 },
 }
@@ -61,6 +66,7 @@ const definitions: PartDefinition[] = [
       { kind: 'tank', capacity: 30000 },
     ],
     render: { shape: 'cylinder', radius: 1.6, length: 8, color: '#d8dce4' },
+    lamps: redLamps(1.6, 3),
     attachPoints: ends(8, 3.2),
     wall: { radius: 1.6, length: 8 },
   },
@@ -94,6 +100,7 @@ const definitions: PartDefinition[] = [
     dragArea: 7,
     modules: [{ kind: 'tank', capacity: 95000 }],
     render: { shape: 'cylinder', radius: 1.5, length: 15, color: '#d8d6cc' },
+    lamps: redLamps(1.5, 6.5),
     attachPoints: ends(15, 3),
     wall: { radius: 1.5, length: 15 },
     strength: { landingSpeed: 6, pull: 2_000_000, push: 5_000_000, bend: 1_500_000 },
@@ -110,6 +117,8 @@ const definitions: PartDefinition[] = [
       nozzle: { exitZ: -2.1, exitRadius: 0.95 }, lowestThrottle: 0.6, restarts: 0,
     }],
     render: { shape: 'cylinder', radius: 1.5, length: 4.2, color: '#9a9a96' },
+    // On the box beside the pumps.
+    lamps: [{ kind: 'green', position: [1.14, 0.09, 0.88] }],
     attachPoints: [{ id: 'top', position: [0, 0, 2.1], normal: [0, 0, 1], width: 3 }],
     strength: { landingSpeed: 4, pull: 1_000_000, push: 4_000_000, bend: 1_000_000 },
     heatLimit: 1200,
@@ -158,6 +167,7 @@ const definitions: PartDefinition[] = [
     dragArea: 2.8,
     modules: [{ kind: 'tank', capacity: 6400 }],
     render: { shape: 'cylinder', radius: 0.95, length: 2.5, color: '#d8d6cc' },
+    lamps: redLamps(0.95, 0.9),
     attachPoints: ends(2.5, 1.9),
     wall: { radius: 0.95, length: 2.5 },
     strength: { landingSpeed: 6, pull: 600_000, push: 1_500_000, bend: 400_000 },

@@ -1,19 +1,19 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RenderPipeline as WebGPURenderPipeline } from 'three/webgpu'
-import { HalfFloatType, Layers } from 'three'
+import { HalfFloatType } from 'three'
 import type { Node, WebGPURenderer } from 'three/webgpu'
-import { float, pass, rtt, vec3, vec4 } from 'three/tsl'
-import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js'
-import { lensflare } from 'three/examples/jsm/tsl/display/LensflareNode.js'
+import { pass, rtt, vec3, vec4 } from 'three/tsl'
 import { useCameraStore } from '../state/camera'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { evaluateCurve } from '../sim/curves'
+import { buildGlare } from './glare'
 import { buildGodRays, type GodRaysControls } from './godRays'
 import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
 import { buildAtmosphere } from './sky/atmosphere'
-import { RENDER_LAYERS } from './renderLayers'
+import { setSky } from './surroundings'
+import { NO_DEPTH } from './webgpuRenderer'
 
 /** God rays are a soft glow, so marching them at half resolution is enough. */
 const GOD_RAYS_SCALE = 0.5
@@ -33,10 +33,6 @@ const GOD_RAYS_SCALE = 0.5
  *    the brightest stars (~8×, see MagnitudeStars). The threshold sits above the brightest
  *    non-emissive content — the daytime sky and the on-surface atmosphere rim peak near
  *    1.0–1.4 — so the lit ground no longer blooms into a white wash. Wanted in both views.
- *  - `withLensFlare`: samples that bloom to throw ghosts pivoting around screen-centre. Only
- *    sensible standing on the ground (vehicle view); in the orbital map it keys off the bright
- *    HUD markers / node glyphs / orbit lines and smears them into ghosts, so it stays off.
- *    Implies bloom (the flare reads the bloom texture as its bright-source input).
  *  - `withGodRays`: a soft glow around the sun's projected
  *    position, occluded by scene depth (see godRays.ts). The sun's screen uv and an
  *    off-screen fade are updated per frame from the sim state before the pipeline renders.
@@ -48,13 +44,11 @@ const GOD_RAYS_SCALE = 0.5
  */
 export function RenderPipeline({
   withBloom = false,
-  withLensFlare = false,
   withGodRays = false,
   reversedDepth = false,
   godRaysOrigin = 'follow',
 }: {
   withBloom?: boolean
-  withLensFlare?: boolean
   withGodRays?: boolean
   /** Set when this canvas renders with a reversed-Z depth buffer (vehicle view). */
   reversedDepth?: boolean
@@ -80,67 +74,38 @@ export function RenderPipeline({
     return parent?.atmosphereRender ? parent : undefined
   })
 
-  const { pipeline, disposables, godRays, raysTexture, air } = useMemo(() => {
+  const { pipeline, disposables, godRays, raysTexture, air, glare } = useMemo(() => {
     const pipeline = new WebGPURenderPipeline(gl)
     // MSAA belongs here, where there are edges; the canvas only receives a full-screen quad.
     const scenePass = pass(scene, camera, { samples: 4 })
     const rawColor = scenePass.getTextureNode('output')
     const air = airBody ? buildAtmosphere(airBody, rawColor, scenePass.getTextureNode('depth')) : null
-    // Flames leave no depth in the scene pass, so the haze would treat them as distant sky.
-    const plumePass = air ? pass(scene, camera, { samples: 4 }) : null
-    let sceneColor = rawColor
-    if (air && plumePass) {
-      const layers = new Layers()
-      layers.set(RENDER_LAYERS.plume)
-      plumePass.setLayers(layers)
-      // Reversed depth: larger is nearer.
-      const inFront = plumePass.getTextureNode('depth').r.greaterThanEqual(scenePass.getTextureNode('depth').r)
-      const plume = plumePass.getTextureNode('output').rgb.mul(inFront.select(float(1), float(0)))
-      sceneColor = (air.node as typeof rawColor).add(vec4(plume, 0)) as unknown as typeof rawColor
-    }
+    const sceneColor = air ? (air.node as typeof rawColor) : rawColor
     // These nodes own GPU render targets that pipeline.dispose() does NOT free (it only disposes
     // the output quad material). Track them so the cleanup below releases them too.
     const disposables: Array<{ dispose: () => void }> = [scenePass]
     if (air) disposables.push(air)
-    if (plumePass) disposables.push(plumePass)
     let godRays: GodRaysControls | null = null
     let raysTexture: ReturnType<typeof rtt> | null = null
     let output = sceneColor as ReturnType<typeof sceneColor.add>
     if (withGodRays) {
       const rays = buildGodRays(scenePass.getTextureNode('depth'), { reversedDepth })
       godRays = rays.controls
-      raysTexture = rtt(rays.node, 1, 1, { type: HalfFloatType })
+      raysTexture = rtt(rays.node, 1, 1, { type: HalfFloatType, ...NO_DEPTH })
       const target = raysTexture.renderTarget
       if (target) disposables.push(target)
       const glow = vec3(raysTexture as unknown as Node<'vec3'>)
       // The air dims the glow as it dims the sun, or the glow outshines a sun setting in dust.
       output = output.add(vec4(air ? glow.mul(air.sunlight as unknown as Node<'vec3'>) : glow, 0))
     }
-    if (!withBloom && !withLensFlare) {
-      pipeline.outputNode = output
-      return { pipeline, disposables, godRays, raysTexture, air }
-    }
-    const bloomPass = bloom(sceneColor, 0.8, 0.8, 2.0)
-    disposables.push(bloomPass)
-    output = output.add(bloomPass)
-    if (withLensFlare) {
-      const flare = lensflare(bloomPass, {
-        ghostTint: vec3(1.0, 0.85, 0.55),
-        // @types/three TSL gap: LensflareNodeParams types these as Node, but they accept bare
-        // numbers at runtime (wrapped by the node internally). Wrap with float() to satisfy tsc.
-        threshold: float(0.7),
-        ghostSamples: float(4),
-        ghostSpacing: float(0.25),
-        ghostAttenuationFactor: float(25),
-      })
-      disposables.push(flare)
-      // @types/three TSL gap: LensflareNode (a TempNode) lacks the Node<"color"> extension
-      // members the .add() overload wants. Cast to Node — it is a valid colour-producing node.
-      output = output.add(flare as unknown as Node<'color'>)
+    const glare = withBloom ? buildGlare(rawColor, scenePass.getTextureNode('depth'), air && air.haze) : null
+    if (glare) {
+      disposables.push(glare)
+      output = output.add(glare.node)
     }
     pipeline.outputNode = output
-    return { pipeline, disposables, godRays, raysTexture, air }
-  }, [gl, scene, camera, withBloom, withLensFlare, withGodRays, reversedDepth, airBody])
+    return { pipeline, disposables, godRays, raysTexture, air, glare }
+  }, [gl, scene, camera, withBloom, withGodRays, reversedDepth, airBody])
 
   useEffect(
     () => () => {
@@ -150,26 +115,37 @@ export function RenderPipeline({
     [pipeline, disposables],
   )
 
-  // With no air there is no flame pass, so the main pass draws them.
+  // For the craft, which only the flight view draws.
   useEffect(() => {
-    if (air) camera.layers.disable(RENDER_LAYERS.plume)
-    else camera.layers.enable(RENDER_LAYERS.plume)
-  }, [air, camera])
+    if (!air) return
+    setSky(air.sky, air.dullSky)
+    return () => setSky(null)
+  }, [air])
 
   useEffect(() => {
     raysTexture?.setSize(
       Math.ceil(size.width * dpr * GOD_RAYS_SCALE),
       Math.ceil(size.height * dpr * GOD_RAYS_SCALE),
     )
-  }, [raysTexture, size, dpr])
+    glare?.setSize(Math.floor(size.width * dpr), Math.floor(size.height * dpr))
+  }, [raysTexture, glare, size, dpr])
 
   useFrame(() => {
-    if (godRays) updateGodRaysUniforms(godRays, camera, size.width / size.height, godRaysOrigin)
+    if (godRays && raysTexture) {
+      const shone = godRays.intensity.value > 0
+      updateGodRaysUniforms(godRays, camera, size.width / size.height, godRaysOrigin)
+      drawWhile(raysTexture, shone || godRays.intensity.value > 0)
+    }
     air?.update(gl, camera)
     pipeline.render()
   }, 1)
 
   return null
+}
+
+/** With the sun out of view there are no rays to draw, once the last ones are wiped away. */
+function drawWhile(texture: { autoUpdate: boolean }, needed: boolean): void {
+  texture.autoUpdate = needed
 }
 
 const sunTint = /* scratch */ { color: null as null | string }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, InstancedBufferAttribute, Sprite } from 'three'
-import { PointsNodeMaterial } from 'three/webgpu'
-import { add, float, instancedBufferAttribute, mix, mul, oneMinus, pow, screenDPR, smoothstep, sub, uniform, uv } from 'three/tsl'
+import { CustomBlending, OneFactor, ZeroFactor, InstancedBufferAttribute, Sprite } from 'three'
+import { PointsNodeMaterial, type Node } from 'three/webgpu'
+import { add, float, instancedBufferAttribute, mix, mul, normalize, oneMinus, pow, screenDPR, smoothstep, sub, uniform, uv, varying } from 'three/tsl'
 import { buildStarInstanceData, loadStarCatalog } from './starCatalog'
 import type { StarInstanceData } from './starCatalog'
+import { starlight } from '../surroundings'
 import { NAKED_EYE_LIMIT } from './sunHorizon'
 
 /**
@@ -44,7 +45,7 @@ interface StarUniforms {
 }
 
 /** Build the instanced-Sprite material from per-star instance data. */
-function createMagnitudeStarMaterial(data: StarInstanceData): PointsNodeMaterial {
+function createMagnitudeStarMaterial(data: StarInstanceData, throughAir: boolean): PointsNodeMaterial {
   const limit = uniform(NAKED_EYE_LIMIT)
   const dpr = uniform(1)
 
@@ -69,14 +70,17 @@ function createMagnitudeStarMaterial(data: StarInstanceData): PointsNodeMaterial
   const radial = uv().sub(0.5).length() // 0 at centre … ~0.707 at the corner
   const disc = oneMinus(smoothstep(0.42, 0.5, radial))
 
-  const material = new PointsNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending })
+  const material = new PointsNodeMaterial({ transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor })
+  // Alpha stays as it is, see overHaze.ts.
   material.positionNode = positionNode
-  material.colorNode = mul(starColor, mul(brightness, disc))
+  const light = mul(starColor, mul(brightness, disc))
+  material.colorNode = throughAir ? light.mul(varying(starlight(normalize(positionNode) as unknown as Node<'vec3'>))) : light
   // Faint stars are 1px; bright stars fatten up, and shrink back as they fade past the limit.
   const size = add(1.0, mul(visible, mul(pow(bright01, STAR_SIZE_CURVE), STAR_SIZE_SPREAD)))
   // The material multiplies by screenDPR, which three keeps current only for the canvas that
   // built its shader last. Cancel it and use this canvas's own ratio.
-  material.sizeNode = size.mul(dpr).div(screenDPR)
+  // Anything smaller than a rendered pixel could fall between pixels and vanish.
+  material.sizeNode = size.mul(dpr).max(1).div(screenDPR)
   material.sizeAttenuation = false
   material.userData.limit = limit
   material.userData.dpr = dpr
@@ -96,6 +100,8 @@ export function MagnitudeStars({
   limitRef?: MutableRefObject<number>
 }) {
   const ref = useRef<Sprite>(null)
+  // Only the flight view has air, and it drives the limit.
+  const throughAir = !!limitRef
   const [state, setState] = useState<{ material: PointsNodeMaterial; count: number } | null>(null)
 
   useEffect(() => {
@@ -104,14 +110,14 @@ export function MagnitudeStars({
     void loadStarCatalog().then((catalog) => {
       if (stale) return
       const data = buildStarInstanceData(catalog, radius)
-      material = createMagnitudeStarMaterial(data)
+      material = createMagnitudeStarMaterial(data, throughAir)
       setState({ material, count: data.count })
     })
     return () => {
       stale = true
       material?.dispose()
     }
-  }, [radius])
+  }, [radius, throughAir])
 
   // Each instance is a billboarded quad at origin; the shell is far larger than its unit-quad
   // bounds, so disable frustum culling or it pops out when the camera looks away from origin.

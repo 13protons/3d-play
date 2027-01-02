@@ -12,6 +12,8 @@ import {
   color,
   cross,
   float,
+  Fn,
+  If,
   int,
   ivec2,
   mix,
@@ -33,7 +35,10 @@ import { evaluateCurve } from '../sim/curves'
 import type { BodyMeta } from '../state/trajectories'
 import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
-import { LOW_SUN_LIFT } from './lighting'
+import { canEclipse, LOW_SUN_LIFT, DAYLIGHT } from './lighting'
+import { flameShine } from './flame'
+import { lampLight } from './padLamps'
+import { craftShadowMap, padShadowMap, SHADOW_REACH, whereShaded } from './sunShadows'
 import type { Relief } from './terrain/drawnTiles'
 import { SURFACE, TILE_VERTICES } from './terrain/tileMesh'
 import { reflectOnWater, underWater } from './water'
@@ -69,6 +74,11 @@ const TWILIGHT_RIM: [number, number, number] = [0.74, 0.29, 0.04]
 // Drives the lens flare too (a brighter source → a more dramatic flare). Lit surfaces stay ≤1,
 // or ≤1.5 on airless ground seen edge on, and never reach the 2.0 bloom threshold (see RenderPipeline).
 const SUN_HDR_GAIN = 40
+
+/** How bright the sky alone lights ground under air, where full daylight is 1. */
+const SKY_LIGHT = 0.35
+/** Metres from the craft along the light, between which its shadow goes from its true outline to a rod, whose edge the sun's width blurs rightly. */
+const [TRUE_OUTLINE, ROD] = [60, 160]
 
 // Surface textures are equirectangular and authored in sRGB. Tag the colour space so
 // the texture isn't sampled as linear (which over-brightens the day side), and repeat
@@ -110,6 +120,9 @@ function sunPositionForFrame(frameKey: number): [number, number, number] | null 
   return pos
 }
 
+/** Seconds between looks for an eclipse, for the player and in the simulation, which time warp speeds up. Bodies move slowly. */
+const [LOOK_EVERY, LOOK_EVERY_SIMULATED] = [3, 60]
+
 /**
  * Drive a material's `userData.sunDirection` uniform from the sim each frame: the
  * direction from this body to the (emissive) sun. Directions are translation-
@@ -117,6 +130,7 @@ function sunPositionForFrame(frameKey: number): [number, number, number] | null 
  * (emissive bodies) are skipped. The sun position is resolved once per frame and shared.
  */
 function useSunDirectionUniform(bodyId: string, materialRef: RefObject<MeshBasicNodeMaterial | null>): void {
+  const looked = useRef<{ at: number; time: number; occluder: string | null }>({ at: -Infinity, time: 0, occluder: null })
   useFrame((frame) => {
     const material = materialRef.current
     if (!material) return
@@ -149,32 +163,31 @@ function useSunDirectionUniform(bodyId: string, materialRef: RefObject<MeshBasic
       const sun = Object.values(store.bodies).find((b) => b.emissive)
       sunAngularRadiusU.value = sun ? sun.radius / sunDist : 0.00465
 
-      let bestAngular = 0
-      let bestOffset: [number, number, number] | null = null
-      let bestRadius = 0
-      for (const [id, b] of Object.entries(store.bodies)) {
-        if (id === bodyId || b.emissive) continue
+      const offsetOf = (id: string): [number, number, number] | null => {
         const curve = store.curves[id]
-        if (!curve) continue
-        const p = evaluateCurve(curve, t) as [number, number, number]
-        const ox = p[0] - bodyPos[0]
-        const oy = p[1] - bodyPos[1]
-        const oz = p[2] - bodyPos[2]
-        const dist = Math.hypot(ox, oy, oz)
-        if (dist === 0) continue
-        const angular = b.radius / dist
-        if (angular > bestAngular) {
-          bestAngular = angular
-          bestOffset = [ox, oy, oz]
-          bestRadius = b.radius
+        if (!curve) return null
+        const p = evaluateCurve(curve, t)
+        return [p[0] - bodyPos[0], p[1] - bodyPos[1], p[2] - bodyPos[2]]
+      }
+      const last = looked.current
+      const now = frame.clock.elapsedTime
+      if (now - last.at > LOOK_EVERY || Math.abs(t - last.time) > LOOK_EVERY_SIMULATED) {
+        // The body that looks largest from here, if it can hide the sun from any place on this one.
+        let largest = 0
+        last.occluder = null
+        for (const [id, b] of Object.entries(store.bodies)) {
+          const offset = id === bodyId || b.emissive ? null : offsetOf(id)
+          const angular = offset ? b.radius / Math.hypot(...offset) : 0
+          if (!offset || angular <= largest || !Number.isFinite(angular)) continue
+          largest = angular
+          last.occluder = canEclipse(offset, b.radius, sunDirection.value, sunAngularRadiusU.value, store.bodies[bodyId].radius) ? id : null
         }
+        last.at = now
+        last.time = t
       }
-      if (bestOffset) {
-        occluderOffsetU.value.set(bestOffset[0], bestOffset[1], bestOffset[2])
-        occluderRadiusU.value = bestRadius
-      } else {
-        occluderRadiusU.value = 0
-      }
+      const offset = last.occluder && offsetOf(last.occluder)
+      if (offset) occluderOffsetU.value.set(...offset)
+      occluderRadiusU.value = offset ? store.bodies[last.occluder!].radius : 0
     }
   })
 }
@@ -297,7 +310,8 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   const sunDirection = uniform(new Vector3(1, 0, 0))
   material.userData.sunDirection = sunDirection
   const sunOrientation = up.dot(sunDirection)
-  let dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
+  const day = sunOrientation.smoothstep(-0.25, 0.5)
+  let dayStrength: Node<'float'> = day
   if (body.hasTerrain && body.atmosphereRender) {
     // Air spreads the light, so slopes only lean it: brighter toward the sun, dimmer away.
     dayStrength = dayStrength.mul(slope.dot(sunDirection).sub(sunOrientation).mul(1.2).add(1).clamp(0.25, 1.4))
@@ -328,38 +342,57 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   // Fragment offset from body centre ≈ outward normal × radius (heights are
   // negligible vs the body radius). Scene space is a pure translation of sim
   // space, so this shares orientation with occluderOffset and sunDirection.
-  const fragFromCenter = up.mul(float(body.radius))
-  const toOcc = occluderOffset.sub(fragFromCenter)
-  const occDist = toOcc.length()
-  const occAngular = occluderRadius.div(occDist)
-  const occDir = toOcc.div(occDist)
-  // Angular separation of the two disc centres. cross-product magnitude is
-  // sin(sep) ≈ sep at these tiny angles, and avoids acos's precision cliff near 1.
-  // It is also ~0 for an occluder directly opposite the sun, hence sunSide below.
-  const sep = cross(occDir, sunDirection).length()
-  const sunSide = step(0, occDir.dot(sunDirection))
-  const sumAng = occAngular.add(sunAngularRadius)
-  const diffAng = occAngular.sub(sunAngularRadius).abs()
-  // Covered fraction of the sun's disc: 0 when clear, ramping to a max of 1
-  // (total, occluder ≥ sun) or the area ratio (annular). Matches sunCoverageFraction.
-  const maxCoverage = occAngular.mul(occAngular).div(sunAngularRadius.mul(sunAngularRadius).max(float(1e-12))).min(float(1))
-  // Ascending edges (smoothstep needs edge0 < edge1): 0 when the discs are
-  // concentric (sep ≤ diffAng) → full cover; 1 when clear (sep ≥ sumAng).
-  // Invert for coverage.
-  const coverage = sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide)
+  // Most of the time there is no eclipse anywhere.
+  const coverage = Fn(() => {
+    const covered = float(0).toVar()
+    If(occluderRadius.greaterThan(0), () => {
+      const fragFromCenter = up.mul(float(body.radius))
+      const toOcc = occluderOffset.sub(fragFromCenter)
+      const occDist = toOcc.length()
+      const occAngular = occluderRadius.div(occDist)
+      const occDir = toOcc.div(occDist)
+      // Angular separation of the two disc centres. cross-product magnitude is
+      // sin(sep) ≈ sep at these tiny angles, and avoids acos's precision cliff near 1.
+      // It is also ~0 for an occluder directly opposite the sun, hence sunSide below.
+      const sep = cross(occDir, sunDirection).length()
+      const sunSide = step(0, occDir.dot(sunDirection))
+      const sumAng = occAngular.add(sunAngularRadius)
+      const diffAng = occAngular.sub(sunAngularRadius).abs()
+      // Covered fraction of the sun's disc: 0 when clear, ramping to a max of 1
+      // (total, occluder ≥ sun) or the area ratio (annular). Matches sunCoverageFraction.
+      const maxCoverage = occAngular.mul(occAngular).div(sunAngularRadius.mul(sunAngularRadius).max(float(1e-12))).min(float(1))
+      // Ascending edges (smoothstep needs edge0 < edge1): 0 when the discs are
+      // concentric (sep ≤ diffAng) → full cover; 1 when clear (sep ≥ sumAng).
+      // Invert for coverage.
+      covered.assign(sep.smoothstep(diffAng, sumAng).oneMinus().mul(maxCoverage).mul(sunSide))
+    })
+    return covered
+  })().toVar() as unknown as Node<'float'>
   let sunlight: Node<'float'> = coverage.oneMinus()
   if (relief?.finestWithin || standing) {
     const craft = craftUniforms()
     material.userData.craft = craft
     // Fades as the sun sets, when the ground may still be lit by the sky.
-    sunlight = sunlight.mul(mix(1, sunPastCraft(craft, sunDirection, sunAngularRadius), sunOrientation.smoothstep(0, 0.02)))
+    const pastCraft = whereShaded(craftShadowMap, sunDirection, sunAngularRadius, () =>
+      mix(craftShadowMap.node, sunPastCraft(craft, sunDirection, sunAngularRadius), positionWorld.dot(sunDirection).negate().smoothstep(TRUE_OUTLINE, ROD)))
+    let past = pastCraft.mul(whereShaded(padShadowMap, sunDirection, sunAngularRadius, () => padShadowMap.node, SHADOW_REACH))
+    // What faces away from the sun shades itself, and would show the errors of a picture that it is in itself.
+    // Level faces are lit as long as the sun is up.
+    if (standing) past = past.mul(own.dot(sunDirection).smoothstep(0, sunOrientation.clamp(0.001, 0.15)))
+    past = mix(1, past, sunOrientation.smoothstep(0, 0.02)).toVar()
+    sunlight = sunlight.mul(past)
+    // 1.4 as slopes toward the sun are that bright, and no less than slopes away from it get already.
+    dayStrength = body.atmosphereRender ? dayStrength.min(day.mul(mix(SKY_LIGHT, DAYLIGHT, past))) : dayStrength.mul(past)
   }
 
-  let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
+  let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(coverage.oneMinus())))
   if (wet) {
-    const sky = mix(float(body.minimumLight), 1, sunOrientation.smoothstep(-0.25, 0.5).mul(coverage.oneMinus()))
+    const sky = mix(float(body.minimumLight), 1, day.mul(coverage.oneMinus()))
     lit = reflectOnWater(vec3(lit), { ...wet, up, sunDirection, sunlight, sky, relief })
   }
+
+  if (standing) lit = vec3(lit).add(vec3(albedo).mul(lampLight(positionWorld, vec3(own))))
+  if (relief?.finestWithin || standing) lit = vec3(lit).add(vec3(albedo).mul(flameShine(positionWorld, vec3(own))))
 
   const atmosphere = body.atmosphereRender
   if (atmosphere && rim !== 'none') {
