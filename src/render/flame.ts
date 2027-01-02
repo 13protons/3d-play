@@ -50,7 +50,7 @@ export function buildFlame(mouth: number) {
   const thin = mouthShare(varying(r).max(0.01) as unknown as Node<'float'>, mouth)
   const flicker = mx_noise_float(vec3(cos(around), sin(around), down.mul(0.25).sub(time.mul(14)))).mul(share.mul(0.9).add(0.15)).add(1)
 
-  const body = facing.pow(1.5).mul(share.oneMinus().pow(1.5)).mul(flicker).mul(mix(1.6, 2.6, u.air.smoothstep(0, 0.25)))
+  const body = facing.pow(1.5).mul(share.oneMinus().max(0).pow(1.5)).mul(flicker).mul(mix(1.6, 2.6, u.air.smoothstep(0, 0.25)))
   const core = aside.div(share.oneMinus().max(0.01)).smoothstep(0, 0.75).oneMinus().mul(down.div(9).negate().exp()).mul(3)
   // Each diamond is a short double cone on the axis, half a gap after the last squeeze.
   const fromDiamond = down.div(u.gap).fract().sub(0.5).abs()
@@ -59,7 +59,7 @@ export function buildFlame(mouth: number) {
   // In air it burns on with soot, which glows orange; above it only the hot gas is left, pale and soon gone.
   const edge = mix(vec3(0.5, 0.6, 1), vec3(1, 0.36, 0.08), u.air.smoothstep(0, 0.25))
   const hot = vec3(1, 0.72, 0.4)
-  const light = uv().y.mul(RINGS).lessThan(1).select(hot.mul(3), edge.mul(body).add(hot.mul(core.add(diamond))))
+  const light = uv().y.mul(RINGS).lessThan(1).select(hot.mul(3), edge.mul(body).add(hot.mul(core.add(diamond)).mul(facing.smoothstep(0, 0.5))))
 
   const material = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, side: DoubleSide })
   // The flame pass compares this depth with the scene's.
@@ -86,12 +86,15 @@ export function burn({ u }: Flame, engine: EngineModule, throttle: number, air: 
   u.power.value = 0.4 + 0.6 * throttle
 }
 
-/** The light of the player's exhaust, in the scene's axes, for what it shines on. */
-export const flameLight = { at: uniform(new Vector3()), candela: uniform(0) }
+/**
+ * The light of the player's exhaust, in the scene's axes, for what it shines on. `at` is the mouth of the bell, as
+ * the flame's `middle` is under the deck at liftoff.
+ */
+export const flameLight = { at: uniform(new Vector3()), middle: new Vector3(), candela: uniform(0) }
 export const FLAME_COLOR = [1, 0.5, 0.2] as const
 /** Candela for each square metre of the bell's mouth. */
 const SHINE = 8000
-/** Metres below the mouth that it seems to come from. */
+/** Metres from the mouth to the middle. */
 export const FLAME_MIDDLE = 12
 
 /** Its light on the ground and the pad. shortcut: nothing shades it, not even the deck above the flame trench */

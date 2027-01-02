@@ -17,6 +17,8 @@ function glow(color: readonly [number, number, number], size: number, strength: 
   const halo = fromMiddle.oneMinus().max(0).pow(3)
   const core = fromMiddle.smoothstep(0.08, 0.2).oneMinus()
   material.colorNode = vec4(vec3(...color).mul(halo.add(core.mul(6))).mul(strength), 1)
+  // Its depth hides the flames behind it, also where it is black.
+  material.maskNode = halo.mul(strength).greaterThan(0.01)
   const distance = modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz.sub(cameraPosition).length()
   material.scaleNode = distance.mul(LEAST_WIDTH).max(size)
   return material

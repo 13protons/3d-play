@@ -127,7 +127,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     // An engine burns from the stage it lights in, while the throttle is up.
     // shortcut: shown until it is dropped even if its own section is dry while others burn; have the worker name the firing ones once sections can hang side by side.
     const stage = controls.currentStage ?? 0
-    const lit = controls.throttle > 0 && controls.currentThrust !== 0
+    const lit = controls.throttle > 0 && controls.currentThrust !== 0 && controls.surfaceState !== 'crashed'
     for (const [id, angle] of controls.finAngles ?? []) {
       const fin = fins.current.get(id)
       if (fin) fin.rotation.x = angle
@@ -142,7 +142,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     }
     if (vehicleId !== useTrajectoriesStore.getState().playerVehicleId) return
     flameLight.candela.value = burning.reduce((sum, [, { engine }]) => sum + flameCandela(engine.nozzle.exitRadius, controls.throttle), 0)
-    burning[0]?.[1].mesh.localToWorld(flameLight.at.value.set(0, 0, -FLAME_MIDDLE))
+    burning[0]?.[1].mesh.localToWorld(flameLight.at.value.set(0, 0, 0))
+    burning[0]?.[1].mesh.localToWorld(flameLight.middle.set(0, 0, -FLAME_MIDDLE))
   })
 
   if (!parts) return null

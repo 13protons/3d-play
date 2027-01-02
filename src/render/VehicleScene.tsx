@@ -331,7 +331,7 @@ function FlameLight() {
   useFrame(() => {
     if (!ref.current) return;
     ref.current.layers.enableAll();
-    ref.current.position.copy(flameLight.at.value);
+    ref.current.position.copy(flameLight.middle);
     ref.current.intensity = flameLight.candela.value / 20;
   });
   return <pointLight ref={ref} color={FLAME_COLOR as unknown as [number, number, number]} intensity={0} />;
