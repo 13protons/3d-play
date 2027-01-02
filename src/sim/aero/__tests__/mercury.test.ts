@@ -34,7 +34,7 @@ it('flies the Mercury kit to orbit, and lets the pod go there', async () => {
   let curve: TrajectoryCurve | undefined
   vi.stubGlobal('onmessage', null)
   vi.stubGlobal('postMessage', (message: VehicleWorkerOutbound) => {
-    if (message.type === 'vehicle-controls') controls = message
+    if (message.type === 'vehicle-controls' && message.id === 'craft') controls = message
     if (message.type === 'vehicle-trajectories') curve = message.curves[0]
   })
   await import('../../vehicle/worker')

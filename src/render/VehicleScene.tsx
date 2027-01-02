@@ -10,6 +10,9 @@ import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
 import { Vessel } from './Vessel';
+import { DistanceLabel } from './DistanceLabel';
+import { followPivot, type Pivot } from './followPivot';
+import { feltG, gShake } from './gShake';
 import { allFinite } from './finite';
 import type { BodyMeta, VehicleMeta } from '../state/trajectories';
 import { evaluateCurve } from '../sim/curves';
@@ -390,6 +393,42 @@ function VehicleMesh() {
   );
 }
 
+/** Metres. Farther off, a stage is less than a pixel. */
+const DRAWN_WITHIN = 30_000;
+
+/** Every craft but the player's, where it flies beside that one: other craft, and pieces that were dropped. */
+function NearbyCraft() {
+  const debris = useTrajectoriesStore((s) => s.debris);
+  const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const playerId = useTrajectoriesStore((s) => s.playerVehicleId);
+  return (
+    <>
+      {debris.map((id) => <CraftBeside key={id} id={id} name='Dropped stage' />)}
+      {Object.values(vehicles).filter(({ id }) => id !== playerId).map(({ id, name }) => <CraftBeside key={id} id={id} name={name} />)}
+    </>
+  );
+}
+
+function CraftBeside({ id, name }: { id: string; name: string }) {
+  const ref = useRef<Group>(null);
+  useFrame(() => {
+    const { curves, playerVehicleId, getSimTime } = useTrajectoriesStore.getState();
+    const [own, player] = [curves[id], curves[playerVehicleId]];
+    if (!ref.current || !own || !player) return;
+    const t = getSimTime();
+    const [x, y, z] = evaluateCurve(player, t);
+    const [ownX, ownY, ownZ] = evaluateCurve(own, t);
+    ref.current.position.set(ownX - x, ownY - y, ownZ - z);
+    ref.current.visible = ref.current.position.length() < DRAWN_WITHIN;
+  });
+  return (
+    <group ref={ref} visible={false}>
+      <Vessel vehicleId={id} />
+      <DistanceLabel name={name} />
+    </group>
+  );
+}
+
 /** Debug-only; isolated so its per-tick control subscription re-renders just the
  * axes, not the whole VehicleMesh tree. Not mounted during normal play. */
 function VehicleDebugAxes({ vehicleId }: { vehicleId: string }) {
@@ -444,6 +483,7 @@ function VehicleSceneContent() {
       />
       <EnableSceneLayers />
       <VehicleMesh />
+      <NearbyCraft />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}
@@ -464,11 +504,14 @@ function VehicleSceneContent() {
   );
 }
 
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHandle | null> }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const targetUpRef = useRef(new Vector3(0, 1, 0));
   const surfaceCameraInitializedRef = useRef(false);
   const keptPositionRef = useRef<Vector3 | null>(null);
+  const pivotRef = useRef<Pivot | null>(null);
   const camera = useThree((s) => s.camera);
 
   // Cap zoom-out (reactive: re-evaluates if the parent changes), clamped to 10 km below.
@@ -564,6 +607,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
       );
       surfaceCameraInitializedRef.current = true;
     }
+    if (controlsRef.current) pivotRef.current = followPivot(pivotRef.current, controls, camera.position, controlsRef.current.target, delta);
     // Keep the camera outside the planet (its centre is at -relativePosition in this
     // vehicle-origin frame) so you can look around freely — even up at the sky — without
     // it dropping below the ground. Replaces the old flat tangent-plane clamp that
@@ -580,6 +624,12 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
         const held = groundUnder(parent.id, direction);
         return parent.radius + (held ? standingAt(held, direction, parent.radius) : 0);
       }, surfaceState === 'flying');
+      // Turned only after the controls have aimed it, which they do anew each frame. By sim time, so that a pause holds it still.
+      if (controls && store.warpRate === 1 && !REDUCED_MOTION.matches) {
+        const [up, aside] = gShake(feltG(controls), t);
+        camera.rotateX(up);
+        camera.rotateY(aside);
+      }
     }
     if (frame.mode !== 'surface') {
       surfaceCameraInitializedRef.current = false;
