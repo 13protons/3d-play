@@ -448,8 +448,10 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
   if (msg.type === 'stage') {
     if (craft.structure) {
       const push = craft.structure.separationPush()
+      const before = craft.structure.currentStage
       const jettisoned = craft.structure.stage()
-      if (jettisoned.length > 0) {
+      // One that only lights an engine drops nothing.
+      if (craft.structure.currentStage !== before) {
         // Structural-sync: tell the outside render mirror what was dropped.
         postMessage({ type: 'vehicle-structure', id: craft.id, jettisoned, currentStage: craft.structure.currentStage })
         // Mass/fuel readouts change immediately on a clean step boundary.

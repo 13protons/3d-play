@@ -4,13 +4,13 @@
  */
 import { Quaternion, Vector3 } from 'three'
 import type { PartInstance, VehicleAero } from '../sim/types'
+import { cuttersOf, sectionsOf } from '../sim/vehicle/sections'
 import { PART_CATALOG } from './partCatalog'
 
 export interface ShipPart {
   id: string
   /** Its name in the catalogue. */
   part: string
-  stage: number
   /** The part it hangs on, listed before it. Only the first part has none. */
   on?: string
   /** The face of that part, or `side` for its wall. */
@@ -24,17 +24,21 @@ export interface ShipPart {
   turn?: number
   /** Kilograms. Full without it. */
   fuel?: number
+  /** The stage its engine lights in, counted from 0. Without it, once nothing is left below its section. */
+  lights?: number
+  /** The stage at whose end its decoupler cuts. Without it, the sections farthest from the crew go first. */
+  cuts?: number
 }
 
 export interface Ship {
   format: number
   name: string
-  /** The first is the one that flies to the end, such as the crew's pod. */
+  /** The first with a crew flies to the end, or the very first if none has. */
   parts: ShipPart[]
 }
 
 /** Raise this when a change would make older files read wrongly, and upgrade those here. */
-const FORMAT = 1
+export const FORMAT = 1
 
 /** Of a ship whose air is not measured yet; the worker takes the area from the parts still on it. */
 const DRAG_COEFFICIENT = 0.4
@@ -43,7 +47,7 @@ const AHEAD = new Vector3(0, 0, 1)
 const radians = (degrees: number) => degrees * Math.PI / 180
 
 /** Where a part sits on the one it hangs on. */
-function jointPose({ id, part, on, at, by, angle = 0, height = 0, turn = 0 }: ShipPart, parentPart: string): Pick<PartInstance, 'localPosition' | 'localRotation'> {
+export function jointPose({ id, part, on, at, by, angle = 0, height = 0, turn = 0 }: ShipPart, parentPart: string): Pick<PartInstance, 'localPosition' | 'localRotation'> {
   const parent = PART_CATALOG.get(parentPart)!
   const mine = PART_CATALOG.get(part)!.attachPoints?.find((point) => point.id === by)
   const face = parent.attachPoints?.find((point) => point.id === at)
@@ -63,15 +67,55 @@ function jointPose({ id, part, on, at, by, angle = 0, height = 0, turn = 0 }: Sh
   }
 }
 
+/** Works out from the joints when each part drops, each engine lights and each decoupler cuts. Parents come first. */
+function setStages(parts: PartInstance[], chosen: ShipPart[]): void {
+  const sections = sectionsOf(parts, PART_CATALOG)
+  const byId = new Map(parts.map((part, i) => [part.instanceId, { part, chosen: chosen[i] }]))
+  // The joints that are cut, each between two sections.
+  const joints = parts.filter((part, i) => i > 0 && sections.get(part.instanceId) === part.instanceId).map((part) => {
+    const parent = byId.get(part.parentInstanceId!)!.part
+    return { ends: [part.instanceId, sections.get(parent.instanceId)!], cutters: cuttersOf(part, parent, PART_CATALOG) }
+  })
+  // The crew need not be in the part that the ship was built from.
+  const kept = sections.get((parts.find(({ defId }) => PART_CATALOG.get(defId)!.crew) ?? parts[0]).instanceId)!
+  const depth = new Map([[kept, 0]])
+  const hanging: { section: string; on: string; cutters: PartInstance[] }[] = []
+  for (const on of depth.keys()) for (const { ends, cutters } of joints) {
+    const section = ends.find((end) => end !== on)!
+    if (!ends.includes(on) || depth.has(section)) continue
+    depth.set(section, depth.get(on)! + 1)
+    hanging.push({ section, on, cutters })
+  }
+  const deepest = Math.max(...depth.values())
+
+  const drops = new Map([[kept, Infinity]])
+  const clear = new Map<string, number>()
+  for (const { section, on, cutters } of hanging) {
+    const cut = Math.min(...cutters.map(({ instanceId }) => byId.get(instanceId)!.chosen.cuts ?? deepest - depth.get(section)!))
+    // One that has gone by then has nothing left to push.
+    if (cut < drops.get(on)!) for (const part of cutters) part.cuts = cut
+    drops.set(section, Math.min(cut, drops.get(on)!))
+    clear.set(on, Math.max(clear.get(on) ?? 0, cut + 1))
+  }
+  for (const part of parts) {
+    if (!PART_CATALOG.get(part.defId)!.modules.some(({ kind }) => kind === 'engine')) continue
+    part.lights = byId.get(part.instanceId)!.chosen.lights ?? clear.get(sections.get(part.instanceId)!) ?? 0
+  }
+  const last = Math.max(0, ...[...drops.values()].filter(Number.isFinite).map((stage) => stage + 1), ...parts.map(({ lights = 0 }) => lights))
+  for (const part of parts) part.stage = Math.min(last, drops.get(sections.get(part.instanceId)!)!)
+}
+
 /** The ship as the simulation takes it. */
 export function assembleShip({ format, name, parts }: Ship): { parts: PartInstance[]; resources: { dryMass: number; fuelMass: number }; aero: VehicleAero } {
   if (format !== FORMAT) throw new Error(`The ship "${name}" is in format ${format}; this version of the game reads format ${FORMAT}`)
+  if (!parts.length) throw new Error(`The ship "${name}" has no parts`)
   const partOf = new Map<string, string>()
   let [dryMass, fuelMass, referenceArea] = [0, 0, 0]
   const instances = parts.map((ship, index): PartInstance => {
-    const { id, part, stage, on, at, by, fuel } = ship
+    const { id, part, on, at, by, fuel } = ship
     const def = PART_CATALOG.get(part)
     if (!def) throw new Error(`The ship "${name}" needs a part called "${part}", which this version of the game does not have`)
+    if ([ship.lights, ship.cuts].some((stage) => stage !== undefined && !(Number.isInteger(stage) && stage >= 0))) throw new Error(`"${id}" of the ship "${name}" has a stage that is not a whole number`)
     if (partOf.has(id)) throw new Error(`The ship "${name}" has two parts called "${id}"`)
     const parentPart = on === undefined ? undefined : partOf.get(on)
     if (index > 0 && !parentPart) throw new Error(`"${id}" of the ship "${name}" hangs on "${on}", which is not listed before it`)
@@ -89,9 +133,11 @@ export function assembleShip({ format, name, parts }: Ship): { parts: PartInstan
       myAttachPointId: by ?? 'root',
       ...(parentPart ? jointPose(ship, parentPart) : { localPosition: [0, 0, 0], localRotation: [0, 0, 0, 1] }),
       ...(filled !== undefined && { fuel: filled }),
-      stage,
+      // Until setStages.
+      stage: 0,
       active: true,
     }
   })
+  setStages(instances, parts)
   return { parts: instances, resources: { dryMass, fuelMass }, aero: { model: 'simple-drag', dragCoefficient: DRAG_COEFFICIENT, referenceArea } }
 }

@@ -81,7 +81,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
             ? {
                 pushesAt: vec3Add(t.position, mat3MulVec(t.rotation, engineMod.position ?? [0, 0, 0])),
                 direction: mat3MulVec(t.rotation, normalize(engineMod.thrustDirection ?? [0, 0, 1])),
-                stage: p.stage,
+                stage: p.lights ?? p.stage,
                 nozzle: nozzleOf(def),
               }
             : undefined,
@@ -113,9 +113,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       if (com && allFinite(com)) comRef.current.position.set(-com[0], -com[1], -com[2])
       else if (!com) comRef.current.position.set(0, 0, 0)
     }
-    // Each engine's flame fires only when its stage is the firing one and the
-    // throttle is up — so the flame sits at the active stage's nozzle, not the
-    // gap between stages (the old shared-ref bug).
+    // An engine burns from the stage it lights in, while the throttle is up.
+    // shortcut: shown until it is dropped even if its own section is dry while others burn; have the worker name the firing ones once sections can hang side by side.
     const stage = controls.currentStage ?? 0
     const lit = controls.throttle > 0
     for (const [id, angle] of controls.finAngles ?? []) {
@@ -123,7 +122,7 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
       if (fin) fin.rotation.x = angle
     }
     for (const f of flames.current.values()) {
-      f.mesh.visible = lit && f.stage === stage
+      f.mesh.visible = lit && f.stage <= stage
       f.mesh.layers.set(RENDER_LAYERS.plume)
     }
   })

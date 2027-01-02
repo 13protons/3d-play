@@ -5,6 +5,7 @@ import { useModeStore } from './state/mode';
 import { useTrajectoriesStore } from './state/trajectories';
 import { loadBodyResolveMeta, startSim, startSimWithScenario, stopSim } from './state/bridge';
 import { loadScene } from './state/scenarioStorage';
+import { loadShip } from './state/shipStorage';
 import { resolveScene } from './data/sceneDraft';
 import { MainMenu } from './ui/MainMenu';
 import { ClockTrouble } from './ui/ClockTrouble';
@@ -13,7 +14,7 @@ import { HudTestPage } from './ui/HudTestPage';
 import { Flight } from './modes/Flight';
 import { SceneList } from './modes/SceneList';
 import { SceneEditor } from './modes/SceneEditor';
-import { creditsPath, editorPath, isKnownScenarioId, mainPath, missionPath, spikeEarthPath, spikeDawnPath, spikeAtmospherePath, spikePartsPath, spikeAudioPath, testHudPath } from './appRoutes';
+import { creditsPath, editorPath, shipTestMission, isKnownScenarioId, mainPath, missionPath, spikeEarthPath, spikeDawnPath, spikeAtmospherePath, spikePartsPath, spikeAudioPath, testHudPath } from './appRoutes';
 
 // Lazy so the TSL spike deps stay out of the main flight bundle.
 const EarthSpikePage = lazy(() => import('./spike/EarthSpike').then((m) => ({ default: m.EarthSpikePage })));
@@ -125,8 +126,12 @@ export default function App() {
         element={<SceneEditor />}
       />
       <Route
-        path='/play/:sceneId'
-        element={<PlaySceneRoute />}
+        path='/play/:id'
+        element={<PlayRoute launch={launchScene} />}
+      />
+      <Route
+        path='/fly/:id'
+        element={<PlayRoute launch={launchShip} />}
       />
       <Route
         path='/mission/:scenarioId'
@@ -211,27 +216,36 @@ function MissionRoute() {
   return <Flight />;
 }
 
-function PlaySceneRoute() {
-  const { sceneId } = useParams();
+async function launchScene(id: string) {
+  const draft = loadScene(id);
+  if (!draft) throw new Error(`No saved scene: ${id}`);
+  const meta = await loadBodyResolveMeta(Object.keys(draft.bodies));
+  await startSimWithScenario(resolveScene(draft, meta));
+}
+
+async function launchShip(id: string) {
+  const ship = loadShip(id);
+  if (!ship) throw new Error(`No saved ship: ${id}`);
+  await startSim(shipTestMission, ship);
+}
+
+/** Flies something the player made. */
+function PlayRoute({ launch }: { launch: (id: string) => Promise<void> }) {
+  const { id } = useParams();
   const enterFlight = useModeStore((s) => s.enterFlight);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
   useEffect(() => {
-    if (!sceneId) return;
+    if (!id) return;
     let cancelled = false;
 
-    async function launch() {
+    async function start() {
       setStatus('loading');
       stopSim();
       try {
-        const draft = loadScene(sceneId!);
-        if (!draft) throw new Error(`No saved scene: ${sceneId}`);
-        const meta = await loadBodyResolveMeta(Object.keys(draft.bodies));
-        if (cancelled) return;
-        const scenario = resolveScene(draft, meta);
-        await startSimWithScenario(scenario);
+        await launch(id!);
         if (!cancelled) {
-          enterFlight(draft.id);
+          enterFlight(id!);
           setStatus('ready');
         }
       } catch (error) {
@@ -242,17 +256,17 @@ function PlaySceneRoute() {
       }
     }
 
-    void launch();
+    void start();
     return () => {
       cancelled = true;
       stopSim();
     };
-  }, [enterFlight, sceneId]);
+  }, [enterFlight, id, launch]);
 
   if (status === 'failed') {
-    return <NotFound title='Scene failed to load' detail={`Could not play ${sceneId}.`} />;
+    return <NotFound title='Flight failed to load' detail={`Could not fly ${id}.`} />;
   }
-  if (status === 'loading') return <LoadingMission scenarioId={sceneId ?? ''} />;
+  if (status === 'loading') return <LoadingMission scenarioId={id ?? ''} />;
   return <Flight />;
 }
 

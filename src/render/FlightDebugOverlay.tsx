@@ -106,7 +106,7 @@ export function FlightDebugOverlay({ vehicleId, engines }: FlightDebugOverlayPro
         const dir = dirRay(e.direction, 20)
         return (
           <group key={i} position={at(e.position)}>
-            <DebugMarker position={origin} label={`Engine S${e.stage}`} color={COLORS.engine} opacity={e.stage === stage ? 1 : 0.5} />
+            <DebugMarker position={origin} label={`Engine S${e.stage}`} color={COLORS.engine} opacity={e.stage <= stage ? 1 : 0.5} />
             {dir && <WebGPULine points={dir} color={COLORS.engine} lineWidth={1} depthTest={false} depthWrite />}
           </group>
         )

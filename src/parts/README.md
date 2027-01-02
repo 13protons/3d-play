@@ -25,12 +25,19 @@ to sculpt them.
 A ship is a file of its own, `public/data/ships/<id>.json`, and a mission names it with `"ship": "<id>"`.
 It holds only what was chosen when building:
 
-- The first part is the one that flies to the end, such as the crew pod. Every other part names the part it
-  hangs on (`on`), the face there (`at`) and its own face (`by`), and is listed after that part.
+- Every part but the first names the part it hangs on (`on`), the face there (`at`) and its own face (`by`), and
+  is listed after that part. The first part may be any; the one with a `crew` in the catalogue flies to the end.
 - On a tank's wall, `at` is `side`, with `angle` (degrees round it from +X) and `height` (metres up from its middle).
 - `turn` is degrees about the joint, and `fuel` is kilograms in a tank that is not full.
 - Positions, weight and total fuel are worked out by `src/data/ship.ts`, so don't write them down.
+- Stages are worked out too. Decouplers part a ship into sections; those farthest from the crew drop first, and an
+  engine lights once nothing is left below its section. It burns only the fuel of its own section.
+- To differ from that, an engine can have `lights` and a decoupler `cuts`, both a stage counted from 0. So a
+  booster and the engine above it can burn together, and side boosters can drop at different times.
 - `format` is raised when older files would be read wrongly. Upgrade those in `ship.ts`.
+
+The workshop (`/_spike/parts?part=workshop`) writes the same format, and keeps a player's ships in the browser. To
+add one to the game, put it in `public/data/ships/` and in `BUILT_IN_SHIPS` (`src/state/shipStorage.ts`).
 
 Ships name parts by id, so never rename or delete a part in the catalogue.
 

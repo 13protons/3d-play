@@ -20,20 +20,33 @@ describe('decouplers', () => {
     expect(craft.stage()).toEqual([])
   })
 
-  it('go by the joints, not by the stage numbers', () => {
+  it('keep the fuel of one section from the engines of the other', () => {
     const parts = rocket()
-    // An engine of the first stage that is bolted to the upper one stays.
-    parts.find(({ instanceId }) => instanceId === 'upper-engine')!.stage = 0
-    expect(structure(parts).stage()).toEqual(['interstage', 'large-tank', 'booster-engine'])
+    parts.find(({ instanceId }) => instanceId === 'upper-engine')!.lights = 0
+    const craft = structure(parts)
+    const fuel = () => craft.totalFuel()
+    expect(craft.engines.map(({ instanceId }) => instanceId).sort()).toEqual(['booster-engine', 'upper-engine'])
+    expect(craft.stageFuel()).toBe(fuel())
+    // Until the first stage is dry, both burn; what the upper engine used is gone from the next stage.
+    const [first, second] = craft.stageSummaries()
+    const alone = structure(rocket()).stageSummaries()
+    expect(second.wetMass).toBeLessThan(alone[1].wetMass)
+    expect(first.dryMass - second.wetMass).toBeCloseTo(alone[0].dryMass - alone[1].wetMass, 6)
+    expect(craft.stage()).toEqual(['interstage', 'large-tank', 'booster-engine'])
+    expect(craft.engines.map(({ instanceId }) => instanceId)).toEqual(['upper-engine'])
+    craft.drain(1e6)
+    expect(fuel()).toBe(0)
   })
 
-  it('leave the stage to its number where they have nothing to cut', () => {
+  it('leave a stage that only lights an engine with every part', () => {
     const parts = rocket()
-    // The joint is at the other end.
-    parts.find(({ instanceId }) => instanceId === 'interstage')!.myAttachPointId = 'bottom'
+    for (const part of parts) part.stage = 1
+    parts.find(({ instanceId }) => instanceId === 'booster-engine')!.lights = 1
+    parts.find(({ instanceId }) => instanceId === 'upper-engine')!.lights = 1
     const craft = structure(parts)
-    expect(craft.separationPush()).toBe(0)
-    expect(craft.stage()).toEqual(['interstage', 'large-tank', 'booster-engine'])
+    expect(craft.engines).toEqual([])
+    expect(craft.stage()).toEqual([])
+    expect(craft.engines).toHaveLength(2)
   })
 
   it('cut the same joint when the booster is the root, as in scenes saved before the ship files', () => {

@@ -291,7 +291,12 @@ export interface PartInstance {
   /** Share (0 to 1, default 1) of what steering asks of it that an engine or fin turns by. Too much wobbles, too little cannot hold. */
   controlLevel?: number
   temperature?: number
+  /** It falls away when this stage ends. That of the last parts never does. */
   stage: number
+  /** The stage in which its engine lights, if not `stage`. It burns from then on, until it is dry or dropped. */
+  lights?: number
+  /** Its decoupler pushes when this stage ends. Without it, it has nothing to cut. */
+  cuts?: number
   active: boolean
 }
 

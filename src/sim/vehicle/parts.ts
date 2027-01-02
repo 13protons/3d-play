@@ -11,7 +11,7 @@
 
 import type { Mat3, Vec3 } from './mat3'
 
-/** A tank holds propellant; the engines of its stage draw from it. */
+/** A tank holds propellant; the engines of its section draw from it, see sections.ts. */
 export interface TankModule {
   kind: 'tank'
   /** Maximum propellant mass (kg). */
@@ -51,7 +51,7 @@ export interface EngineModule {
   restarts?: number
 }
 
-/** Cuts a joint when its stage is fired, and everything on the far side from the crew falls away. */
+/** Cuts a joint when its stage ends, and everything on the far side from the crew falls away. */
 export interface DecouplerModule {
   kind: 'decoupler'
   /** The attach point whose joint it cuts. */
@@ -138,6 +138,8 @@ export interface PartDefinition {
    */
   dragArea?: number
   modules: PartModule[]
+  /** People ride in it, so it is what flies to the end. */
+  crew?: true
   render?: PartRender
   attachPoints?: AttachPoint[]
   /** Round wall about the part's Z, which takes a face anywhere along it. Joints name it `side`. */

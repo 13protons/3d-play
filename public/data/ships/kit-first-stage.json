@@ -2,8 +2,8 @@
   "format": 1,
   "name": "Kit First Stage",
   "parts": [
-    {"id": "capsule", "part": "capsule", "stage": 1},
-    {"id": "tank", "part": "large-tank", "on": "capsule", "at": "bottom", "by": "top", "stage": 0},
-    {"id": "engine", "part": "booster-engine", "on": "tank", "at": "bottom", "by": "top", "stage": 0}
+    {"id": "capsule", "part": "capsule"},
+    {"id": "tank", "part": "large-tank", "on": "capsule", "at": "bottom", "by": "top"},
+    {"id": "engine", "part": "booster-engine", "on": "tank", "at": "bottom", "by": "top"}
   ]
 }

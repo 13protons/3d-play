@@ -2,12 +2,12 @@
   "format": 1,
   "name": "Two-Stage Lifter",
   "parts": [
-    {"id": "capsule", "part": "capsule", "stage": 2},
-    {"id": "upper", "part": "upper", "on": "capsule", "at": "bottom", "by": "top", "stage": 1},
-    {"id": "booster", "part": "booster", "on": "upper", "at": "bottom", "by": "top", "stage": 0},
-    {"id": "strake-1", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 45, "height": -3.5, "stage": 0},
-    {"id": "strake-2", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 135, "height": -3.5, "stage": 0},
-    {"id": "strake-3", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 225, "height": -3.5, "stage": 0},
-    {"id": "strake-4", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 315, "height": -3.5, "stage": 0}
+    {"id": "capsule", "part": "capsule"},
+    {"id": "upper", "part": "upper", "on": "capsule", "at": "bottom", "by": "top"},
+    {"id": "booster", "part": "booster", "on": "upper", "at": "bottom", "by": "top"},
+    {"id": "strake-1", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 45, "height": -3.5},
+    {"id": "strake-2", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 135, "height": -3.5},
+    {"id": "strake-3", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 225, "height": -3.5},
+    {"id": "strake-4", "part": "strake", "on": "booster", "at": "side", "by": "root", "angle": 315, "height": -3.5}
   ]
 }

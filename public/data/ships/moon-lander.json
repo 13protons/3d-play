@@ -2,7 +2,7 @@
   "format": 1,
   "name": "Moon Lander",
   "parts": [
-    {"id": "capsule", "part": "capsule", "stage": 1},
-    {"id": "upper", "part": "upper", "on": "capsule", "at": "bottom", "by": "top", "stage": 0}
+    {"id": "capsule", "part": "capsule"},
+    {"id": "upper", "part": "upper", "on": "capsule", "at": "bottom", "by": "top"}
   ]
 }

@@ -35,7 +35,8 @@ import { computeAttitudeTarget } from '../sim/autopilot'
 import { maneuverBurnDirection } from '../sim/maneuverNode'
 import { VehicleStructure } from '../sim/vehicle/structure'
 import { partDefsFor } from '../data/partCatalog'
-import { assembleShip } from '../data/ship'
+import { assembleShip, type Ship } from '../data/ship'
+import { loadBuiltInShip } from './shipStorage'
 import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
 import { maxWarpRate, warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
@@ -173,7 +174,8 @@ function addVector(
 }
 
 /** Resolves to false if the sim was stopped or started again before this start finished. */
-export async function startSim(scenarioId: string): Promise<boolean> {
+/** `ship` flies the mission instead of its own. */
+export async function startSim(scenarioId: string, ship?: Ship): Promise<boolean> {
   const run = ++currentRun
   const scenarioResp = await fetch(`/data/scenarios/${scenarioId}.json`)
   if (!scenarioResp.ok) {
@@ -181,6 +183,7 @@ export async function startSim(scenarioId: string): Promise<boolean> {
   }
   const scenario = await scenarioResp.json()
   if (run !== currentRun) return false
+  if (ship) Object.assign(scenario.vehicles[0], { name: ship.name, ship })
   return startSimWithScenario(scenario)
 }
 
@@ -359,9 +362,7 @@ export async function startSimWithScenario(scenario: {
     for (const v of vehicles as Record<string, unknown>[]) {
       // Scenes saved before there were ship files bring their own parts.
       if (v.ship) {
-        const resp = await fetch(`/data/ships/${v.ship}.json`)
-        if (!resp.ok) throw new Error(`Failed to load ship: ${v.ship} (${resp.status})`)
-        const ship = await resp.json()
+        const ship = typeof v.ship === 'string' ? await loadBuiltInShip(v.ship) : v.ship as Ship
         if (run !== currentRun) return false
         Object.assign(v, assembleShip(ship))
       }

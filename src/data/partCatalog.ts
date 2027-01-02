@@ -19,6 +19,7 @@ const booster: PartDefinition = {
   modules: [
     { kind: 'engine', maxThrust: 2_100_000, isp: 300, thrustSeaLevel: 1_850_000, ispSeaLevel: 265, position: [0, 0, -6], gimbalRange: 5 },
     { kind: 'tank', capacity: 90000 },
+    { kind: 'decoupler', cuts: 'top', push: 0 },
   ],
   render: { shape: 'cylinder', radius: 2, length: 12, color: '#b8bcc4' },
   attachPoints: ends(12, 4),
@@ -31,7 +32,9 @@ const capsule: PartDefinition = {
   meshId: 'capsule',
   inertia: [8000, 0, 0, 0, 8000, 0, 0, 0, 3000],
   dragArea: 1,
-  modules: [{ kind: 'reactionWheel', torque: [10000, 10000, 5000] }],
+  crew: true,
+  // It lets go of whatever it stands on.
+  modules: [{ kind: 'reactionWheel', torque: [10000, 10000, 5000] }, { kind: 'decoupler', cuts: 'bottom', push: 0 }],
   render: { shape: 'cone', radius: 1.6, length: 4, color: '#e8b060' },
   // It has a pointed top.
   attachPoints: [{ id: 'bottom', position: [0, 0, -2], normal: [0, 0, -1], width: 3.2 }],
@@ -180,6 +183,7 @@ const definitions: PartDefinition[] = [
     farMeshId: 'crew-pod-far',
     inertia: [1000, 0, 0, 0, 1000, 0, 0, 0, 450],
     dragArea: 2.8,
+    crew: true,
     modules: [{ kind: 'reactionWheel', torque: [3000, 3000, 1500] }],
     render: { shape: 'cone', radius: 0.95, length: 2.9, color: '#3a414c' },
     attachPoints: [
