@@ -86,6 +86,8 @@ export function OrbitMarkers({ vehicleId }: OrbitMarkersProps) {
 
   const onWaypointClick = (anomaly: number) => (event: ThreeEvent<MouseEvent>) => {
     if (!groupRef.current?.visible) return
+    // The HUD plans burns only for the player's craft.
+    if (vehicleId !== useTrajectoriesStore.getState().playerVehicleId) return
     event.stopPropagation()
     placeManeuverNode(vehicleId, { kind: 'anomaly', anomaly })
   }

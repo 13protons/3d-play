@@ -195,6 +195,8 @@ export function VehicleOrbitPrediction({ vehicleId }: VehicleOrbitPredictionProp
     if (useModeStore.getState().activeView !== 'orbital') return
     const group = groupRef.current
     if (!group?.visible) return
+    // The HUD plans burns only for the player's craft.
+    if (vehicleId !== useTrajectoriesStore.getState().playerVehicleId) return
     event.stopPropagation()
     const localPoint = group.worldToLocal(event.point.clone())
     placeManeuverNode(vehicleId, {
