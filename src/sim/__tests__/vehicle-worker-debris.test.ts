@@ -4,7 +4,8 @@ import mercury from '../../../public/data/scenarios/mercury-orbit.json'
 import { craftOf } from '../../data/__fixtures__/craftOf'
 import { partDefsFor } from '../../data/partCatalog'
 import type { TrajectoryCurve, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
-import { mat3FromQuaternion, mat3MulVec, vec3Add, vec3Scale, vec3Sub, type Vec3 } from '../vehicle/mat3'
+import { evaluateCurve } from '../curves'
+import { mat3FromQuaternion, mat3MulVec, mat3Transpose, vec3Add, vec3Cross, vec3Scale, vec3Sub, type Vec3 } from '../vehicle/mat3'
 
 type Of<T extends VehicleWorkerOutbound['type']> = Extract<VehicleWorkerOutbound, { type: T }>
 
@@ -63,6 +64,13 @@ it('drops a stage that goes on from its place with its spin, and shares the push
   expect(controls('craft').mass! + controls(id).mass!).toBeCloseTo(before.mass!, 6)
   const momentum = vec3Add(vec3Scale(rest.v1, controls('craft').mass!), vec3Scale(piece.v1, controls(id).mass!))
   expectClose(vec3Scale(momentum, 1 / before.mass!), before.curve.v1, 6)
+  // Aside, they part only as the spin swings them.
+  const apart = mat3MulVec(mat3Transpose(mat3FromQuaternion(before.orientation)), vec3Sub(piece.v1, rest.v1))
+  const swing = vec3Cross(before.angularVelocity, vec3Sub(controls(id).centerOfMass!, controls('craft').centerOfMass!))
+  expect(Math.abs(swing[1])).toBeGreaterThan(0.001)
+  expectClose([apart[0], apart[1], 0], [swing[0], swing[1], 0], 6)
+  // A frame drawn late goes on along the way.
+  for (const one of curves) expectClose(evaluateCurve(one, one.t1 + 0.1), vec3Add(one.p1, vec3Scale(one.v1, 0.1)), 4)
 
   const gap = () => Math.hypot(...vec3Sub(curve('craft')!.p1, curve(id)!.p1))
   fly(2 + 1 / 60, 3)
@@ -84,6 +92,25 @@ it('leaves the stage that it drops on the ground standing, and stands on it unti
   fly(1.5, 3)
   expect(-curve('craft')!.p1[0] + before[0]).toBeGreaterThan(1)
   expect(controls(id).surfaceState).toBe('landed')
+})
+
+it('stays on the stage below while its engine is too weak to lift it', () => {
+  start(0, [0, 0, 0], { parts: craftOf(mercury).parts, gm: 3.986e14 })
+  fly(0, 0.5)
+  const before = origin(curve('craft')!.p1, 'craft')
+  send({ type: 'stage', id: 'craft' })
+  send({ type: 'set-throttle', id: 'craft', value: 0.1 })
+  fly(0.5, 3)
+  expect(controls('craft')).toMatchObject({ surfaceState: 'flying', heldUp: true })
+  expectClose(origin(curve('craft')!.p1, 'craft'), before, 1)
+})
+
+it('does not stage a wreck', () => {
+  start(200, [100, 0, 0], { gm: 3.986e14 })
+  fly(0, 3)
+  expect(controls('craft').surfaceState).toBe('crashed')
+  send({ type: 'stage', id: 'craft' })
+  expect(all('vehicle-structure')).toEqual([])
 })
 
 it('forgets a piece that crashes, and keeps no more than four', () => {
