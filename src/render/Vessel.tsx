@@ -140,6 +140,8 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
           >
             {p.fin ? (
               <mesh
+                castShadow
+                receiveShadow
                 ref={(m) => {
                   if (m) fins.current.set(p.instanceId, m)
                   else fins.current.delete(p.instanceId)

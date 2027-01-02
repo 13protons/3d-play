@@ -34,6 +34,7 @@ import type { BodyMeta } from '../state/trajectories'
 import { craftUniforms, followCraft, sunPastCraft } from './craftShadow'
 import type { CraftUniforms } from './craftShadow'
 import { LOW_SUN_LIFT } from './lighting'
+import { craftShadowMap, padShadowMap } from './sunShadows'
 import type { Relief } from './terrain/drawnTiles'
 import { SURFACE, TILE_VERTICES } from './terrain/tileMesh'
 import { reflectOnWater, underWater } from './water'
@@ -69,6 +70,11 @@ const TWILIGHT_RIM: [number, number, number] = [0.74, 0.29, 0.04]
 // Drives the lens flare too (a brighter source → a more dramatic flare). Lit surfaces stay ≤1,
 // or ≤1.5 on airless ground seen edge on, and never reach the 2.0 bloom threshold (see RenderPipeline).
 const SUN_HDR_GAIN = 40
+
+/** How bright the sky alone lights ground under air, where full daylight is 1. */
+const SKY_LIGHT = 0.35
+/** Metres from the craft along the light, between which its shadow goes from its true outline to a rod, whose edge the sun's width blurs rightly. */
+const [TRUE_OUTLINE, ROD] = [60, 160]
 
 // Surface textures are equirectangular and authored in sRGB. Tag the colour space so
 // the texture isn't sampled as linear (which over-brightens the day side), and repeat
@@ -297,7 +303,8 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
   const sunDirection = uniform(new Vector3(1, 0, 0))
   material.userData.sunDirection = sunDirection
   const sunOrientation = up.dot(sunDirection)
-  let dayStrength = sunOrientation.smoothstep(-0.25, 0.5)
+  const day = sunOrientation.smoothstep(-0.25, 0.5)
+  let dayStrength: Node<'float'> = day
   if (body.hasTerrain && body.atmosphereRender) {
     // Air spreads the light, so slopes only lean it: brighter toward the sun, dimmer away.
     dayStrength = dayStrength.mul(slope.dot(sunDirection).sub(sunOrientation).mul(1.2).add(1).clamp(0.25, 1.4))
@@ -352,12 +359,19 @@ export function buildPlanetMaterial(body: BodyMeta, map: Texture | null, rim: Ri
     const craft = craftUniforms()
     material.userData.craft = craft
     // Fades as the sun sets, when the ground may still be lit by the sky.
-    sunlight = sunlight.mul(mix(1, sunPastCraft(craft, sunDirection, sunAngularRadius), sunOrientation.smoothstep(0, 0.02)))
+    const pastRod = sunPastCraft(craft, sunDirection, sunAngularRadius)
+    let past = mix(craftShadowMap.node, pastRod, positionWorld.dot(sunDirection).negate().smoothstep(TRUE_OUTLINE, ROD)).mul(padShadowMap.node)
+    // What faces away from the sun shades itself, and would show the errors of a picture that it is in itself.
+    if (standing) past = past.mul(own.dot(sunDirection).smoothstep(0, 0.15))
+    past = mix(1, past, sunOrientation.smoothstep(0, 0.02)).toVar()
+    sunlight = sunlight.mul(past)
+    // 1.4 as slopes toward the sun are that bright, and no less than slopes away from it get already.
+    dayStrength = body.atmosphereRender ? dayStrength.min(day.mul(mix(SKY_LIGHT, 1.4, past))) : dayStrength.mul(past)
   }
 
-  let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(sunlight)))
+  let lit = albedo.mul(mix(float(body.minimumLight), float(1), dayStrength.mul(coverage.oneMinus())))
   if (wet) {
-    const sky = mix(float(body.minimumLight), 1, sunOrientation.smoothstep(-0.25, 0.5).mul(coverage.oneMinus()))
+    const sky = mix(float(body.minimumLight), 1, day.mul(coverage.oneMinus()))
     lit = reflectOnWater(vec3(lit), { ...wet, up, sunDirection, sunlight, sky, relief })
   }
 

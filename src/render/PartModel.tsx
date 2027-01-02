@@ -52,6 +52,7 @@ function BakedPartMesh({ meshId }: { meshId: string }) {
     // glTF carries no environment, so the baked metals arrive with envMap null.
     // Attach ours here, per loaded asset, instead of scene-wide.
     applyPartEnvMap(clone, PART_ENV_MAP, PART_ENV_MAP_INTENSITY)
+    clone.traverse((child) => { child.castShadow = child.receiveShadow = true })
     return clone
   }, [scene])
   return <primitive object={object} />
@@ -63,7 +64,7 @@ function PartShape({ render }: { render: PartRender }) {
   const length = render.length ?? 4
   const color = render.color ?? '#cccccc'
   return (
-    <mesh rotation={[Math.PI / 2, 0, 0]}>
+    <mesh rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
       {render.shape === 'box' ? (
         <boxGeometry args={[radius * 2, length, radius * 2]} />
       ) : render.shape === 'cone' ? (

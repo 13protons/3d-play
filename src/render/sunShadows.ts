@@ -1,0 +1,84 @@
+import { DirectionalLight, Mesh, Sphere, Vector3 } from 'three'
+import type { DepthTexture, DirectionalLightShadow, Object3D } from 'three'
+import type { Node } from 'three/webgpu'
+import { shadow, texture, vec2 } from 'three/tsl'
+import { RENDER_LAYERS } from './renderLayers'
+
+/**
+ * An edge about three texels wide, from four looks that each blend two by two texels. Of three's own filters,
+ * the soft one took about half a millisecond more, and the other leaves grain.
+ */
+const softEdge = ({ depthTexture, shadowCoord, shadow: { mapSize } }: { depthTexture: DepthTexture; shadowCoord: Node<'vec3'>; shadow: DirectionalLightShadow }) =>
+  [[-0.35, -0.95], [0.95, -0.35], [0.35, 0.95], [-0.95, 0.35]]
+    .map(([x, y]) => texture(depthTexture, shadowCoord.xy.add(vec2(x / mapSize.x, y / mapSize.y))).compare(shadowCoord.z) as unknown as Node<'float'>)
+    .reduce((sum, look) => sum.add(look))
+    .div(4)
+
+/**
+ * Real shadows near the craft in the vehicle view: depth pictures seen from the sun, one of all craft and one of the
+ * launch pad, as one picture of both would lose its detail when the craft climbs away. Parts receive them through the
+ * sun's light, ground and pad in BodyMaterial. Casters are the meshes of each layer with `castShadow`.
+ */
+function sunShadow(layer: number, texels: number) {
+  // It only says where to look from, and is in no scene, so it lights nothing.
+  const light = new DirectionalLight()
+  light.castShadow = true
+  light.shadow.mapSize.set(texels, texels)
+  light.shadow.camera.layers.set(layer)
+  light.shadow.intensity = 0
+  Object.assign(light.shadow, { filterNode: softEdge })
+  return { light, node: shadow(light) as unknown as Node<'float'> }
+}
+type SunShadow = ReturnType<typeof sunShadow>
+
+export const craftShadowMap = sunShadow(RENDER_LAYERS.vehicle, 1024)
+// shortcut: one launch pad, give each its own once two can be in sight
+export const padShadowMap = sunShadow(RENDER_LAYERS.padShadow, 2048)
+
+/** How much of the sun craft and pad leave to each fragment of a part: 0 in shadow, 1 beside it. */
+export const sunPastShadowMaps = craftShadowMap.node.mul(padShadowMap.node)
+
+/** Metres behind the craft or pad, along the light, where the pictures still give shadows. */
+const SHADOW_REACH = 500
+
+/** Kept up to date by the sun's light, in the scene of the vehicle view. */
+export const towardSun = new Vector3(1, 0, 0)
+
+/** Takes the picture of everything within `radius` of `center`. Call it every frame. */
+export function aimShadow({ light }: SunShadow, center: Vector3, radius: number): void {
+  const { camera } = light.shadow
+  light.position.copy(center).addScaledVector(towardSun, radius)
+  light.target.position.copy(center)
+  light.updateMatrixWorld()
+  light.target.updateMatrixWorld()
+  camera.left = camera.bottom = -radius
+  camera.right = camera.top = radius
+  camera.near = 0
+  camera.far = 2 * radius + SHADOW_REACH
+  camera.updateProjectionMatrix()
+  light.shadow.intensity = 1
+  light.shadow.autoUpdate = true
+}
+
+export function stopShadow({ light }: SunShadow): void {
+  light.shadow.intensity = 0
+  light.shadow.autoUpdate = false
+}
+
+/** Metres from the player's craft. shortcut: dropped stages beyond it lose their own shadows, give each craft its picture if that is seen */
+const CASTERS_WITHIN = 60
+
+const sphere = new Sphere()
+
+/** How far the craft near the scene's origin reach from it. It doesn't change as they turn, so their shadows don't shimmer. */
+export function castersRadius(scene: Object3D): number {
+  let radius = 1
+  scene.traverse((object) => {
+    if (!(object instanceof Mesh) || !object.castShadow || !object.layers.isEnabled(RENDER_LAYERS.vehicle)) return
+    if (!object.geometry.boundingSphere) object.geometry.computeBoundingSphere()
+    sphere.copy(object.geometry.boundingSphere!).applyMatrix4(object.matrixWorld)
+    const reach = sphere.center.length() + sphere.radius
+    if (reach < CASTERS_WITHIN) radius = Math.max(radius, reach)
+  })
+  return radius
+}
