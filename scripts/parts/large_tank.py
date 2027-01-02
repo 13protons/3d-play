@@ -3,8 +3,8 @@ import kit
 from kit import TAU, Matrix, bolts, box, material, paint, pipe, ring, rod, turned
 
 LENGTH, RADIUS, TEXTURE = 15, 1.5, 1024
-REACH = 1.75  # Of the pipe and the cable tunnel on its sides.
-SHARP = ('color', 'normal')  # The edges of its paint show.
+REACH = 1.6  # Of the pipe and the cable tunnel on its sides.
+SHARP = ('color',)  # The edges of its paint show.
 SKIN = 1.47
 RIBBED = ((-.9, -.3), (-10, -8.6), (-14.7, -14.1))  # Skirts, and the bay between the two tanks.
 RIBS = 60
@@ -52,18 +52,18 @@ def build():
     bolts(.345, -.105, 24, .014)
     bolts(1.36, -.32, 48, .014)
     # Cable tunnel.
-    box((.14, .32, 13.1), 'white', Matrix.Translation((SKIN + .04, 0, -7.5)), .03)
+    box((.14, .32, 13.1), 'white', Matrix.Translation((SKIN - .01, 0, -7.5)), .03)
     if not kit.light:
         for n in range(1, 9):
-            box((.15, .34, .05), 'steel', Matrix.Translation((SKIN + .042, 0, -.95 - 13.1 * n / 9)), .01)
-    # Oxygen passes the fuel tank on the outside.
-    x = -SKIN - .15
-    pipe([(-SKIN + .1, 0, -8.1), (x, 0, -8.5), (x, 0, -14.1), (-SKIN + .1, 0, -14.5)], .11, 'steel', .3, 12 if kit.light else 24)
+            box((.15, .34, .05), 'steel', Matrix.Translation((SKIN - .008, 0, -.95 - 13.1 * n / 9)), .01)
+    # Oxygen passes the fuel tank on the outside, half sunk into the skin.
+    x = -SKIN - .03
+    pipe([(-SKIN + .1, 0, -8.1), (x, 0, -8.5), (x, 0, -14.1), (-SKIN + .1, 0, -14.5)], .09, 'steel', .3, 12 if kit.light else 24)
     for z in (-9.3, -10.6, -11.9, -13.2):
-        ring(.108, z, .02, 'black', .06, Matrix.Translation((x, 0, 0)), 24)
+        ring(.088, z, .02, 'black', .06, Matrix.Translation((x, 0, 0)), 24)
 
 
 def build_far():
     turned([(.002, 0), (SKIN, 0), (SKIN, -LENGTH), (.002, -LENGTH)], 'skin', sides=40)
-    box((.14, .32, 13.1), 'white', Matrix.Translation((SKIN + .04, 0, -7.5)))
-    rod((-SKIN - .15, 0, -8.4), (-SKIN - .15, 0, -14.2), .11, 'steel', 12)
+    box((.14, .32, 13.1), 'white', Matrix.Translation((SKIN - .01, 0, -7.5)))
+    rod((-SKIN - .03, 0, -8.3), (-SKIN - .03, 0, -14.3), .09, 'steel', 12)
