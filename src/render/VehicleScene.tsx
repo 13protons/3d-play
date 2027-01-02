@@ -11,6 +11,7 @@ import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
 import { Vessel } from './Vessel';
 import { followPivot, type Pivot } from './followPivot';
+import { feltG, gShake } from './gShake';
 import { allFinite } from './finite';
 import type { BodyMeta, VehicleMeta } from '../state/trajectories';
 import { evaluateCurve } from '../sim/curves';
@@ -481,6 +482,8 @@ function VehicleSceneContent() {
   );
 }
 
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHandle | null> }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const targetUpRef = useRef(new Vector3(0, 1, 0));
@@ -599,6 +602,12 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
         const held = groundUnder(parent.id, direction);
         return parent.radius + (held ? standingAt(held, direction, parent.radius) : 0);
       }, surfaceState === 'flying');
+      // Turned only after the controls have aimed it, which they do anew each frame. By sim time, so that a pause holds it still.
+      if (controls && store.warpRate === 1 && !REDUCED_MOTION.matches) {
+        const [up, aside] = gShake(feltG(controls), t);
+        camera.rotateX(up);
+        camera.rotateY(aside);
+      }
     }
     if (frame.mode !== 'surface') {
       surfaceCameraInitializedRef.current = false;
