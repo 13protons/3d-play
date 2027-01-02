@@ -1,11 +1,12 @@
 /** What is seen where two stages part: a flash, a ring of gas blown outward, and sparks. */
-import { AdditiveBlending, BufferAttribute, InstancedBufferGeometry, Quaternion, Vector3 } from 'three'
+import { BufferAttribute, InstancedBufferGeometry, Quaternion, Vector3 } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import { cameraProjectionMatrix, cameraViewMatrix, cos, float, hash, instanceIndex, mix, modelWorldMatrix, positionGeometry, sin, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import type { PartInstance } from '../sim/types'
 import { resolvePartTransforms } from '../sim/vehicle/aggregation'
 import { mat3MulVec, vec3Add, type Vec3 } from '../sim/vehicle/mat3'
+import { glowing, OVER_HAZE } from './overHaze'
 import type { PartDefinition } from '../sim/vehicle/parts'
 
 const [GAS, SPARKS] = [36, 24]
@@ -54,7 +55,7 @@ export function buildBurst(radius: number) {
   const left = u.age.div(lives).oneMinus().max(0)
   const width = flash.mul(radius * 2.6).add(spark.mul(0.07)).add(gas.mul(gone.mul(0.45).add(0.35)))
   const corner = positionGeometry.xy
-  const material = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false })
+  const material = new MeshBasicNodeMaterial({ ...OVER_HAZE })
   material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(modelWorldMatrix.mul(vec4(place, 1))).add(vec4(vec2(corner).mul(width).mul(left.sign()), 0, 0)))
 
   const soft = varying(corner).length().oneMinus().max(0)
@@ -64,7 +65,7 @@ export function buildBurst(radius: number) {
       .add(vec3(6, 2.6, 0.7).mul(left).mul(spark))
       .add(vec3(0.6).mul(u.sunlight).mul(left.pow(1.5)).div(gone.mul(0.12).add(1)).mul(gas)),
   )
-  material.colorNode = vec4(light.mul(soft.mul(soft)), 1)
+  material.colorNode = glowing(light.mul(soft.mul(soft)) as unknown as Node<'vec3'>)
 
   return {
     geometry: square,

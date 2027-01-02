@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, InstancedBufferAttribute, Sprite } from 'three'
+import { CustomBlending, OneFactor, ZeroFactor, InstancedBufferAttribute, Sprite } from 'three'
 import { PointsNodeMaterial } from 'three/webgpu'
 import { add, float, instancedBufferAttribute, mix, mul, oneMinus, pow, screenDPR, smoothstep, sub, uniform, uv } from 'three/tsl'
 import { buildStarInstanceData, loadStarCatalog } from './starCatalog'
@@ -69,7 +69,8 @@ function createMagnitudeStarMaterial(data: StarInstanceData): PointsNodeMaterial
   const radial = uv().sub(0.5).length() // 0 at centre … ~0.707 at the corner
   const disc = oneMinus(smoothstep(0.42, 0.5, radial))
 
-  const material = new PointsNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending })
+  const material = new PointsNodeMaterial({ transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor })
+  // Alpha stays as it is, see overHaze.ts.
   material.positionNode = positionNode
   material.colorNode = mul(starColor, mul(brightness, disc))
   // Faint stars are 1px; bright stars fatten up, and shrink back as they fade past the limit.

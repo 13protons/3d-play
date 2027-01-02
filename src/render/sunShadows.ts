@@ -1,7 +1,7 @@
 import { DirectionalLight, Matrix4, Mesh, Sphere, Vector3 } from 'three'
 import type { DepthTexture, DirectionalLightShadow, Object3D } from 'three'
 import type { Node } from 'three/webgpu'
-import { shadow, texture, vec2 } from 'three/tsl'
+import { float, Fn, If, positionWorld, shadow, texture, uniform, vec2 } from 'three/tsl'
 import { RENDER_LAYERS } from './renderLayers'
 
 /**
@@ -32,7 +32,7 @@ function sunShadow(layer: number, texels: number) {
   // take one in the first frame, before any part has it.
   light.shadow.needsUpdate = true
   Object.assign(light.shadow, { filterNode: softEdge })
-  return { light, node: shadow(light) as unknown as Node<'float'> }
+  return { light, node: shadow(light) as unknown as Node<'float'>, middle: uniform(new Vector3()), radius: uniform(0) }
 }
 type SunShadow = ReturnType<typeof sunShadow>
 
@@ -44,13 +44,31 @@ export const padShadowMap = sunShadow(RENDER_LAYERS.padShadow, 2048)
 export const sunPastShadowMaps = craftShadowMap.node.mul(padShadowMap.node)
 
 /** Metres behind the craft or pad, along the light, where the pictures still give shadows. */
-const SHADOW_REACH = 500
+export const SHADOW_REACH = 500
+
+/** `shade` for the ground where the shadow of what a picture shows can fall, blurred by the sun's width, and 1 elsewhere, which is nearly everywhere. */
+export function whereShaded({ middle, radius }: SunShadow, sunDirection: Node<'vec3'>, sunAngularRadius: Node<'float'>, shade: () => Node<'float'>, farthest = Infinity): Node<'float'> {
+  return Fn(() => {
+    const sunlit = float(1).toVar()
+    const from = positionWorld.sub(middle).toVar()
+    const behind = from.dot(sunDirection).toVar()
+    const aside = from.sub(sunDirection.mul(behind)).length()
+    const inReach = aside.lessThan(behind.abs().mul(sunAngularRadius).add(radius).add(1))
+    If(farthest === Infinity ? inReach : inReach.and(behind.negate().lessThan(radius.add(farthest))), () => {
+      sunlit.assign(shade())
+    })
+    return sunlit
+  })() as unknown as Node<'float'>
+}
 
 /** Kept up to date by the sun's light, in the scene of the vehicle view. */
 export const towardSun = new Vector3(1, 0, 0)
 
 /** Takes the picture of everything within `radius` of `center` in every frame from now on. Call it every frame. */
-export function aimShadow({ light }: SunShadow, center: Vector3, radius: number): void {
+export function aimShadow(map: SunShadow, center: Vector3, radius: number): void {
+  const { light } = map
+  map.middle.value.copy(center)
+  map.radius.value = radius
   const { camera } = light.shadow
   light.position.copy(center).addScaledVector(towardSun, radius)
   light.target.position.copy(center)
@@ -94,12 +112,14 @@ export function stillShadow() {
       picture = null
       return
     }
+    map.middle.value.copy(center)
     picture ??= shadow.matrix.clone().multiply(drawnFrame)
     shadow.matrix.multiplyMatrices(picture, back)
   }
 }
 
-export function stopShadow({ light }: SunShadow): void {
+export function stopShadow({ light, radius }: SunShadow): void {
+  radius.value = -1e9
   light.shadow.intensity = 0
   light.shadow.autoUpdate = false
 }

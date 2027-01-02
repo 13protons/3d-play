@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   VEHICLE_SUN_LIGHT_MAX_INTENSITY,
+  canEclipse,
   distantBodyApparentScale,
   isSunOccluded,
   projectDistantSphere,
@@ -183,3 +184,12 @@ describe('sunCoverageFraction', () => {
   })
 })
 
+
+it('looks for an eclipse only while the other body can hide the sun from somewhere', () => {
+  const [earth, moon, far, sun] = [6.371e6, 1.737e6, 3.844e8, 0.00465]
+  const at = (degrees: number): [number, number, number] => [far * Math.cos(degrees * Math.PI / 180), far * Math.sin(degrees * Math.PI / 180), 0]
+  // From the limb the Moon looks up to 0.95 degrees aside, and both discs are half a degree wide.
+  for (const [degrees, possible] of [[0, true], [1.4, true], [1.6, false], [90, false], [180, false]] as const) {
+    expect(canEclipse(at(degrees), moon, { x: 1, y: 0, z: 0 }, sun, earth)).toBe(possible)
+  }
+})

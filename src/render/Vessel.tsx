@@ -12,7 +12,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Euler, Matrix4, Quaternion, Sprite } from 'three'
+import { Euler, Matrix4, Quaternion } from 'three'
 import type { Group, Mesh, Object3D } from 'three'
 import { useVehicleStore } from '../state/vehicle'
 import { useTrajectoriesStore } from '../state/trajectories'
@@ -148,7 +148,6 @@ export function Vessel({ vehicleId }: { vehicleId: string }) {
     const burning = [...flames.current].filter(([, { engine, mesh }]) => (mesh.visible = lit && engine.stage <= stage))
     heats.update(getSimTime(), controls, new Map(burning.map(([id]) => [id, controls.throttle])))
     for (const [id, { mesh, engine }] of burning) {
-      mesh.layers.set(RENDER_LAYERS.plume)
       burn(engine.flame, engine.module, controls.throttle, controls.pressureRatio ?? 0, burning.length === 1)
       // Swung about the craft's axes, as the engine pushes (see deflectDirection).
       const [gx, gy] = controls.gimbalAngles?.find(([swung]) => swung === id)?.[1] ?? [0, 0]
@@ -233,9 +232,6 @@ function normalize(v: Vec3): Vec3 {
 
 /** Made anew every frame, as models load late and swap with distance. */
 function prepare(object: Object3D, heat?: Heat) {
-  // Lamps are drawn with the flames.
-  if (object instanceof Sprite) return
-  if (object.userData.ownLayer) return
   object.layers.set(RENDER_LAYERS.vehicle)
   reflectSurroundings(object)
   heat = object.userData.heat ??= heat

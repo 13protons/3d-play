@@ -1,6 +1,6 @@
 import { DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, Vector3 } from 'three'
 import type { Node } from 'three/webgpu'
-import { attribute, cameraPosition, exp, float, mix, positionWorld, select, texture, uniform, vec2, vec3, vec4 } from 'three/tsl'
+import { attribute, cameraPosition, exp, float, Fn, If, mix, positionWorld, select, texture, uniform, vec2, vec3, vec4 } from 'three/tsl'
 import type { Vec3 } from '../sim/terrain/cube'
 import type { Relief } from './terrain/drawnTiles'
 
@@ -101,20 +101,24 @@ export function underWater(deep: Node<'vec3'>, bed: Node<'vec3'>, depth: Node<'f
   return deep.add(bed.mul(0.8).sub(deep).mul(vec3(exp(depth.mul(-0.6)), exp(depth.mul(-0.2)), exp(depth.mul(-0.17)))))
 }
 
+const fromEye = (turn: Relief['turn']) => vec4(positionWorld.sub(cameraPosition), 0).mul(uniform(turn)).xyz
+
 /** The slope of the waves at each point, in the scene, and the mean square slope of those too small to see there. */
-function wavesAt({ turn, water }: Relief) {
+function wavesAt({ turn, water }: Relief, nearStep: { x: Node<'vec3'>; y: Node<'vec3'> }) {
   const bodyToScene = uniform(turn)
-  const near = vec4(positionWorld.sub(cameraPosition), 0).mul(bodyToScene).xyz.toVar()
+  const near = fromEye(turn).toVar()
   // Laid flat on the side of a cube that the point is under.
   // shortcut: the waves do not meet along the cube's edges, blend the sides if anyone sails there.
   const side = attribute<'vec3'>('up', 'vec3').abs().toVar()
   const [onX, onY] = [side.x.greaterThan(side.y.max(side.z)), side.y.greaterThan(side.z)]
   const flat = (v: Node<'vec3'>) => select(onX, v.yz, select(onY, v.xz, v.xy))
+  // By hand, as this is only worked out where there is water, and a card compares neighbouring pixels to know.
+  const [nextX, nextY] = [flat(nearStep.x).toVar(), flat(nearStep.y).toVar()]
   const away = near.length().toVar()
   let slope: Node<'vec2'> = vec2(0)
   let unseen: Node<'float'> = float(0)
   WAVE_LAYERS.forEach(({ size, steepness }, layer) => {
-    const sample = texture(waveTexture(), flat(near.div(size).add(uniform(water.offsets[layer])))).toVar()
+    const sample = texture(waveTexture(), flat(near.div(size).add(uniform(water.offsets[layer])))).grad(nextX.div(size), nextY.div(size)).toVar()
     // From afar a pixel holds whole repeats, whose average is known, and their place is too large a number to look up.
     const seen = away.div(size).smoothstep(FADING[0], FADING[1]).oneMinus().toVar()
     slope = slope.add(sample.xy.mul(seen.mul(steepness)))
@@ -128,9 +132,24 @@ function wavesAt({ turn, water }: Relief) {
 /**
  * Adds the sky and the sun that water reflects to its own colour, `lit`.
  * The sun is spread over the slopes of waves too small to see, after Cox and Munk, so that one formula gives
- * sparkles nearby and the wide glint seen from orbit.
+ * sparkles nearby and the wide glint seen from orbit. Dry land skips it all.
  */
-export function reflectOnWater(lit: Node<'vec3'>, { water, depth, up, sunDirection, sunlight, sky, relief }: {
+export function reflectOnWater(lit: Node<'vec3'>, { relief, ...from }: Reflection): Node<'vec3'> {
+  return Fn(() => {
+    const seen = vec3(lit).toVar()
+    // Worked out before the branch, as what comes after it needs them too.
+    const [water, depth, sunlight, sky] = [from.water, from.depth, from.sunlight, from.sky].map((node) => node.toVar())
+    const up = from.up.toVar()
+    const near = relief && fromEye(relief.turn).toVar()
+    const nearStep = near && { x: near.dFdx().toVar(), y: near.dFdy().toVar() }
+    If(water.greaterThan(0), () => {
+      seen.assign(reflected(seen, { water, depth, up, sunDirection: from.sunDirection, sunlight, sky, relief }, nearStep))
+    })
+    return seen
+  })() as unknown as Node<'vec3'>
+}
+
+interface Reflection {
   /** How much of each point is water. */
   water: Node<'float'>
   depth: Node<'float'>
@@ -141,12 +160,14 @@ export function reflectOnWater(lit: Node<'vec3'>, { water, depth, up, sunDirecti
   /** How bright the sky is. */
   sky: Node<'float'>
   relief?: Relief
-}): Node<'vec3'> {
+}
+
+function reflected(lit: Node<'vec3'>, { water, depth, up, sunDirection, sunlight, sky, relief }: Reflection, nearStep?: Parameters<typeof wavesAt>[1]): Node<'vec3'> {
   const view = cameraPosition.sub(positionWorld).normalize().toVar()
   let slope: Node<'vec3'> = vec3(0)
   let rough: Node<'float'> = float(FINEST_RIPPLES + WAVE_LAYERS.reduce((sum, { steepness }) => sum + steepness ** 2, 0))
-  if (relief) {
-    const waves = wavesAt(relief)
+  if (relief && nearStep) {
+    const waves = wavesAt(relief, nearStep)
     const calm = mix(0.4, 1, depth.smoothstep(0, 6))
     const level = waves.slope.sub(up.mul(waves.slope.dot(up)))
     slope = level.mul(calm).toVar()
@@ -159,7 +180,7 @@ export function reflectOnWater(lit: Node<'vec3'>, { water, depth, up, sunDirecti
   const mirrored = facing.oneMinus().pow(5).mul(0.98).div(rough.pow(0.75).mul(22.7).add(1)).add(0.02)
   const upward = normal.mul(facing.mul(2)).sub(view).dot(up).saturate()
   // shortcut: two fixed colours for Earth's sky, read the atmosphere's own when sunsets should show in the water.
-  const reflected = mix(vec3(0.5, 0.63, 0.76), vec3(0.1, 0.22, 0.45), upward.sqrt()).mul(sky)
+  const skyLight = mix(vec3(0.5, 0.63, 0.76), vec3(0.1, 0.22, 0.45), upward.sqrt()).mul(sky)
 
   const half = view.add(sunDirection).normalize().toVar()
   const upright = half.dot(up).max(0.05).toVar()
@@ -171,5 +192,5 @@ export function reflectOnWater(lit: Node<'vec3'>, { water, depth, up, sunDirecti
   const mirroredSun = share.mul(mirror).div(upright.pow(4).mul(view.dot(up).max(0).add(0.4)).mul(4)).toVar()
   const glint = mirroredSun.mul(BRIGHTEST).div(mirroredSun.add(BRIGHTEST)).mul(sunlight).mul(height.smoothstep(-0.01, 0.03))
   const sun = mix(vec3(1, 0.5, 0.2), vec3(1, 0.96, 0.9), height.smoothstep(0, 0.3))
-  return mix(lit, reflected, mirrored.mul(water)).add(sun.mul(glint.mul(water)))
+  return mix(lit, skyLight, mirrored.mul(water)).add(sun.mul(glint.mul(water)))
 }

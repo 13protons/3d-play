@@ -1,7 +1,7 @@
-import { AdditiveBlending } from 'three'
-import { SpriteNodeMaterial } from 'three/webgpu'
+import { SpriteNodeMaterial, type Node } from 'three/webgpu'
 import { cameraPosition, float, fract, modelWorldMatrix, time, uniform, uv, vec3, vec4 } from 'three/tsl'
 import type { Vec3 } from '../sim/vehicle/mat3'
+import { glowing, OVER_HAZE } from './overHaze'
 import { RENDER_LAYERS } from './renderLayers'
 import { LAMP_COLOR, padLamps } from './padLamps'
 
@@ -12,13 +12,11 @@ const LEAST_WIDTH = 0.006
 
 /** A lamp as seen from outside: a bright core in a soft halo, `size` metres wide. It lights nothing. */
 function glow(color: readonly [number, number, number], size: number, strength: ReturnType<typeof float>) {
-  const material = new SpriteNodeMaterial({ transparent: true, blending: AdditiveBlending })
+  const material = new SpriteNodeMaterial({ ...OVER_HAZE })
   const fromMiddle = uv().sub(0.5).length().mul(2)
   const halo = fromMiddle.oneMinus().max(0).pow(3)
   const core = fromMiddle.smoothstep(0.08, 0.2).oneMinus()
-  material.colorNode = vec4(vec3(...color).mul(halo.add(core.mul(6))).mul(strength), 1)
-  // Where it writes its depth, flames behind the craft would show through, so not where it is black.
-  material.maskNode = halo.mul(strength).greaterThan(0.001)
+  material.colorNode = glowing(vec3(...color).mul(halo.add(core.mul(6))).mul(strength) as unknown as Node<'vec3'>)
   const distance = modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz.sub(cameraPosition).length()
   material.scaleNode = distance.mul(LEAST_WIDTH).max(size)
   return material
@@ -32,6 +30,5 @@ const MATERIALS = {
 }
 
 export function Glow({ kind, at }: { kind: keyof typeof MATERIALS; at: Vec3 }) {
-  // After the flames, as its depth would cut off those behind it.
-  return <sprite renderOrder={1} position={at} material={MATERIALS[kind]} layers={RENDER_LAYERS.plume} />
+  return <sprite position={at} material={MATERIALS[kind]} layers={RENDER_LAYERS.vehicle} />
 }

@@ -699,7 +699,7 @@ export function VehicleScene({ children }: { children?: ReactNode }) {
         frameloop='never'
         shadows='percentage'
         dpr={dpr}
-        gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
+        gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false, alpha: false })}
         onCreated={({ scene }) => { (scene as WebGPUScene).environmentNode = surroundings; }}
         style={{ width: '100%', height: '100%' }}
       >

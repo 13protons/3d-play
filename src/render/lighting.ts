@@ -206,3 +206,13 @@ export function airlessBrightness(sunCosine: number, viewCosine: number, elevati
   // Both are 0 where the ground is seen and lit edge on.
   return lifted / Math.max(lifted + view, 1e-4) + 0.5 * sun
 }
+
+/** Whether any place on a body of this radius can see the other body, `offset` from its middle, before the sun. */
+export function canEclipse(offset: readonly [number, number, number], radius: number, toSun: { x: number; y: number; z: number }, sunAngularRadius: number, bodyRadius: number): boolean {
+  const [x, y, z] = offset
+  const distance = Math.hypot(x, y, z)
+  if (distance <= bodyRadius + radius) return true
+  const apart = Math.acos(Math.min(1, Math.max(-1, (x * toSun.x + y * toSun.y + z * toSun.z) / distance)))
+  // A little early, as this is asked only now and then.
+  return apart < sunAngularRadius + Math.asin((bodyRadius + radius) / distance) + 0.001
+}

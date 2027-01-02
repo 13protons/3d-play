@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RenderPipeline as WebGPURenderPipeline } from 'three/webgpu'
-import { HalfFloatType, Layers } from 'three'
+import { HalfFloatType } from 'three'
 import type { Node, WebGPURenderer } from 'three/webgpu'
 import { float, pass, rtt, vec3, vec4 } from 'three/tsl'
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js'
@@ -13,7 +13,6 @@ import { buildGodRays, type GodRaysControls } from './godRays'
 import { sunScreenState } from './godRaysMath'
 import { sunCoverageFraction, type SunOccluder } from './lighting'
 import { buildAtmosphere } from './sky/atmosphere'
-import { RENDER_LAYERS } from './renderLayers'
 import { setSky } from './surroundings'
 
 /** God rays are a soft glow, so marching them at half resolution is enough. */
@@ -87,23 +86,11 @@ export function RenderPipeline({
     const scenePass = pass(scene, camera, { samples: 4 })
     const rawColor = scenePass.getTextureNode('output')
     const air = airBody ? buildAtmosphere(airBody, rawColor, scenePass.getTextureNode('depth')) : null
-    // Flames leave no depth in the scene pass, so the haze would treat them as distant sky.
-    const plumePass = air ? pass(scene, camera, { samples: 4 }) : null
-    let sceneColor = rawColor
-    if (air && plumePass) {
-      const layers = new Layers()
-      layers.set(RENDER_LAYERS.plume)
-      plumePass.setLayers(layers)
-      // Reversed depth: larger is nearer.
-      const inFront = plumePass.getTextureNode('depth').r.greaterThanEqual(scenePass.getTextureNode('depth').r)
-      const plume = plumePass.getTextureNode('output').rgb.mul(inFront.select(float(1), float(0)))
-      sceneColor = (air.node as typeof rawColor).add(vec4(plume, 0)) as unknown as typeof rawColor
-    }
+    const sceneColor = air ? (air.node as typeof rawColor) : rawColor
     // These nodes own GPU render targets that pipeline.dispose() does NOT free (it only disposes
     // the output quad material). Track them so the cleanup below releases them too.
     const disposables: Array<{ dispose: () => void }> = [scenePass]
     if (air) disposables.push(air)
-    if (plumePass) disposables.push(plumePass)
     let godRays: GodRaysControls | null = null
     let raysTexture: ReturnType<typeof rtt> | null = null
     let output = sceneColor as ReturnType<typeof sceneColor.add>
@@ -151,12 +138,6 @@ export function RenderPipeline({
     [pipeline, disposables],
   )
 
-  // With no air there is no flame pass, so the main pass draws them.
-  useEffect(() => {
-    if (air) camera.layers.disable(RENDER_LAYERS.plume)
-    else camera.layers.enable(RENDER_LAYERS.plume)
-  }, [air, camera])
-
   // For the craft, which only the flight view draws.
   useEffect(() => {
     if (!air) return
@@ -172,12 +153,21 @@ export function RenderPipeline({
   }, [raysTexture, size, dpr])
 
   useFrame(() => {
-    if (godRays) updateGodRaysUniforms(godRays, camera, size.width / size.height, godRaysOrigin)
+    if (godRays && raysTexture) {
+      const shone = godRays.intensity.value > 0
+      updateGodRaysUniforms(godRays, camera, size.width / size.height, godRaysOrigin)
+      drawWhile(raysTexture, shone || godRays.intensity.value > 0)
+    }
     air?.update(gl, camera)
     pipeline.render()
   }, 1)
 
   return null
+}
+
+/** With the sun out of view there are no rays to draw, once the last ones are wiped away. */
+function drawWhile(texture: { autoUpdate: boolean }, needed: boolean): void {
+  texture.autoUpdate = needed
 }
 
 const sunTint = /* scratch */ { color: null as null | string }

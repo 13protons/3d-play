@@ -3,10 +3,8 @@ export const RENDER_LAYERS = {
   terrainOverlay: 1,
   vehicle: 2,
   atmosphere: 3,
-  /** Glowing see-through things, drawn in their own pass and added after any haze. */
-  plume: 4,
   /** Stand-ins that only the launch pad's shadow picture sees. */
-  padShadow: 5,
+  padShadow: 4,
 } as const
 
 export const TERRAIN_RENDER_PASSES = [

@@ -1,10 +1,11 @@
 /** The cloud that stands around a craft near the speed of sound, where the air cools as it bends around a shoulder. */
-import { AdditiveBlending, DoubleSide } from 'three'
+import { DoubleSide } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import { cameraPosition, cos, modelWorldMatrix, mx_noise_float, select, sin, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import type { VehicleControlMeta } from '../state/trajectories'
 import type { PartRender } from '../sim/vehicle/parts'
+import { glowing, OVER_HAZE } from './overHaze'
 import type { Vec3 } from '../sim/vehicle/mat3'
 
 /** Share of the shell that is its cone; the rest is the flat back, where the shock ends the cloud. */
@@ -59,12 +60,9 @@ export function buildCone() {
   const grown = varying(s).smoothstep(0, 0.6).mul(varying(s).smoothstep(end, end.add(0.08)).oneMinus().max(varying(back).greaterThan(0).select(0.12, 0))).mul(varying(back).oneMinus())
   const cloud = grown.mul(facing.smoothstep(0, 0.9)).mul(wisps).mul(gusts).mul(u.density).max(0) as unknown as Node<'float'>
 
-  const material = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, side: DoubleSide })
-  // The flame pass compares this depth with the scene's.
-  material.depthWrite = true
-  material.maskNode = cloud.greaterThan(0.01)
+  const material = new MeshBasicNodeMaterial({ ...OVER_HAZE, side: DoubleSide, forceSinglePass: true })
   material.positionNode = place
-  material.colorNode = vec4(vec3(1, 1, 1).mul(cloud).mul(u.sunlight), 1)
+  material.colorNode = glowing(vec3(1, 1, 1).mul(cloud).mul(u.sunlight) as unknown as Node<'vec3'>)
   return {
     material,
     update(controls: VehicleControlMeta, sunlight: number): boolean {

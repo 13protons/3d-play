@@ -3,7 +3,6 @@ import { useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { TUBE } from './flame'
-import { RENDER_LAYERS } from './renderLayers'
 import { buildCone, shoulders } from './shockCone'
 import { sunlight } from './surroundings'
 
@@ -18,10 +17,9 @@ export function Vapor({ vehicleId, parts }: { vehicleId: string; parts: Paramete
     if (ref.current && controls) ref.current.visible = cone.update(controls, 0.01 + 0.7 * sunlight())
   })
   return (
-    <group ref={ref} userData={{ ownLayer: true }} visible={false}>
+    <group ref={ref} visible={false}>
       {places.map(({ z, radius }) => (
-        // Before the flames, which would otherwise show through the craft wherever a cloud is in front of it.
-        <mesh key={z} position={[0, 0, z]} scale={radius} geometry={TUBE} material={cone.material} layers={RENDER_LAYERS.plume} renderOrder={-1} frustumCulled={false} />
+        <mesh key={z} position={[0, 0, z]} scale={radius} geometry={TUBE} material={cone.material} frustumCulled={false} />
       ))}
     </group>
   )

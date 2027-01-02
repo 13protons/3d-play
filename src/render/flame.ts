@@ -1,8 +1,9 @@
-import { AdditiveBlending, BufferAttribute, CylinderGeometry, DoubleSide, Vector3 } from 'three'
+import { BufferAttribute, CylinderGeometry, DoubleSide, Vector3 } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import { cameraPosition, cos, float, mix, modelWorldMatrix, mx_noise_float, sin, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import type { EngineModule } from '../sim/vehicle/parts'
+import { glowing, OVER_HAZE } from './overHaze'
 import { exhaustOf } from './exhaust'
 
 /** In radii of the bell's mouth, at full throttle in thick air. */
@@ -61,11 +62,9 @@ export function buildFlame(mouth: number) {
   const hot = vec3(1, 0.72, 0.4)
   const light = uv().y.mul(RINGS).lessThan(1).select(hot.mul(3), edge.mul(body).add(hot.mul(core.add(diamond)).mul(facing.smoothstep(0, 0.5))))
 
-  const material = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, side: DoubleSide })
-  // The flame pass compares this depth with the scene's.
-  material.depthWrite = true
+  const material = new MeshBasicNodeMaterial({ ...OVER_HAZE, side: DoubleSide, forceSinglePass: true })
   material.positionNode = place
-  material.colorNode = vec4(light.mul(thin).mul(u.power).mul(0.5), 1)
+  material.colorNode = glowing(light.mul(thin).mul(u.power).mul(0.5) as unknown as Node<'vec3'>)
   return { material, u }
 }
 

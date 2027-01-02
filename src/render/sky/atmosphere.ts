@@ -226,12 +226,14 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
   var T = textureSampleLevel(tV, sV, vec2<f32>(0.5, aThetaToV(theta, h, ${VIEW_T_H}.0)), 0.0).rgb;
   if (theta < aThetaTop(h)) { L = vec3<f32>(0.0); T = vec3<f32>(1.0); }
   L *= exposure;
-  var color = scene.rgb;
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  // Flames and lamps, whose brightness is what alpha has over 1 (see overHaze.ts). The haze leaves them alone.
+  let glow = scene.rgb * clamp((scene.a - 1.0) / max(dot(scene.rgb, lum), 1e-5), 0.0, 1.0);
+  var color = scene.rgb - glow;
   if (depth <= 0.0) {
     // Only stars live here. The eye can't pick them out against a bright sky.
     color *= exp(-60.0 * dot(L, lum)) * select(1.0, 0.0, ground);
-    return vec4<f32>(color * T + L, scene.a);
+    return vec4<f32>(color * T + L + glow, 1.0);
   }
   let d = near * far / (near + depth * (far - near)) * rayLen * 0.001;
   let span = aSpan(h, mu, ground);
@@ -253,7 +255,7 @@ fn aComposite(scene: vec4<f32>, depth: f32, suv: vec2<f32>, right: vec3<f32>, ca
     // would draw the planet's horizon across it.
     color *= mix(tint, vec3<f32>(1.0), smoothstep(0.5 * A_H, A_H, hp));
   }
-  return vec4<f32>(color * T + L, scene.a);
+  return vec4<f32>(color * T + L + glow, 1.0);
 }`
 
 /** Texels of the sky view to one of its blurred copy, which the craft's dull surfaces reflect. */
