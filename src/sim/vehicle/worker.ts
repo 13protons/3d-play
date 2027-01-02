@@ -151,8 +151,8 @@ interface Craft {
 const crafts = new Map<string, Craft>()
 
 const MOST_DEBRIS = 4
-/** Metres. A stage is then less than a pixel. */
-const DEBRIS_RANGE = 30_000
+/** Metres. Enough to watch a stage come down on the map. */
+const DEBRIS_RANGE = 200_000
 let dropped = 0
 
 const clearanceOf = (craft: Craft) => (craft.structure?.groundClearance() ?? 0) + craft.perch
