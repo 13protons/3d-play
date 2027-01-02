@@ -17,6 +17,10 @@ import kit  # noqa: E402
 args = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 part = importlib.import_module(args[0])
+name = args[0].replace('_', '-')
 part.build()
-kit.finish(args[0].replace('_', '-'), part.LENGTH, part.RADIUS, int(args[1]) if len(args) > 1 else part.TEXTURE,
+full = kit.join('full')
+kit.light = True
+part.build()
+kit.finish(full, kit.join(name), part.LENGTH, part.RADIUS, int(args[1]) if len(args) > 1 else part.TEXTURE,
            args[2] if len(args) > 2 else os.path.join(here, '../../public/models/parts'))

@@ -2,7 +2,10 @@
 
 Parts are built in metres from their top (z = 0) down, and exported centred on their origin with their
 length along +Z, as the game expects. Every shape is laid out for texturing in metres as it is made, so
-all of a part gets the same sharpness."""
+all of a part gets the same sharpness.
+
+Every part is built twice: in full, and light. The game gets the light one, with the looks of the full one
+baked into its textures, so bolts, bellows, tubes and rounded edges cost it no triangles."""
 import json
 import math
 import os
@@ -13,9 +16,22 @@ from mathutils import Matrix, Vector
 
 TAU = 2 * math.pi
 _shapes = []
+light = False
 
 
 # --- Shapes
+
+def _sides(n):
+    """Sides of a round shape in the light model. Shapes that fit around each other must come out alike."""
+    if not light:
+        return n
+    return next(few for least, few in ((64, 48), (40, 20), (28, 14), (20, 10), (14, 8), (0, 6)) if n >= least)
+
+
+def every(step, points):
+    """Some points of a smooth curve in the light model, with both ends."""
+    return [*points[:-1:step], points[-1]] if light else points
+
 
 def _add(verts, faces, uvs, material, at):
     me = bpy.data.meshes.new(material)
@@ -45,6 +61,7 @@ def _grid(rows, lengths, widths, material, at, cuts, detail):
 
 def turned(profile, material, at=Matrix(), sides=48, cuts=1, detail=1):
     """Spins (radius, z) points about Z. Listed downwards they face out, upwards they face in."""
+    sides = _sides(sides)
     rows = [[(r * math.cos(TAU * k / sides), r * math.sin(TAU * k / sides), z) for k in range(sides)] for r, z in profile]
     lengths = [0]
     for a, b in zip(profile, profile[1:]):
@@ -54,12 +71,18 @@ def turned(profile, material, at=Matrix(), sides=48, cuts=1, detail=1):
 
 def ring(radius, z, thickness, material, height=None, at=Matrix(), sides=64, cuts=1):
     """A hoop around a turned shape, with softened edges."""
+    if light:
+        h = (height or thickness) / 2
+        rim = [(radius + thickness, z)] if thickness < .1 else [(radius + thickness, z + h * .6), (radius + thickness, z - h * .6)]
+        turned([(radius, z + h), *rim, (radius, z - h)], material, at, sides, cuts)
+        return
     h, t, c = (height or thickness) / 2, thickness, min(height or thickness, thickness) * .25
     turned([(radius, z + h), (radius + t - c, z + h), (radius + t, z + h - c), (radius + t, z - h + c),
             (radius + t - c, z - h), (radius, z - h)], material, at, sides, cuts)
 
 
 def torus(radius, thickness, material, at=Matrix(), sides=64, around=12, cuts=1):
+    around = 7 if light else around
     turned([(radius + thickness * math.cos(a), thickness * math.sin(a)) for a in
             (TAU * (.5 - i / around) for i in range(around + 1))], material, at, sides, cuts)
 
@@ -77,6 +100,7 @@ def rod(start, end, radius, material, sides=12):
 
 def pipe(points, radius, material, bend=None, sides=16, detail=1):
     """A tube through points, rounded at each corner."""
+    sides = _sides(sides)
     points = [Vector(p) for p in points]
     bend = bend or radius * 2.5
     path = [points[0]]
@@ -86,7 +110,7 @@ def pipe(points, radius, material, bend=None, sides=16, detail=1):
         if half > math.radians(89):
             continue
         back = min(bend / math.tan(half), (before - corner).length * .49, (after - corner).length * .49)
-        steps = max(2, math.ceil((math.pi - 2 * half) / math.radians(15)))
+        steps = max(2, math.ceil((math.pi - 2 * half) / math.radians(30 if light else 15)))
         # A parabola is as good as an arc to the eye.
         for i in range(steps + 1):
             t = i / steps
@@ -109,6 +133,20 @@ def pipe(points, radius, material, bend=None, sides=16, detail=1):
 def box(size, material, at=Matrix(), chamfer=.01):
     """A box about its centre with its upright and top edges cut."""
     x, y, z = (s / 2 for s in size)
+    if light:
+        half = Vector((x, y, z))
+        verts, faces, uvs = [], [], []
+        for axis in range(3):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            for side in (1, -1):
+                faces.append(tuple(range(len(verts), len(verts) + 4)))
+                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))[::side]:
+                    corner = Vector()
+                    corner[axis], corner[u], corner[v] = side * half[axis], a * half[u], b * half[v]
+                    verts.append(corner)
+                    uvs.append((a * half[u] + axis * 9 + side * 4, b * half[v]))
+        _add(verts, faces, uvs, material, at)
+        return
     c = chamfer
     outline = [(x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c), (-x + c, -y), (x - c, -y)]
     rows = [[(px * s, py * s, h) for px, py in outline] for s, h in
@@ -118,7 +156,10 @@ def box(size, material, at=Matrix(), chamfer=.01):
 
 
 def bolts(radius, z, count, size, material='steel', at=Matrix(), phase=0, flip=False):
-    """A circle of hexagon heads. Tapered a little, so that one look from above lays them out."""
+    """A circle of hexagon heads, drawn large enough to still show once they are texture. Tapered a little, so that one look from above lays them out."""
+    if light:
+        return
+    size *= 1.5
     height = size * (-.8 if flip else .8)
     for n in range(count):
         a = TAU * (n + phase) / count
@@ -139,7 +180,7 @@ def flange(at, radius, material='steel', thickness=.025, width=.035, count=10, b
     bolts(radius + width * .55, -thickness / 2, count, bolt, 'steel', at, flip=True)
 
 
-def bellows(start, end, radius, material='steel', folds=6, depth=.018):
+def bellows(start, end, radius, material='steel', folds=4, depth=.022):
     length = math.dist(start, end)
     turned([(radius + depth * (i % 2), -length * i / (folds * 2)) for i in range(folds * 2 + 1)], material, along(start, end), 32)
 
@@ -310,34 +351,74 @@ def use_gpu(scene):
         pass  # Not a Mac: the processor gives the same picture, later.
 
 
-def finish(name, length, radius, texture, folder):
-    """Joins the shapes, bakes their materials into one set of textures, and writes the model and its size."""
-    scene = bpy.context.scene
-    use_gpu(scene)
-    scene.world = bpy.data.worlds.new('world')
+def join(name):
+    """Makes one object of all shapes so far."""
     bpy.ops.object.select_all(action='DESELECT')
     for ob in _shapes:
         ob.select_set(True)
     ob = bpy.context.view_layer.objects.active = _shapes[0]
     bpy.ops.object.join()
+    _shapes.clear()
     ob.name = ob.data.name = name
-    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(32))
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(50 if light else 32))
+    return ob
+
+
+def _ripples(ob, texture):
+    """The fine relief of the materials, baked from the light model itself: it gets lost on the way from another."""
+    image = bpy.data.images.new('ripples', texture, texture, float_buffer=True)
+    image.colorspace_settings.name = 'Non-Color'
+    for slot in ob.data.materials:
+        node = slot.node_tree.nodes.new('ShaderNodeTexImage')
+        node.image = image
+        slot.node_tree.nodes.active = node
+    bpy.data.objects['full'].hide_render = True
+    bpy.context.scene.cycles.samples = 16
+    bpy.ops.object.bake(type='NORMAL', margin=6)
+    bpy.data.objects['full'].hide_render = False
+    for slot in ob.data.materials:
+        slot.node_tree.nodes.remove(slot.node_tree.nodes.active)
+    pixels = np.empty(texture * texture * 4, np.float32)
+    image.pixels.foreach_get(pixels)
+    return pixels.reshape(-1, 4)[:, :3] * 2 - 1
+
+
+def _laid_over(base, detail):
+    """Turns each detail normal along with the base normal under it (reoriented normal mapping)."""
+    t = base + (0, 0, 1)
+    u = detail * (-1, -1, 1)
+    both = t * (t * u).sum(1, keepdims=True) / np.maximum(t[:, 2:], 1e-3) - u
+    return both / np.maximum(np.linalg.norm(both, axis=1, keepdims=True), 1e-6)
+
+
+def finish(full, ob, length, radius, texture, folder):
+    """Bakes the looks of the full model into one set of textures for the light one, and writes that and its size."""
+    name = ob.name
+    scene = bpy.context.scene
+    use_gpu(scene)
+    scene.world = bpy.data.worlds.new('world')
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', margin_method='FRACTION', margin=3 / texture, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
+    ripples = _ripples(ob, texture)
+    # It only says where to look, and must not shade what it takes the looks of.
+    for ray in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter', 'shadow'):
+        setattr(ob, f'visible_{ray}', False)
+    full.select_set(True)
+    blank = bpy.data.materials.new('blank')
+    blank.use_nodes = True
+    target = blank.node_tree.nodes.new('ShaderNodeTexImage')
+    blank.node_tree.nodes.active = target
+    ob.data.materials.clear()
+    ob.data.materials.append(blank)
+    ob.data.polygons.foreach_set('material_index', [0] * len(ob.data.polygons))
 
     images = _images(texture)
-    targets = []
-    for slot in ob.data.materials:
-        node = slot.node_tree.nodes.new('ShaderNodeTexImage')
-        slot.node_tree.nodes.active = node
-        targets.append(node)
     for kind, bake, samples in (('color', 'EMIT', 16), ('surface', 'EMIT', 8), ('normal', 'NORMAL', 16), ('shade', 'AO', 128)):
-        for node in targets:
-            node.image = images[kind]
-        for slot in ob.data.materials:
+        target.image = images[kind]
+        for slot in full.data.materials:
             out, shader, glow, color, surface = BAKES[slot.name]
             links = slot.node_tree.links
             if bake == 'EMIT':
@@ -349,15 +430,24 @@ def finish(name, length, radius, texture, folder):
                 links.new(glow.outputs[0], out.inputs[0])
             else:
                 links.new(shader.outputs[0], out.inputs[0])
+                for link in shader.inputs['Normal'].links:
+                    links.remove(link)  # That is in the ripples.
         scene.cycles.samples = samples
-        bpy.ops.object.bake(type=bake, margin=6)
+        bpy.ops.object.bake(type=bake, margin=6, use_selected_to_active=True, cage_extrusion=.03, max_ray_distance=.07)
     # One picture holds shade, roughness and metal, as glTF wants it.
     pixels = {k: np.empty(texture * texture * 4, np.float32) for k in ('surface', 'shade')}
     for k, v in pixels.items():
         images[k].pixels.foreach_get(v)
     pixels['surface'][0::4] = pixels['shade'][0::4]
     images['surface'].pixels.foreach_set(pixels['surface'])
+    shape = np.empty(texture * texture * 4, np.float32)
+    images['normal'].pixels.foreach_get(shape)
+    shape = shape.reshape(-1, 4)
+    shape[:, :3] = _laid_over(shape[:, :3] * 2 - 1, ripples) / 2 + .5
+    images['normal'].pixels.foreach_set(shape.ravel())
     for k in ('color', 'normal', 'surface'):
+        if k != 'normal':
+            images[k].scale(texture // 2, texture // 2)  # Only the normals need it all.
         images[k].pack()
 
     final = bpy.data.materials.new(name)
@@ -384,7 +474,6 @@ def finish(name, length, radius, texture, folder):
     links.new(split.outputs[0], extra.inputs[0])
     ob.data.materials.clear()
     ob.data.materials.append(final)
-    ob.data.polygons.foreach_set('material_index', [0] * len(ob.data.polygons))
 
     low, high = (f(v.co.z for v in ob.data.vertices) for f in (min, max))
     wide = max(math.hypot(v.co.x, v.co.y) for v in ob.data.vertices)
@@ -392,6 +481,7 @@ def finish(name, length, radius, texture, folder):
     ob.data.transform(Matrix.Translation((0, 0, length / 2)))
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f'{name}.glb')
+    bpy.data.objects.remove(full)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=False, export_image_format='WEBP', export_image_quality=88)
     with open(os.path.join(folder, f'{name}.params.json'), 'w') as f:
         f.write(json.dumps({'radius': radius, 'length': length}, indent=2) + '\n')

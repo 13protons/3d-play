@@ -3,7 +3,7 @@
 At 40 bar that thrust takes a throat 0.58 m wide; opened ten times in area, the bell ends 1.9 m wide."""
 import math
 
-from kit import (TAU, Matrix, Vector, along, bellows, bolts, box, flange, material, pipe, ring, rod, torus, turned,
+from kit import (TAU, Matrix, Vector, along, bellows, bolts, box, every, flange, material, pipe, ring, rod, torus, turned,
                  worn_metal)
 
 LENGTH, RADIUS, TEXTURE = 4.2, 1.5, 2048
@@ -96,8 +96,9 @@ def chamber():
     ring(.38, -1.255, .13, 'steel', .05)
     bolts(.475, -1.175, 36, .016)
     bolts(.475, -1.28, 36, .016, flip=True)
-    turned(WALL + [(EXIT + .012, EXIT_Z + .012), (EXIT + .012, EXIT_Z), (EXIT - .012, EXIT_Z)], 'tubes', sides=128, cuts=2)
-    turned([(r - .012, z) for r, z in reversed(WALL)] + [(.002, CHAMBER_Z)], 'sooty_tubes', sides=96, cuts=2, detail=.6)
+    wall = every(2, WALL[:12]) + every(5, WALL[12:])  # Close rows at the waist, where the hoops would sink in.
+    turned(wall + [(EXIT + .012, EXIT_Z + .012), (EXIT + .012, EXIT_Z), (EXIT - .012, EXIT_Z)], 'tubes', sides=128, cuts=2)
+    turned([(r - .012, z) for r, z in reversed(wall)] + [(.002, CHAMBER_Z)], 'sooty_tubes', sides=96, cuts=2, detail=.6)
     # Fuel goes in here, down the tubes, round the rim and back up.
     torus(CHAMBER + .06, .075, 'steel', Matrix.Translation((0, 0, -1.37)), around=14)
     torus(EXIT + .005, .034, 'hot_steel', Matrix.Translation((0, 0, EXIT_Z + .036)), 128, 10, cuts=2)
