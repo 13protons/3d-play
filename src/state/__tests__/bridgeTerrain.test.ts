@@ -8,9 +8,9 @@ import { fromBodyFixed, toBodyFixed } from '../../sim/terrain/bodyFrame'
 import { HeldGround } from '../../sim/terrain/contact'
 import { faceToDirection, tileAt, tileKey } from '../../sim/terrain/cube'
 import type { Ground } from '../../sim/terrain/ground'
-import type { TerrainReply, TerrainRequest, TerrainTile } from '../../sim/terrain/messages'
+import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile } from '../../sim/terrain/messages'
 import { TerrainServer } from '../../sim/terrain/server'
-import { heightAt } from '../../sim/terrain/tile'
+import { heightAt, tilePoint } from '../../sim/terrain/tile'
 import type { TrajectoryCurve } from '../../sim/types'
 import { forgetFarGround } from '../../sim/vehicle/terrainContact'
 import { pauseSim, resumeSim, startSimWithScenario, stepSim, stopSim } from '../bridge'
@@ -706,6 +706,35 @@ describe('with two craft', () => {
     }
     await until(() => Math.abs(height() - GROUND) < 1)
   })
+
+  it.each(['craft', 'another'])('the ground of %s is built first while the player flies it', async (player) => {
+    await started({ height: GROUND + 7, across: 1681, another: true })
+    useTrajectoriesStore.setState({ playerVehicleId: player })
+    await pass(1000)
+    const last = Object.fromEntries(sent('terrain', 'interest').map(({ interest }) => {
+      const { id, last } = interest as TerrainInterest
+      return [id, last]
+    }))
+    expect(last).toEqual({ 'contact:craft': player !== 'craft', 'contact:another': player !== 'another' })
+  })
+})
+
+it('the terrain server builds the ground of the player, then the view, then that of other craft', async () => {
+  const ups: Record<string, Vec3> = { other: [1, 0, 0], view: [0, 1, 0], player: [0, 0, 1] }
+  const finest: string[] = []
+  const server = new TerrainServer(async (path) => new Uint8Array(readFileSync(`public${path}`)).buffer, (reply) => {
+    if (reply.type !== 'tile' || reply.tile.id.lod < 16) return
+    const [x, y] = tilePoint(reply.tile.id, 0, 0)
+    finest.push(x > 0.9 ? 'other' : y > 0.9 ? 'view' : 'player')
+  })
+  for (const [id, up] of Object.entries(ups)) {
+    server.receive({ type: 'interest', interest: {
+      id, revision: 1, bodyId: 'moon', eye: up.map((value) => value * (RADIUS + GROUND)) as Vec3, path: [],
+      maxErrorRadians: 0.1, finestWithin: 60, maxTiles: 400, cullBeyondHorizon: id === 'view', last: id === 'other',
+    } })
+  }
+  while (await server.step());
+  expect(finest.filter((id, i) => id !== finest[i - 1])).toEqual(['player', 'view', 'other'])
 })
 
 describe('the ground asked for', () => {

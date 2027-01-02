@@ -172,8 +172,8 @@ export class TerrainServer {
   }
 
   private buildNext(): boolean {
-    const contactFirst = [...this.wants.values()].sort((a, b) => Number(a.interest.cullBeyondHorizon) - Number(b.interest.cullBeyondHorizon))
-    for (const want of contactFirst) {
+    const rank = ({ interest }: Want) => interest.last ? 2 : Number(interest.cullBeyondHorizon)
+    for (const want of [...this.wants.values()].sort((a, b) => rank(a) - rank(b))) {
       const body = this.bodies.get(want.interest.bodyId)
       const ground = body?.ground
       if (!ground) continue

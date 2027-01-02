@@ -183,8 +183,8 @@ export async function startingGround(craftId: string, bodyId: string, position: 
   }
 }
 
-/** Asks for the ground a craft may reach, none while it is not known where that is, and gives what has come since the last call, for the vehicle worker. */
-export function lookAhead(craftId: string, craft: Craft | null): TerrainTile[] {
+/** Asks for the ground a craft may reach, none while it is not known where that is, and gives what has come since the last call, for the vehicle worker. The server builds that of other craft than the player's last. */
+export function lookAhead(craftId: string, craft: Craft | null, isPlayer = true): TerrainTile[] {
   const body = craft && bodies.get(craft.bodyId)
   if (!body) {
     cancelGround(interestOf(craftId))
@@ -196,7 +196,7 @@ export function lookAhead(craftId: string, craft: Craft | null): TerrainTile[] {
   want(craftId, body, eye, !flying ? [] : predictPath({
     position, velocity, acceleration, gm: body.gm, spin: body.spin, time,
     seconds: ASK_SECONDS, steps: ASK_STEPS, stopRadius: body.radius + body.lowest,
-  }), craft.clearance)
+  }), craft.clearance, !isPlayer)
   return takeNew(craftId, body, eye)
 }
 
@@ -284,13 +284,13 @@ export function closeContact(): void {
   contacts.clear()
 }
 
-function want(craftId: string, body: ContactBody, eye: Vec3, path: TerrainInterest['path'], clearance: number): void {
+function want(craftId: string, body: ContactBody, eye: Vec3, path: TerrainInterest['path'], clearance: number, last = false): void {
   terrain().want({
     id: interestOf(craftId), bodyId: body.id, eye, path,
     // `HeldGround.ready` wants ground below the craft, a quarter of its clearance to the side, and the tile past a corner.
     // Where coarse tiles meet, the way down to the finest alone takes 264 tiles.
     // shortcut: 400 did for parked craft up to 300 m high at their centre, at corners too; ask for more once any is taller
-    maxErrorRadians: 0.1, finestWithin: Math.max(60, 40 + 1.1 * clearance), maxTiles: 400, cullBeyondHorizon: false,
+    maxErrorRadians: 0.1, finestWithin: Math.max(60, 40 + 1.1 * clearance), maxTiles: 400, cullBeyondHorizon: false, last,
   })
 }
 

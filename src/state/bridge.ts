@@ -529,9 +529,10 @@ export async function startSimWithScenario(scenario: {
     // Flush input commands (warp changes)
     flushCommands()
     const late = lateBodyGround()
+    const player = playerCraft()
     for (const craft of flown.values()) {
       craft.now = craftNow(craft)
-      const tiles = lookAhead(craft.id, craft.now)
+      const tiles = lookAhead(craft.id, craft.now, craft === player)
       if (late.length > 0 || tiles.length > 0) vehicleWorker?.postMessage({ type: 'ground', id: craft.id, tiles, bodyGround: late })
     }
     if (paused) {
