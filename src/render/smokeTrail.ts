@@ -171,9 +171,11 @@ export function buildSmoke() {
     const age = now.sub(from.w).max(0)
     // What slows in proportion to its distance has gone as the root of the time.
     const speed = roll.xyz.length().max(1e-3)
-    const place = world(from.xyz.add(roll.xyz.div(speed).mul(age.mul(speed).mul(2).add(25).sqrt().sub(5))))
-    const grown = age.mul(0.6).add(0.4).min(1).mul(age.sqrt().mul(0.15).add(1))
-    return puff(place, roll.w.mul(grown) as unknown as Float, age, age.mul(4).min(1).mul(2.5).div(grown), instanceIndex.add(7))
+    const rolled = age.mul(speed).mul(2).add(25).sqrt().sub(5)
+    const place = world(from.xyz.add(roll.xyz.div(speed).mul(rolled)))
+    // It takes in air as it goes, so it widens with its way and thins as much.
+    const wide = roll.w.mul(age.mul(0.6).add(0.4).min(1)).add(rolled.mul(0.16))
+    return puff(place, wide as unknown as Float, age, age.mul(4).min(1).mul(3).mul(roll.w).div(wide).min(2.5), instanceIndex.add(7))
   })()
 
   let first: Triple | null = null
