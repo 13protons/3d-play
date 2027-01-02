@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WARP_RATES } from '../../sim/warp'
-import { noteRate, soundFor } from '../interfaceSounds'
+import { motorRate, soundFor } from '../interfaceSounds'
 
 interface Fake {
   tag: string
@@ -20,9 +20,9 @@ function element({ tag, attributes = {}, parent }: Fake): Element {
 }
 const at = (tag: string, attributes?: Record<string, string>, parent?: Fake) => soundFor(element({ tag, attributes, parent }))
 
-describe('noteRate', () => {
+describe('motorRate', () => {
   it('rises with every speed, by less than an octave in all', () => {
-    const rates = WARP_RATES.map((_, i) => noteRate(i))
+    const rates = WARP_RATES.map((_, i) => motorRate(i))
     expect(rates).toEqual([...new Set(rates)].sort((a, b) => a - b))
     expect(rates.at(-1)! / rates[0]).toBeLessThan(2)
   })

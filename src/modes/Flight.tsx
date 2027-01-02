@@ -10,8 +10,8 @@ import { useInputStore } from '../state/input'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { useModeStore } from '../state/mode'
 import { pauseSim, resumeSim, stopSim } from '../state/bridge'
-import { nextWarpRate, prevWarpRate, WARP_RATES } from '../sim/warp'
-import { playInterface } from '../ui/interfaceSounds'
+import { nextWarpRate, prevWarpRate } from '../sim/warp'
+import { playInterface, playTimeSpeed } from '../ui/interfaceSounds'
 import {
   adjustThrottle,
   reactionWheelTorqueForKeys,
@@ -176,15 +176,15 @@ export function Flight() {
       dropButtonFocus(document.activeElement as HTMLElement | null)
     }
     // By the rate itself, as the game also slows time on its own. A reset between flights is no change of speed.
-    const stopWarpNotes = useTrajectoriesStore.subscribe((now, before) => {
-      if (now.warpRate !== before.warpRate && now.vehicles === before.vehicles) playInterface('note', WARP_RATES.indexOf(now.warpRate as (typeof WARP_RATES)[number]))
+    const stopWarpSounds = useTrajectoriesStore.subscribe((now, before) => {
+      if (now.warpRate !== before.warpRate && now.vehicles === before.vehicles) playTimeSpeed(now.warpRate, before.warpRate)
     })
     window.addEventListener('mouseup', handleMouseUp)
     window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('keyup', handleKeyUp)
     window.addEventListener('blur', releaseHeldControls)
     return () => {
-      stopWarpNotes()
+      stopWarpSounds()
       window.removeEventListener('mouseup', handleMouseUp)
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)

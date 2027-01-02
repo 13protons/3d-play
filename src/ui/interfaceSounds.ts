@@ -1,4 +1,5 @@
 import { audio } from '../audio/service'
+import { WARP_RATES } from '../sim/warp'
 
 const SOUNDS = {
   press: ['click-1', 'click-2', 'click-3', 'click-4'],
@@ -6,7 +7,8 @@ const SOUNDS = {
   off: ['switch-off'],
   confirm: ['confirm'],
   denied: ['denied'],
-  note: ['note'],
+  faster: ['time-faster'],
+  slower: ['time-slower'],
 } as const
 export type InterfaceSound = keyof typeof SOUNDS
 
@@ -14,8 +16,8 @@ const LOUDNESS = 0.5
 /** The step that plays as recorded, so that steps either side of it are stretched least. */
 const RECORDED_STEP = 3
 
-/** How fast to play the recorded note for a step. Semitones, as wider steps make a tune of it. */
-export const noteRate = (step: number) => 2 ** ((step - RECORDED_STEP) / 12)
+/** How fast to play the motor for a time speed. Semitones, as wider steps make a tune of it. */
+export const motorRate = (step: number) => 2 ** ((step - RECORDED_STEP) / 12)
 
 /**
  * The sound for a click, or null for silence. Any element can choose with
@@ -33,11 +35,16 @@ export function soundFor(target: Element): InterfaceSound | null {
 
 let started = false
 
-/** Does nothing until `startInterfaceSounds`. `step` raises the note. */
-export function playInterface(sound: InterfaceSound, step = 0) {
+/** Does nothing until `startInterfaceSounds`. */
+export function playInterface(sound: InterfaceSound, rate = 0.96 + 0.08 * Math.random()) {
   if (!started) return
   const files = SOUNDS[sound]
-  audio().press(files[Math.floor(Math.random() * files.length)], LOUDNESS, sound === 'note' ? noteRate(step) : 0.96 + 0.08 * Math.random())
+  audio().press(files[Math.floor(Math.random() * files.length)], LOUDNESS, rate)
+}
+
+/** The motor that marks a change of time speed, higher the faster time runs. */
+export function playTimeSpeed(rate: number, before: number) {
+  playInterface(rate > before ? 'faster' : 'slower', motorRate(WARP_RATES.findIndex((one) => one === rate)))
 }
 
 /** Gives every button in the app its sound. */

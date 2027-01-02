@@ -12,7 +12,7 @@ import { crash, separate, type SoundPart } from '../audio/breakup'
 import { CraftSound } from '../audio/craftSound'
 import { creditsPath } from '../appRoutes'
 import { WARP_RATES } from '../sim/warp'
-import { playInterface, type InterfaceSound } from '../ui/interfaceSounds'
+import { playInterface, playTimeSpeed, type InterfaceSound } from '../ui/interfaceSounds'
 import { airAt, airRush, SOUND_SPEED } from '../audio/hearing'
 
 const ENGINES = { 'Artemis II, at the pad': 'engine-near-artemis', 'Space Shuttle': 'engine-near-shuttle' }
@@ -375,6 +375,7 @@ const PIECES = [
 ]
 
 export function AudioSpikePage() {
+  const timeSpeed = useRef(1)
   const [flight] = useState(() => new Flight())
   const readout = useRef<HTMLDivElement>(null)
   const guiHost = useRef<HTMLDivElement>(null)
@@ -567,10 +568,10 @@ export function AudioSpikePage() {
                 <button key={name} style={button} onClick={() => playInterface(sound)}>{name}</button>
               ))}
             </div>
-            <strong>Time speed, a note each</strong>
+            <strong>Time speed, up or down from the last one</strong>
             <div style={row}>
-              {WARP_RATES.map((rate, i) => (
-                <button key={rate} style={button} onClick={() => playInterface('note', i)}>{rate}x</button>
+              {WARP_RATES.map((rate) => (
+                <button key={rate} style={button} onClick={() => { playTimeSpeed(rate, timeSpeed.current); timeSpeed.current = rate }}>{rate}x</button>
               ))}
             </div>
             <strong>Place a sound in the world</strong>
