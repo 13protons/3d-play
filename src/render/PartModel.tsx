@@ -1,7 +1,7 @@
 /** How a part looks, for the flight and for the workshop. */
 import { Suspense, useMemo } from 'react'
 import { Detailed, useGLTF } from '@react-three/drei'
-import { BackSide, Mesh } from 'three'
+import { DoubleSide, FrontSide, Mesh } from 'three'
 import type { Material } from 'three'
 import type { PartRender } from '../sim/vehicle/parts'
 import { PartMeshBoundary } from './PartMeshBoundary'
@@ -45,8 +45,9 @@ function BakedPartMesh({ meshId }: { meshId: string }) {
     const clone = scene.clone(true)
     clone.traverse((child) => {
       child.castShadow = child.receiveShadow = true
-      // By the side away from the sun, as one-sided ones do already, so that the lit side doesn't shade itself in stripes.
-      if (child instanceof Mesh) (child.material as Material).shadowSide = BackSide
+      // One-sided meshes cast by the side away from the sun, so that the lit side doesn't shade itself in stripes. The
+      // two-sided ones, all engine bells, have their faces turned inward: for them that is the front.
+      if (child instanceof Mesh && (child.material as Material).side === DoubleSide) (child.material as Material).shadowSide = FrontSide
     })
     return clone
   }, [scene])

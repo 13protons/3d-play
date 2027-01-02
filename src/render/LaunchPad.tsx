@@ -23,8 +23,14 @@ export function LaunchPad({ body, up }: { body: BodyMeta; up: Vector3 }) {
   const groupRef = useRef<LOD>(null)
   const middle = useMemo(() => new Vector3(), [])
   const aim = useMemo(() => stillShadow(), [])
+  const level = useRef(0)
   useFrame(() => {
     if (!groupRef.current) return
+    if (groupRef.current.getCurrentLevel() !== level.current) {
+      level.current = groupRef.current.getCurrentLevel()
+      // The picture is of the other model.
+      padShadowMap.light.shadow.needsUpdate = true
+    }
     middle.setFromMatrixPosition(groupRef.current.matrixWorld)
     if (middle.length() < SHADOW_SEEN_WITHIN) aim(padShadowMap, middle.addScaledVector(up, CASTERS.height), CASTERS.radius, groupRef.current.matrixWorld)
     else stopShadow(padShadowMap)
