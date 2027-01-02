@@ -50,7 +50,7 @@ const jetOf = (thrust: number, air: number) => 3.7 * Math.sqrt(thrust / (1.2 * M
  * How much of the smoke, 0 to 1, rolls away over the ground. The jet carries it along until it is no faster than the
  * craft leaves it behind. Where the ground is nearer than that, it turns aside there.
  */
-export const shareRolling = (jet: number, distance: number, speed: number) => Math.max(0, 1 - (Math.max(0, distance) * speed) / jet)
+export const shareRolling = (jet: number, distance: number, speed: number) => distance < Infinity ? Math.max(0, 1 - (Math.max(0, distance) * speed) / jet) : 0
 
 /** Seconds back in time at which the craft's speed is taken. */
 const MOMENT = 0.002
@@ -262,8 +262,12 @@ export function buildSmoke() {
   /** Ends the column where the engine stopped. */
   function finish(): void {
     if (!smoking) return
-    ;(points.image.data as Float32Array)[(laid % POINTS) * 8 + 5] = 0
+    const head = (laid % POINTS) * 8
+    const data = points.image.data as Float32Array
+    data[head + 5] = 0
     points.needsUpdate = true
+    // So far on that the next smoke, which fades in at its end, leaves this alone.
+    metres = data[head + 4] + 500
     laid++
     smoking = false
   }
@@ -305,7 +309,7 @@ export function buildSmoke() {
       before = { at, speed }
       lastSmoke = time
       // One long frame leaves as much as many short ones.
-      const steps = Math.min(600, Math.ceil(passed * 30)) || 1
+      const steps = Math.max(first ? 0 : 1, Math.min(600, Math.ceil(passed * 30)))
       const jet = jetOf(thrust, air)
       const size = Math.sqrt(thrust / USUAL_THRUST)
       const blows = new Vector3(...toBodyFixed(way.toArray(), body, time))

@@ -99,3 +99,19 @@ it('keeps the first smoke on the ground for over a minute of hovering', () => {
   expect(moments[0]).toBeLessThan(0.1)
   expect(Math.max(...moments)).toBeGreaterThan(74)
 })
+
+it('stays as it is while paused, also with the jet blowing up, and a relit engine leaves the old smoke alone', () => {
+  const smoke = buildSmoke()
+  const data = smoke.points.image.data as Float32Array
+  const rising = { ...jet, way: jet.way.clone().negate() }
+  let t = 10
+  for (; t < 14; t += 1 / 30) smoke.update(body, t, climb(100), nozzle, rising)
+  const before = data.slice()
+  for (let i = 0; i < 3; i++) smoke.update(body, t - 1 / 30, climb(100), nozzle, rising)
+  expect(data).toEqual(before)
+  expect(data.some(Number.isNaN)).toBe(false)
+  const old = Math.max(...data.filter((_, i) => i % 8 === 4))
+  smoke.update(body, t, climb(100), null, rising)
+  for (const later of [2, 2.05]) smoke.update(body, t + later, climb(100), nozzle, rising)
+  expect(Math.max(...data.filter((_, i) => i % 8 === 4))).toBeGreaterThan(old + 400)
+})

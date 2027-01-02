@@ -78,13 +78,13 @@ function columnOf(way: Node<'vec3'>, height: Node<'float'>): Node<'float'> {
   return aside.oneMinus().mul(0.5).sqrt().mul(SKY_W - 1).add(0.5).div(SKY_W) as unknown as Node<'float'>
 }
 
-/** How much of a star can be seen in a direction: the eye can't pick it out against a bright sky, and the ground hides it. */
+/** How much of a star can be seen in a direction: the eye can't pick it out against a bright sky. */
 export function starlight(way: Node<'vec3'>): Node<'float'> {
   const height = way.dot(up).clamp(-1, 1).toVar() as unknown as Node<'float'>
   const angle = height.acos().toVar() as unknown as Node<'float'>
   const inAir = angle.greaterThan(airTop).select(1, 0)
   const bright = luminance(vec3((sky.sample(vec2(columnOf(way, height), rowOf(angle))) as TextureNode).level(float(0)))).mul(EXPOSURE).mul(inAir)
-  return bright.mul(-60).exp().mul(angle.greaterThan(horizon).select(0, 1)) as unknown as Node<'float'>
+  return bright.mul(-60).exp() as unknown as Node<'float'>
 }
 
 class SurroundingsNode extends Node<'vec3'> {
