@@ -35,6 +35,7 @@ import { BodyMaterial } from './BodyMaterial';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
 import { SINGLE_BODY } from './craftShadow';
+import { aimShadow, BESIDE, castersRadius, craftShadowMap, sunPastShadowMaps, towardSun } from './sunShadows';
 import { cameraUpLerpAlpha, turnCameraUp, surfaceCameraPosition } from './cameraSmoothing';
 import { orbitOverGround } from './cameraClamp';
 import { toBodyFixed } from '../sim/terrain/bodyFrame';
@@ -253,15 +254,19 @@ function VehicleBody({
 // slow enough not to pop in a single frame.
 const SUN_LIGHT_EASE_RATE = 6;
 
+const ORIGIN = new Vector3();
+
+// Lights are on all layers, those of the shadow passes too: what one pass lacks, the materials first drawn after it lack for good.
 function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; visibleBodyIds: string[] }) {
   const lightRef = useRef<DirectionalLight>(null);
+  const scene = useThree((s) => s.scene);
 
   useFrame((_, delta) => {
     if (useModeStore.getState().activeView !== 'vehicle') return;
 
     const light = lightRef.current;
     if (!light) return;
-    enableRenderableLayers(light.layers);
+    light.layers.enableAll();
 
     const store = useTrajectoriesStore.getState();
     const { curves, bodies } = store;
@@ -293,6 +298,8 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     );
     const lightPosition = vehicleSceneSunLightPosition(vehiclePos, sunPos, SUN_RENDER_DISTANCE);
     light.position.set(...lightPosition);
+    towardSun.copy(light.position).normalize();
+    aimShadow(craftShadowMap, ORIGIN, castersRadius(scene));
     // Ease toward the coverage target so shadow entry/exit sweeps instead of
     // popping; partial eclipse phases dim the world proportionally.
     const target = vehicleSceneSunLightIntensity(sunCoverage);
@@ -312,6 +319,8 @@ function VehicleSunLight({ vehicleId, visibleBodyIds }: { vehicleId: string; vis
     <directionalLight
       ref={lightRef}
       intensity={2}
+      castShadow
+      shadow-shadowNode={sunPastShadowMaps}
     />
   );
 }
@@ -321,7 +330,7 @@ function VehicleAmbientLight() {
 
   // Render layers don't change after mount — set them once instead of per frame.
   useEffect(() => {
-    if (lightRef.current) enableRenderableLayers(lightRef.current.layers);
+    lightRef.current?.layers.enableAll();
   }, []);
 
   return (
@@ -367,7 +376,7 @@ function VehicleMesh() {
   // its foot; give the craft a length in VehicleStructure.singleBody when it should turn about its middle.
   return (
     <group ref={groupRef}>
-      <mesh position={[0, 0, SINGLE_BODY.length / 2]} rotation={[Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0, SINGLE_BODY.length / 2]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[1.4, SINGLE_BODY.radius, SINGLE_BODY.length, 16]} />
         <meshStandardMaterial color='#cccccc' />
       </mesh>
@@ -413,7 +422,7 @@ function CraftBeside({ id, name }: { id: string; name: string }) {
     ref.current.visible = ref.current.position.length() < DRAWN_WITHIN;
   });
   return (
-    <group ref={ref} visible={false}>
+    <group ref={ref} visible={false} userData={{ [BESIDE]: true }}>
       <Vessel vehicleId={id} />
       <DistanceLabel name={name} />
     </group>
@@ -662,6 +671,7 @@ export function VehicleScene({ children }: { children?: ReactNode }) {
           fov: 50,
         }}
         frameloop='never'
+        shadows='percentage'
         dpr={[1, resolutionCap]}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
         style={{ width: '100%', height: '100%' }}

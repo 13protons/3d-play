@@ -26,7 +26,7 @@ Aim for good frame times at p90 to p95, not p99.
 ## Looks wrong
 
 - [ ] Flat 480 m facets show where the map is coarse, and some creases between hills are too steep.
-- [ ] The pad casts no shadow, its shaded sides are nearly black, and the orbital view does not draw it.
+- [ ] The orbital view does not draw the pad.
 - [ ] Low flight paths can vanish inside the raised ground of the orbital view.
 - [ ] Lakes are denser near the pad, which may show from high orbit. Only checked from 15 and 250 km up.
 
