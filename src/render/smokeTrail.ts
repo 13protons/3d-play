@@ -19,16 +19,24 @@ const [up, aside] = [new Vector3(), new Vector3()]
 
 /** Points along the column. They lie farther apart higher up, so that it reaches from the ground to where the air ends. */
 export const POINTS = 1536
-const gapAt = (over: number) => Math.max(2, 0.008 * over)
+const gapAt = (over: number) => Math.min(40, Math.max(2, 0.008 * over))
 /**
- * Puffs of smoke that rolls over the ground. They have their own room, so that a long column does not use it up.
- * shortcut: half a minute of it, then the oldest go; lay fewer and larger ones if craft are to hover for longer
+ * Puffs of smoke that rolls over the ground, which have their own room so that a long column does not use it up. One in
+ * `KEEP` lasts, and grows into the place of the others, which are soon gone.
+ * shortcut: a minute and a half of it, then the oldest go; keep fewer if craft are to hover for longer
  */
-export const PUFFS = 1200
+const KEEP = 5
+const [LASTING, BRIEF] = [720, 500]
+/** Seconds of age between which the brief ones go. */
+const THINS = [8, 15] as const
 /** Seconds of the simulation. Each billow goes at its own time before that. */
 const LIFE = 300
 /** Puffs a second, if all the smoke rolls. */
 const ROLLING = 40
+/** Metres over which smoke appears at the end of the flame. */
+const FADES_IN = 10
+/** Seconds without frames, as in the map, over which the path can still be told from its ends. */
+const LONGEST_GAP = 60
 /** Thrust, in newtons, for which the sizes here are right. */
 const USUAL_THRUST = 1.2e6
 
@@ -43,6 +51,17 @@ const jetOf = (thrust: number, air: number) => 3.7 * Math.sqrt(thrust / (1.2 * M
  * craft leaves it behind. Where the ground is nearer than that, it turns aside there.
  */
 export const shareRolling = (jet: number, distance: number, speed: number) => Math.max(0, 1 - (Math.max(0, distance) * speed) / jet)
+
+/** Seconds back in time at which the craft's speed is taken. */
+const MOMENT = 0.002
+
+interface Moving { at: Triple; speed: Triple }
+
+/** Where something is, `share` of the way between two moments `seconds` apart: the smooth path that fits both. */
+export function between(from: Moving, to: Moving, seconds: number, share: number): Triple {
+  const [s, left] = [share, 1 - share]
+  return from.at.map((v, i) => left * left * (1 + 2 * s) * v + s * s * (3 - 2 * s) * to.at[i] + seconds * s * left * (left * from.speed[i] - s * to.speed[i])) as Triple
+}
 
 /** 0 to 1, without order but the same each time. */
 const scatter = (i: number) => Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1
@@ -66,6 +85,9 @@ export function buildSmoke() {
   const sun = uniform(towardSun)
   const oldest = uniform(0)
   const count = uniform(0)
+  /** Metres along the column to its end at the engine. */
+  const end = uniform(0)
+  const metresLeft = (metres: Node) => end.sub(metres as Float)
 
   /** Light on smoke from the direction that its surface faces, with the sun in the same axes: aside, along, and to the eye. */
   const shade = (facing: Node, sunHere: Node, bulge: Node, fire: Node) => {
@@ -89,8 +111,8 @@ export function buildSmoke() {
     made.colorNode = vec4(color.mul(density as Float), density as Float) as unknown as Node<'vec4'>
     return made
   }
-  /** A round puff, each cut from another place of the billows. */
-  const puff = (place: Vec3, radius: Float, age: Node, thick: Node, seed: Node) => {
+  /** A round puff, each cut from another place of the billows. `bulges`: whether it hides things as far off as its near side, so that the ground does not slice it. */
+  const puff = (place: Vec3, radius: Float, age: Node, thick: Node, seed: Node, bulges = false) => {
     const corner = positionGeometry.xy as unknown as Vec2
     const seen = cameraViewMatrix.mul(vec4(place, 1))
     const from = vec2(hash(seed as Float), hash((seed as Float).add(1000)))
@@ -101,7 +123,8 @@ export function buildSmoke() {
     const facing = vec3(p.add(look.yz.sub(0.5).mul(1.3)), round.max(0).sqrt())
     const nearby = seen.z.negate().smoothstep(2, 15)
     return material(
-      cameraProjectionMatrix.mul(seen.add(vec4(corner.mul(radius).mul((thick as Float).greaterThan(0).select(1, 0)), 0, 0))),
+      // Nearer along the same lines of sight, it looks the same.
+      cameraProjectionMatrix.mul(vec4(seen.xyz.add(vec3(corner.mul(radius).mul((thick as Float).greaterThan(0).select(1, 0)), 0)).mul(bulges ? radius.div(seen.xyz.length()).oneMinus().max(0.1) : 1), 1)),
       shade(facing, varying(cameraViewMatrix.mul(vec4(sun, 0)).xyz), look.x, varying(fireAt(place))),
       through(body.mul(varying((thick as Float).mul(nearby))).mul(lasts(look.x, varying(age as Float)))),
     )
@@ -111,7 +134,8 @@ export function buildSmoke() {
   // column, how much smoke, and how much wider it spreads in thin air.
   const points = new DataTexture(new Float32Array(POINTS * 8), 2, POINTS, RGBAFormat, FloatType)
   points.minFilter = points.magFilter = NearestFilter
-  const point = (k: Float, texel: number) => textureLoad(points, ivec2(int(texel), int(oldest.add(k).add(0.5).mod(POINTS)))) as unknown as Node<'vec4'>
+  const slotOf = (k: Float) => int(oldest.add(k).add(0.5).mod(POINTS))
+  const point = (k: Float, texel: number) => textureLoad(points, ivec2(int(texel), slotOf(k))) as unknown as Node<'vec4'>
   const along = (k: Float) => {
     const [here, about] = [point(k, 0).toVar(), point(k, 1).toVar()]
     const age = now.sub(here.w).max(0)
@@ -120,7 +144,7 @@ export function buildSmoke() {
     const way = turned(point(k.add(1).min(count.sub(1)) as unknown as Float, 0).xyz.sub(point(k.sub(1).max(0) as unknown as Float, 0).xyz)).add(vec3(0, 1e-4, 0)).normalize().toVar() as unknown as Vec3
     const toEye = cameraPosition.sub(place).normalize().toVar() as unknown as Vec3
     // As much smoke as before, in a wider column.
-    const thick = about.y.mul(35).div(radius).mul(age.mul(5).add(0.35).min(1))
+    const thick = about.y.mul(35).div(radius)
     return { age, radius, place, way, toEye, thick, metres: about.x, endOn: way.dot(toEye).abs() }
   }
 
@@ -134,8 +158,20 @@ export function buildSmoke() {
     const edge = place.add(side.mul(radius).mul(positionGeometry.y))
     const x = varying(positionGeometry.y)
     const on = varying(vec2(radius.mul(positionGeometry.y), metres))
-    const [large, small] = [texture(billows, on.div(50)), texture(billows, on.div(23))]
-    const look = large.xyz.mul(0.7).add(small.xyz.mul(0.3))
+    // Seen at a slant the billows would be squashed into rings, so they are as much longer there, in doublings that
+    // blend: each of the two lengths changes only where nothing of it shows.
+    const across = endOn.mul(endOn).oneMinus().max(0.005).sqrt().toVar()
+    const doublings = varying(across.log2().negate())
+    const even = doublings.mul(0.5).add(0.5).floor().mul(2)
+    const odd = doublings.mul(0.5).floor().mul(2).add(1)
+    const billowsAt = (longer: Node) => {
+      const at = on.div(vec2(1, (longer as Float).exp2()))
+      return texture(billows, at.div(50)).xyz.mul(0.7).add(texture(billows, at.div(23)).xyz.mul(0.3))
+    }
+    const look = mix(billowsAt(even), billowsAt(odd), doublings.sub(even).abs()).toVar()
+    // Its end is round too, which shows at a slant.
+    const cap = varying(radius.mul(endOn).div(across))
+    const begins = metresLeft(on.y).sub(cap.mul(x.mul(x).oneMinus().max(0).sqrt().oneMinus())).smoothstep(0, cap.add(FADES_IN))
     // Its outline follows the billows.
     const out = x.abs().div(look.x.mul(0.75).add(0.4).min(1))
     const depth = out.mul(out).oneMinus().max(0)
@@ -145,7 +181,7 @@ export function buildSmoke() {
     return material(
       cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(edge, 1))),
       shade(facing, sunHere, look.x, varying(fireAt(place))),
-      through(varying(thick.mul(nearby).mul(endOn.smoothstep(0.85, 0.98).oneMinus())).mul(depth).mul(look.x.add(0.3)).mul(lasts(look.x, varying(age)))),
+      through(varying(thick.mul(nearby).mul(endOn.smoothstep(0.985, 0.998).oneMinus()).div(across.max(0.3))).mul(depth).mul(look.x.add(0.3)).mul(lasts(look.x, varying(age))).mul(begins)),
     )
   })()
 
@@ -157,14 +193,15 @@ export function buildSmoke() {
   }
   const endsGeometry = square()
   const endsMaterial = (() => {
-    const { age, radius, place, thick, endOn } = along(instanceIndex.toFloat().mul(2) as unknown as Float)
-    return puff(place, radius.mul(1.25) as unknown as Float, age, thick.mul(0.4).mul(endOn.smoothstep(0.8, 0.95)), instanceIndex)
+    const k = instanceIndex.toFloat() as unknown as Float
+    const { age, radius, place, thick, metres, endOn } = along(k)
+    return puff(place, radius.mul(1.25) as unknown as Float, age, thick.mul(0.3).mul(endOn.smoothstep(0.97, 0.995)).mul(metresLeft(metres).smoothstep(0, FADES_IN)), slotOf(k))
   })()
 
   const cloudGeometry = square()
   // As a point's first texel; then speed along the same axes, and radius.
-  const places = new InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4).setUsage(DynamicDrawUsage)
-  const rolls = new InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4).setUsage(DynamicDrawUsage)
+  const places = new InstancedBufferAttribute(new Float32Array((LASTING + BRIEF) * 4), 4).setUsage(DynamicDrawUsage)
+  const rolls = new InstancedBufferAttribute(new Float32Array((LASTING + BRIEF) * 4), 4).setUsage(DynamicDrawUsage)
   cloudGeometry.setAttribute('puff', places).setAttribute('puffRoll', rolls)
   const cloudMaterial = (() => {
     const [from, roll] = [attribute<'vec4'>('puff', 'vec4'), attribute<'vec4'>('puffRoll', 'vec4')]
@@ -173,9 +210,12 @@ export function buildSmoke() {
     const speed = roll.xyz.length().max(1e-3)
     const rolled = age.mul(speed).mul(2).add(25).sqrt().sub(5)
     const place = world(from.xyz.add(roll.xyz.div(speed).mul(rolled)))
+    const later = age.smoothstep(...THINS)
+    const lasting = instanceIndex.lessThan(LASTING).select(1, 0)
     // It takes in air as it goes, so it widens with its way and thins as much.
     const wide = roll.w.mul(age.mul(0.6).add(0.4).min(1)).add(rolled.mul(0.16))
-    return puff(place, wide as unknown as Float, age, age.mul(4).min(1).mul(3).mul(roll.w).div(wide).min(2.5), instanceIndex.add(7))
+    const thick = age.mul(4).min(1).mul(3).mul(roll.w).div(wide.max(0.01)).min(2.5).mul(later.mul(lasting.oneMinus()).oneMinus())
+    return puff(place, wide.mul(later.mul(lasting).mul(0.9).add(1)) as unknown as Float, age, thick, instanceIndex.add(7), true)
   })()
 
   let first: Triple | null = null
@@ -186,6 +226,9 @@ export function buildSmoke() {
   let last: Triple = [0, 0, 0]
   let metres = 0
   let smoking = false
+  /** Where the last smoke left and how fast that place moved, over the planet. */
+  let before: Moving | null = null
+  let lastSmoke = -Infinity
   let lastBody: BodySpin | null = null
   let lastTime = 0
 
@@ -205,7 +248,9 @@ export function buildSmoke() {
     const from = new Vector3(...at).addScaledVector(way, distance).addScaledVector(up, 3 * size + Math.min(0, over)).addScaledVector(aside, wide).sub(new Vector3(...first!))
     // Over the ground too, speed falls as the distance grows, and most of it goes into swirls.
     aside.multiplyScalar(0.12 * jet * (0.1 + 0.9 * scatter(tick)))
-    const slot = puffs++ % PUFFS
+    const nth = puffs++
+    // The lasting ones have the first slots.
+    const slot = nth % KEEP ? LASTING + ((nth - Math.ceil(nth / KEEP)) % BRIEF) : (nth / KEEP) % LASTING
     places.setXYZW(slot, ...from.toArray(), tick / ROLLING - start)
     rolls.setXYZW(slot, ...aside.toArray(), (5 + 3 * scatter(tick + 0.25)) * size * Math.sqrt(share))
     for (const numbers of [places, rolls]) {
@@ -214,44 +259,70 @@ export function buildSmoke() {
     }
   }
 
+  /** Ends the column where the engine stopped. */
+  function finish(): void {
+    if (!smoking) return
+    ;(points.image.data as Float32Array)[(laid % POINTS) * 8 + 5] = 0
+    points.needsUpdate = true
+    laid++
+    smoking = false
+  }
+
   /**
-   * Call it every frame. `above`: where the craft is from the planet's middle at any moment up to `time`. `out`: where
+   * Call it every frame. `above`: where the craft is from the planet's middle, at `time` and just before. `out`: where
    * the smoke leaves, from the craft, or null for none now. `jet`: which way it blows, and with how many newtons.
    * `ground`: metres of the ground below from the planet's middle. `air`: pressure as a share of that at sea level.
    */
   function update(body: BodySpin, time: number, above: (time: number) => Triple, out: Vector3 | null, { way, thrust }: { way: Vector3; thrust: number }, ground = -Infinity, air = 1): void {
     // The clock also steps back a little when the game is paused.
-    if (body !== lastBody || time < lastTime - 1) {
+    // Long after the last smoke, all of it is gone, and the new could be so far away that 32 bits are too few.
+    if (body !== lastBody || time < lastTime - 1 || (out && time > lastSmoke + LIFE)) {
       first = null
       laid = puffs = metres = 0
+      ;(rolls.array as Float32Array).fill(0)
+      rolls.clearUpdateRanges()
+      rolls.addUpdateRange(0, rolls.array.length)
+      rolls.needsUpdate = true
       smoking = false
       lastTime = time
+      before = null
     }
     lastBody = body
     const leftAt = (moment: number) => {
       const [x, y, z] = above(moment)
       return toBodyFixed(out ? [x + out.x, y + out.y, z + out.z] : [x, y, z], body, moment)
     }
-    if (out && time > lastTime || out && !first) {
+    if (out) {
+      const at = leftAt(time)
+      const speed = leftAt(time - MOMENT).map((v, i) => (at[i] - v) / MOMENT) as Triple
+      if (time - lastTime > LONGEST_GAP) before = null
+      if (!before) {
+        finish()
+        lastTime = Math.max(lastTime, time - 1 / 30)
+      }
+      const passed = time - lastTime
+      const from = before ?? { at: at.map((v, i) => v - speed[i] * passed) as Triple, speed }
+      before = { at, speed }
+      lastSmoke = time
       // One long frame leaves as much as many short ones.
-      const steps = Math.min(64, Math.ceil((time - lastTime) * 30)) || 1
+      const steps = Math.min(600, Math.ceil(passed * 30)) || 1
       const jet = jetOf(thrust, air)
       const size = Math.sqrt(thrust / USUAL_THRUST)
       const blows = new Vector3(...toBodyFixed(way.toArray(), body, time))
-      let previous = leftAt(lastTime)
+      let previous = from.at
       for (let step = 1; step <= steps; step++) {
-        const before = lastTime + ((time - lastTime) * (step - 1)) / steps
-        const moment = lastTime + ((time - lastTime) * step) / steps
-        const at = leftAt(moment)
+        const earlier = lastTime + (passed * (step - 1)) / steps
+        const moment = lastTime + (passed * step) / steps
+        const at = between(from, before, passed, step / steps)
         if (!first) [first, start] = [at, moment]
         const over = Math.hypot(...at) - ground
-        const speed = Math.hypot(at[0] - previous[0], at[1] - previous[1], at[2] - previous[2]) / Math.max(1e-3, moment - before)
+        const speed = Math.hypot(at[0] - previous[0], at[1] - previous[1], at[2] - previous[2]) / Math.max(1e-3, moment - earlier)
         previous = at
         // Along the jet to the ground, if it blows that way at all.
         const fall = -blows.dot(up.set(...at).normalize())
         const distance = fall > 0.05 ? Math.max(0, over) / fall : Infinity
         const share = shareRolling(jet, distance, speed)
-        if (share > 0) for (let tick = Math.floor(before * ROLLING) + 1; tick <= moment * ROLLING; tick++) roll(at, tick, over, blows, distance, jet, share, size)
+        if (share > 0) for (let tick = Math.floor(earlier * ROLLING) + 1; tick <= moment * ROLLING; tick++) roll(at, tick, over, blows, distance, jet, share, size)
         if (over < 0) continue
         // No smoke across the gap since the engine last ran.
         if (!smoking) {
@@ -265,36 +336,35 @@ export function buildSmoke() {
         const smoke = (1 - share) * Math.min(1, air / 0.25) * Math.min(1, 150 / speed) ** 0.5
         const spread = size * Math.max(0.03, Math.min(1, air)) ** -0.3
         const done = gone >= gapAt(Number.isFinite(over) ? over : 0)
-        // It starts from nothing at the engine's end.
-        setPoint(at, moment, metres + gone, done ? smoke : 0, spread)
+        setPoint(at, moment, metres + gone, smoke, spread)
+        end.value = metres + gone
         if (!done) continue
         laid++
         metres += gone
         last = at
-        setPoint(at, moment, metres, 0, spread)
+        setPoint(at, moment, metres, smoke, spread)
       }
-    } else if (!out && smoking) {
-      // It thins out to where the engine stopped.
-      ;(points.image.data as Float32Array)[(laid % POINTS) * 8 + 5] = 0
-      points.needsUpdate = true
-      laid++
-      smoking = false
+    } else {
+      before = null
+      finish()
     }
     lastTime = time
-    const shown = Math.min(POINTS, laid + (smoking ? 1 : 0))
-    oldest.value = (laid + (smoking ? 1 : 0) - shown) % POINTS
+    const all = laid + (smoking ? 1 : 0)
+    const shown = Math.min(POINTS, all)
+    oldest.value = (all - shown) % POINTS
     count.value = shown
     // Never nothing, which browsers warn about.
     band.setDrawRange(0, Math.max(1, shown - 1) * 6)
-    endsGeometry.instanceCount = Math.ceil(shown / 2)
-    cloudGeometry.instanceCount = Math.min(puffs, PUFFS)
+    endsGeometry.instanceCount = shown
+    // A slot not used yet has no size.
+    cloudGeometry.instanceCount = puffs ? LASTING + BRIEF : 0
     now.value = time - start
   }
 
   /** Puts the smoke where it belongs around the craft, which is at `above` from the planet's middle, in this much light. */
   function place(object: Object3D, [x, y, z]: Triple, brightness = 1): void {
     light.value = brightness
-    object.visible = !!first
+    object.visible = !!first && lastTime < lastSmoke + LIFE
     if (!lastBody || !first) return
     const at = fromBodyFixed(first, lastBody, lastTime)
     object.position.set(at[0] - x, at[1] - y, at[2] - z)

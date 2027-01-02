@@ -7,7 +7,7 @@ import { Color, DataTexture, LinearFilter, Mesh, MeshStandardMaterial, Vector3 }
 import type { Object3D, Texture } from 'three'
 import { Node } from 'three/webgpu'
 import type { NodeBuilder, TextureNode } from 'three/webgpu'
-import { PI, float, mix, texture, uniform, vec2, vec3 } from 'three/tsl'
+import { PI, float, luminance, mix, texture, uniform, vec2, vec3 } from 'three/tsl'
 import type { BodyMeta } from '../state/trajectories'
 import { heatGlow } from './heat'
 import { DAYLIGHT } from './lighting'
@@ -15,6 +15,8 @@ import type { Vec3 } from './lighting'
 
 /** Columns and rows of the sky's picture. The upper half of the rows is sky, the lower half haze before the ground. */
 export const [SKY_W, SKY_H] = [192, 128]
+/** Rows of the picture of how clear the air is, laid out the same. */
+export const CLEARNESS_H = 256
 /** 1 matches the ground, whose albedo is drawn as if lit by a sun of pi; slightly over reads better. */
 export const EXPOSURE = 1.2
 
@@ -24,14 +26,14 @@ const NIGHT = 0.02
 const LAND: Record<string, string> = { earth: '#85866f' }
 
 /** One for each picture of the sky, as the renderer would take two that start out the same for one from then on. */
-function noSky(): DataTexture {
-  const black = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+function noSky(light = 0): DataTexture {
+  const black = new DataTexture(new Uint8Array([light, light, light, 255]), 1, 1)
   // As the real pictures have it: the shader that is built with this one is kept for them.
   black.minFilter = black.magFilter = LinearFilter
   black.needsUpdate = true
   return black
 }
-const [noSharp, noDull] = [noSky(), noSky()]
+const [noSharp, noDull, allClear] = [noSky(), noSky(), noSky(255)]
 
 const up = uniform(new Vector3(0, 1, 0))
 const sun = uniform(new Vector3(1, 0, 0))
@@ -42,11 +44,13 @@ const horizon = uniform(Math.PI / 2)
 const airTop = uniform(-1)
 const sky = texture(noSharp)
 const dullSky = texture(noDull)
+const clearness = texture(allClear)
 /** For the tests. */
 export const state = { ground, horizon, airTop }
 
-/** The pictures that `buildAtmosphere` draws of the sky, sharp and blurred; null for none. */
-export function setSky(sharp: Texture | null, blurred = sharp): void {
+/** The pictures that `buildAtmosphere` draws: of the sky, sharp and blurred, and of how much light from space comes through it; null for none. */
+export function setSky(sharp: Texture | null, blurred = sharp, clear: Texture | null = null): void {
+  clearness.value = clear ?? allClear
   sky.value = sharp ?? noSharp
   dullSky.value = blurred ?? noDull
 }
@@ -62,6 +66,30 @@ export function lookAround(body: BodyMeta, fromBody: Vec3, towardSun: Vector3, s
   const top = body.radius + (body.atmosphereRender?.shellHeight ?? 0)
   airTop.value = distance > top ? limb(top) : -1
   ground.value.set(LAND[body.id] ?? body.color).multiplyScalar(DAYLIGHT * sunlight * Math.max(0, up.value.dot(towardSun)))
+}
+
+// The layout of the pictures is that of `aThetaToV` and `aComposite`.
+function rowOf(angle: Node<'float'>, rows = SKY_H): Node<'float'> {
+  const half = rows / 2
+  const over = horizon.sub(angle).div(horizon.sub(airTop.max(0))).clamp(0, 1).sqrt().oneMinus().mul(half - 1)
+  const under = angle.sub(horizon).div(PI.sub(horizon)).clamp(0, 1).sqrt().mul(half - 1).add(half)
+  return angle.greaterThan(horizon).select(under, over).add(0.5).div(rows) as unknown as Node<'float'>
+}
+function columnOf(way: Node<'vec3'>, height: Node<'float'>): Node<'float'> {
+  const flatWay = way.sub(up.mul(height))
+  const flatSun = sun.sub(up.mul(sun.dot(up)))
+  const aside = flatWay.dot(flatSun).div(flatWay.length().mul(flatSun.length()).max(1e-6)).clamp(-1, 1)
+  return aside.oneMinus().mul(0.5).sqrt().mul(SKY_W - 1).add(0.5).div(SKY_W) as unknown as Node<'float'>
+}
+
+/** What is left of a star's light in a direction. The eye can't pick it out against a bright sky, and the ground hides it. */
+export function starlight(way: Node<'vec3'>): Node<'vec3'> {
+  const height = way.dot(up).clamp(-1, 1).toVar() as unknown as Node<'float'>
+  const angle = height.acos().toVar() as unknown as Node<'float'>
+  const inAir = angle.greaterThan(airTop).select(1, 0)
+  const bright = luminance(vec3((sky.sample(vec2(columnOf(way, height), rowOf(angle))) as TextureNode).level(float(0)))).mul(EXPOSURE).mul(inAir)
+  const clear = mix(vec3(1), vec3((clearness.sample(vec2(0.5, rowOf(angle, CLEARNESS_H))) as TextureNode).level(float(0))), inAir)
+  return clear.mul(bright.mul(-60).exp()).mul(angle.greaterThan(horizon).select(0, 1)) as unknown as Node<'vec3'>
 }
 
 class SurroundingsNode extends Node<'vec3'> {
@@ -84,17 +112,8 @@ class SurroundingsNode extends Node<'vec3'> {
     const groundShare = mix(1, horizon.cos().add(1), dull)
     const airShare = mix(1, horizon.sub(airTop.max(0)).div(horizon), dull)
 
-    // The layout is that of `aThetaToV` and `aComposite`.
-    const half = SKY_H / 2
-    const over = horizon.sub(angle).div(horizon.sub(airTop.max(0))).clamp(0, 1).sqrt().oneMinus().mul(half - 1)
-    const under = angle.sub(horizon).div(PI.sub(horizon)).clamp(0, 1).sqrt().mul(half - 1).add(half)
-    const row = angle.greaterThan(horizon).select(under, over).add(0.5).div(SKY_H)
-    const flatWay = way.sub(up.mul(height))
-    const flatSun = sun.sub(up.mul(sun.dot(up)))
-    const aside = flatWay.dot(flatSun).div(flatWay.length().mul(flatSun.length()).max(1e-6)).clamp(-1, 1)
-    const column = aside.oneMinus().mul(0.5).sqrt().mul(SKY_W - 1).add(0.5).div(SKY_W)
+    const at = vec2(columnOf(way, height), rowOf(angle))
     const inAir = angle.smoothstep(airTop.sub(blur), airTop)
-    const at = vec2(column, row)
     const seen = (picture: typeof sky) => vec3((picture.sample(at) as TextureNode).level(float(0)))
     const air = mix(seen(sky), seen(dullSky), dull).mul(EXPOSURE).mul(inAir).mul(mix(airShare, groundShare, down))
 

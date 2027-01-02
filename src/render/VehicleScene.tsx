@@ -38,7 +38,8 @@ import { WarmUp } from './WarmUp';
 import { LAMP_COLOR, LAMPS, lampStrength, padLamps } from './padLamps';
 import { PlacedModels } from './PlacedModels';
 import { CraftDebugAxes } from './CraftDebugAxes';
-import { SINGLE_BODY } from './craftShadow';
+import { craftOutline, SINGLE_BODY } from './craftShadow';
+import { nearestOutside } from './nearestOutside';
 import { aimShadow, BESIDE, castersRadius, craftShadowMap, sunPastShadowMaps, towardSun } from './sunShadows';
 import { cameraUpLerpAlpha, turnCameraUp, surfaceCameraPosition } from './cameraSmoothing';
 import { orbitOverGround } from './cameraClamp';
@@ -72,11 +73,9 @@ const VEHICLE_VIEW_MAX_DISTANCE_FALLBACK = 2e7;
 // sky stops being convincing. Anything wider is the orbital map's job.
 const VEHICLE_VIEW_MAX_DISTANCE = 10_000;
 
-// Closest the vehicle camera may zoom to the craft's centre of mass: just clear of the farthest end of
-// any craft, the bell of the lifter with an empty first stage, 17.2 m away. So it can tuck in low and
-// beside the rocket to angle up toward the sky; `orbitOverGround` stops it at the ground.
-// (Orbit-around-the-craft can't fully reach the zenith; this just gets as close as the geometry allows.)
-/** From the craft's middle, just outside its hull. */
+/** Metres that the camera stays clear of the craft's hull. `orbitOverGround` stops it at the ground. */
+const VEHICLE_VIEW_CLEARANCE = 2.5;
+/** For a craft not known yet. */
 const VEHICLE_VIEW_MIN_DISTANCE = 4;
 
 // Default camera standoff from the craft, scene units == metres. Tangent (horizontal,
@@ -647,6 +646,10 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
     // By the drawn ground, which can be coarser and higher than the finest held; until there is any, by that.
     if (controlsRef.current) {
       const [x, y, z] = relativePosition;
+      if (controls) {
+        const { foot, nose, radius } = craftOutline(useVehicleStore.getState().models[vehicle.id], controls);
+        controlsRef.current.minDistance = nearestOutside(camera.position, foot, nose, radius + VEHICLE_VIEW_CLEARANCE);
+      }
       if (keptPositionRef.current) camera.position.copy(keptPositionRef.current);
       keptPositionRef.current = orbitOverGround(controlsRef.current, [-x, -y, -z], (out) => {
         const direction = toBodyFixed(out, parent, t);

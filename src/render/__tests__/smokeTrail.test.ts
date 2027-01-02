@@ -1,7 +1,7 @@
 import { Group, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { fromBodyFixed } from '../../sim/terrain/bodyFrame'
-import { buildSmoke, POINTS, PUFFS, shareRolling } from '../smokeTrail'
+import { buildSmoke, POINTS, shareRolling, between } from '../smokeTrail'
 
 const body = { rotationPhase: 1, angularVelocity: 1e-3, axialTilt: 23 }
 const nozzle = new Vector3(0, -5, 0)
@@ -47,9 +47,9 @@ it('keeps the cloud on the ground and the whole column while the craft climbs ou
   const smoke = buildSmoke()
   const path = (t: number) => fromBodyFixed([0, Y + 6 + 5 * t * t, Z + (Z / Y) * 5 * t * t], body, t)
   for (let t = 0; t < 78; t += 1 / 30) smoke.update(body, t, path, nozzle, jet, ground)
-  const rolled = smoke.cloud.geometry.instanceCount
+  // Those with a size.
+  const rolled = [...smoke.cloud.geometry.attributes.puffRoll.array].filter((v, i) => i % 4 === 3 && v > 0).length
   expect(rolled).toBeGreaterThan(80)
-  expect(rolled).toBeLessThan(PUFFS)
   expect(shown(smoke)).toBeLessThan(POINTS - 1)
   expect(seen(smoke, 0, [0, 0, 0]).smoke).toBe(0)
 })
@@ -74,4 +74,28 @@ it('rolls more smoke over the ground the nearer that is and the slower the craft
   expect(shareRolling(jet, 500, 100)).toBe(0)
   // A jet that blows level never gets there, which makes it endlessly far.
   expect(shareRolling(jet, Infinity, 10)).toBe(0)
+})
+
+it('fills the time without frames, as in the map, with the path between its ends', () => {
+  const smoke = buildSmoke()
+  // As the store gives it: right only around the last frame.
+  const near = (frame: number) => (t: number) => Math.abs(t - frame) < 0.02 ? climb(100)(t) : ([NaN, NaN, NaN] as [number, number, number])
+  for (const t of [10, 10.016, 18]) smoke.update(body, t, near(t), nozzle, jet)
+  const count = shown(smoke)
+  expect(count).toBeGreaterThan(100)
+  for (let i = 1; i <= count; i++) expect(seen(smoke, i, [0, 0, 0]).at.distanceTo(seen(smoke, i - 1, [0, 0, 0]).at)).toBeLessThan(8)
+  // Too long to tell: it begins anew there.
+  smoke.update(body, 90, near(90), nozzle, jet)
+  expect(shown(smoke)).toBeLessThan(count + 4)
+  expect(between({ at: [0, 0, 0], speed: [2, 0, 0] }, { at: [4, 4, 0], speed: [2, 4, 0] }, 2, 0.5)).toEqual([2, 1, 0])
+})
+
+it('keeps the first smoke on the ground for over a minute of hovering', () => {
+  const smoke = buildSmoke()
+  const still = (t: number) => fromBodyFixed([0, Y + 20, Z], body, t)
+  for (let t = 0; t < 75; t += 1 / 30) smoke.update(body, t, still, nozzle, jet, ground)
+  const { array } = smoke.cloud.geometry.attributes.puff
+  const moments = Array.from({ length: array.length / 4 }, (_, i) => array[i * 4 + 3])
+  expect(moments[0]).toBeLessThan(0.1)
+  expect(Math.max(...moments)).toBeGreaterThan(74)
 })
