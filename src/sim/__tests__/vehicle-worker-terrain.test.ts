@@ -31,7 +31,7 @@ function send(message: VehicleWorkerInbound): void {
   handler({ data: message })
 }
 
-const lastControls = () => posted.filter((m): m is Controls => m.type === 'vehicle-controls').at(-1)!
+const lastControls = () => posted.filter((m): m is Controls => m.type === 'vehicle-controls' && !m.id.includes(':dropped')).at(-1)!
 const lastCurve = () => posted.filter((m): m is Trajectories => m.type === 'vehicle-trajectories').at(-1)!.curves[0]
 
 beforeEach(async () => {
@@ -44,13 +44,13 @@ beforeEach(async () => {
 
 const earthCurve: TrajectoryCurve = { id: 'earth', parentId: '', p0: [0, 0, 0], v0: [0, 0, 0], t0: 0, p1: [0, 0, 0], v1: [0, 0, 0], t1: 0 }
 
-/** `launchFromEarth` as it ran before there was any terrain contact. */
+/** `launchFromEarth` as it ran before there was any terrain contact; since the stage, from the new centre of mass, 7.6 m higher. */
 const EARTH_BEFORE = [
   ['landed', -6371008.610741888, 0.006181857614720898, 426.2359778525849, 0.028516223987525256, 0.012363715318463482, 426.2359770971063, -1.0255430553345026e-05, -0.7070831271345066, 1.0255430553345027e-05, 0.7071304342986091],
   ['flying', -6371008.568259566, 0.01854557311134189, 852.4719606244436, 0.05703244967775889, 0.01236371555886402, 426.23598443095165, -1.0255430553345026e-05, -0.7070831271345066, 1.0255430553345027e-05, 0.7071304342986091],
   ['flying', -6371253.955915944, 0.14217883843419749, 5114.705916592391, -50.65119556010344, 0.012362621401927417, 426.1999598974639, -1.0255430553345026e-05, -0.7070831271345066, 1.0255430553345027e-05, 0.7071304342986091],
-  ['flying', -6372020.256172908, 0.2657916506906532, 9376.252183396935, -104.56814989278323, 0.012359625666757504, 426.0984862681338, -1.0255430553345026e-05, -0.7070831271345066, 1.0255430553345027e-05, 0.7071304342986091],
-  ['crashed', -6333537.890693969, 16229.264835386506, 689730.9746777472, 46.14468038136183, 20.006845644999313, 423.25833690334207, -0.016051279751855486, -0.6689331252936503, 0.01605127975185548, 0.7429758991525397],
+  ['flying', -6372027.812226643, 0.2657916506906532, 9376.25269056256, -104.59890293161689, 0.012359625666757504, 426.0984862681338, -1.0255430553345026e-05, -0.7070831271345066, 1.0255430553345027e-05, 0.7071304342986091],
+  ['crashed', -6333537.894758529, 16229.23591416389, 689730.9380341825, 46.14468038136183, 20.006845644999313, 423.25833690334207, -0.016051279751855486, -0.6689331252936503, 0.01605127975185548, 0.7429758991525397],
 ]
 
 /** Sits on the pad, climbs, stages, then coasts at warp until it is down again. */
@@ -91,7 +91,7 @@ function launchFromEarth(): unknown[] {
 }
 
 
-it('leaves Earth launches exactly as they were', () => {
+it('leaves Earth launches as they were', () => {
   // Close, not equal, as other machines round sines their own way.
   expect(launchFromEarth()).toEqual(EARTH_BEFORE.map((row) =>
     row.map((value) => typeof value === 'number' ? expect.closeTo(value, 4) : value)))
@@ -370,7 +370,11 @@ describe('on ground with relief', () => {
       before = centre()
       height = altitude(before)
     })
+    // The craft stays where it is; its centre of mass moves up in it.
+    const along = (centerOfMass: Vec3) => dot(centerOfMass, [0, 0, 1])
+    const old = along(lastControls().centerOfMass!)
     send({ type: 'stage', id: 'craft' })
+    before = plus(before, nose(), along(lastControls().centerOfMass!) - old)
     fly(0.5, STEP, () => {
       expect(surfaceState()).toBe('flying')
       expect(size(plus(centre(), before, -1))).toBeLessThan(0.5)
@@ -378,7 +382,7 @@ describe('on ground with relief', () => {
     })
   })
 
-  it('keeps its foot on the ground when it stages there', () => {
+  it('stays up on the stage that it drops on the ground', () => {
     const tiles = tilesOf(slope(10))
     start(above(2), falling(1), tiles)
     fly(6)
@@ -386,7 +390,7 @@ describe('on ground with relief', () => {
     const whole = clearance()
     send({ type: 'stage', id: 'craft' })
     advance()
-    expect(clearance()).not.toBeCloseTo(whole, 1)
+    expect(clearance()).toBeGreaterThan(whole + 1)
     expect(size(plus(base(drawn(tiles)), foot, -1))).toBeLessThan(0.001)
     expect(surfaceState()).toBe('landed')
   })

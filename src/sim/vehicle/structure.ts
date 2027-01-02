@@ -334,6 +334,21 @@ export class VehicleStructure {
     return this.parts.some((p) => p.active && p.stage > this.currentStage)
   }
 
+  get activeParts(): string[] {
+    return this.parts.filter((p) => p.active).map((p) => p.instanceId)
+  }
+
+  /** What falls away when the current stage ends: each section a structure of its own, in this body frame, with the fuel it has now. */
+  leavingPieces(): VehicleStructure[] {
+    const leaving = this.parts.filter((p) => p.active && p.stage === this.currentStage && this.canStage())
+    const sections = new Set(leaving.map((p) => this.sections.get(p.instanceId)!))
+    return [...sections].map((section) => new VehicleStructure(this.parts.map((p) => ({
+      ...p,
+      active: leaving.includes(p) && this.sections.get(p.instanceId) === section,
+      fuel: this.fuel.get(p.instanceId) ?? p.fuel,
+    })), this.definitions, this.currentStage))
+  }
+
   /**
    * End the current stage: jettison its parts, advance to the next stage, and
    * rebuild the skeleton + fuel map for the new active set.

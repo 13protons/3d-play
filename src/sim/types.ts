@@ -202,7 +202,12 @@ export type VehicleWorkerOutbound =
       id: string
       jettisoned: string[]
       currentStage: number
+      /** What fell away: craft that fly on uncontrolled, each with these of the same parts. */
+      debris: { id: string; parts: string[] }[]
+      /** Where the craft and its debris are, as each has a new centre of mass. */
+      curves: TrajectoryCurve[]
     }
+  | { type: 'debris-gone'; ids: string[] }
   | {
       type: 'vehicle-controls'
       id: string

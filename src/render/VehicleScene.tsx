@@ -10,6 +10,7 @@ import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
 import { Vessel } from './Vessel';
+import { followPivot, type Pivot } from './followPivot';
 import { allFinite } from './finite';
 import type { BodyMeta, VehicleMeta } from '../state/trajectories';
 import { evaluateCurve } from '../sim/curves';
@@ -381,6 +382,30 @@ function VehicleMesh() {
   );
 }
 
+/** The pieces that the player's craft has dropped, where they fall beside it. */
+function Debris() {
+  const ids = useTrajectoriesStore((s) => s.debris);
+  return ids.map((id) => <DroppedPiece key={id} id={id} />);
+}
+
+function DroppedPiece({ id }: { id: string }) {
+  const ref = useRef<Group>(null);
+  useFrame(() => {
+    const { curves, playerVehicleId, getSimTime } = useTrajectoriesStore.getState();
+    const [own, player] = [curves[id], curves[playerVehicleId]];
+    if (!ref.current || !own || !player) return;
+    const t = getSimTime();
+    const [x, y, z] = evaluateCurve(player, t);
+    const [ownX, ownY, ownZ] = evaluateCurve(own, t);
+    ref.current.position.set(ownX - x, ownY - y, ownZ - z);
+  });
+  return (
+    <group ref={ref}>
+      <Vessel vehicleId={id} />
+    </group>
+  );
+}
+
 /** Debug-only; isolated so its per-tick control subscription re-renders just the
  * axes, not the whole VehicleMesh tree. Not mounted during normal play. */
 function VehicleDebugAxes({ vehicleId }: { vehicleId: string }) {
@@ -435,6 +460,7 @@ function VehicleSceneContent() {
       />
       <EnableSceneLayers />
       <VehicleMesh />
+      <Debris />
       {playerVehicle && (
         <VehicleSunLight
           vehicleId={playerVehicle.id}
@@ -460,6 +486,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
   const targetUpRef = useRef(new Vector3(0, 1, 0));
   const surfaceCameraInitializedRef = useRef(false);
   const keptPositionRef = useRef<Vector3 | null>(null);
+  const pivotRef = useRef<Pivot | null>(null);
   const camera = useThree((s) => s.camera);
 
   // Cap zoom-out (reactive: re-evaluates if the parent changes), clamped to 10 km below.
@@ -555,6 +582,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
       );
       surfaceCameraInitializedRef.current = true;
     }
+    if (controlsRef.current) pivotRef.current = followPivot(pivotRef.current, controls, camera.position, controlsRef.current.target, delta);
     // Keep the camera outside the planet (its centre is at -relativePosition in this
     // vehicle-origin frame) so you can look around freely — even up at the sky — without
     // it dropping below the ground. Replaces the old flat tangent-plane clamp that
