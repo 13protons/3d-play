@@ -25,3 +25,9 @@ to sculpt them.
 A part whose `meshId` has no committed `.glb` renders its `PartShape` primitive
 instead — see `PartMeshBoundary` in `src/render/`. The dev server returns a real
 404 for missing part meshes, so this reads as "not found" rather than a parse error.
+
+## The Mercury kit
+
+Its models are made in Blender by `scripts/parts`, not in this page, which only shows them
+(`/_spike/parts?part=booster-engine`). Change the script, then build it again; `build.py` and
+`render.py` say how at their top.

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import GUI from 'lil-gui'
 import { useSearchParams } from 'react-router-dom'
 import { Canvas } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
+import { OrbitControls, useGLTF } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
+import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from '../render/partEnvMap'
+import { partMeshUrl } from '../render/partMesh'
 import { PART_IDS, PART_SPECS, type PartId } from './builders/assemblies'
 import { exportGroupToGlb, loadParamsFromRepo, saveGroupToRepo, saveParamsToRepo } from './builders/exportGlb'
 
@@ -11,8 +13,70 @@ function isPartId(value: string | null): value is PartId {
   return value !== null && (PART_IDS as readonly string[]).includes(value)
 }
 
+/** Models made by scripts/parts in Blender. Nothing to adjust here, only to look at. */
+const KIT_IDS = ['booster-engine']
+
 export function PartsSandboxPage() {
-  const [search, setSearch] = useSearchParams()
+  const [search] = useSearchParams()
+  const kitId = KIT_IDS.find((id) => id === search.get('part'))
+  return kitId ? <KitPage id={kitId} /> : <BuilderPage />
+}
+
+function PartButtons({ active }: { active: string }) {
+  const [, setSearch] = useSearchParams()
+  return (
+    <div style={{ display: 'flex', gap: 6 }}>
+      {[...PART_IDS, ...KIT_IDS].map((id) => (
+        <button
+          key={id}
+          onClick={() => setSearch({ part: id }, { replace: true })}
+          style={{
+            padding: '6px 12px',
+            cursor: 'pointer',
+            fontFamily: 'monospace',
+            background: id === active ? '#cfe' : 'transparent',
+            color: id === active ? '#15171c' : '#cfe',
+            border: '1px solid #cfe',
+          }}
+        >
+          {id}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A model as the game draws it, standing on its engine end. */
+function KitPage({ id }: { id: string }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: '#15171c' }}>
+      <Canvas camera={{ position: [3.9, -0.9, 5.6], near: 0.01, far: 100, fov: 45 }} gl={makeWebGPURenderer()}>
+        <directionalLight position={[5, 4, 5]} intensity={3} />
+        <ambientLight intensity={0.15} />
+        <Suspense fallback={null}>
+          <KitModel key={id} id={id} />
+        </Suspense>
+        <OrbitControls />
+      </Canvas>
+      <div style={{ position: 'absolute', top: 12, left: 12 }}>
+        <PartButtons active={id} />
+      </div>
+    </div>
+  )
+}
+
+function KitModel({ id }: { id: string }) {
+  const { scene } = useGLTF(partMeshUrl(id))
+  const object = useMemo(() => {
+    const clone = scene.clone(true)
+    applyPartEnvMap(clone, createPartEnvMap(), PART_ENV_MAP_INTENSITY)
+    return clone
+  }, [scene])
+  return <group rotation={[-Math.PI / 2, 0, 0]}><primitive object={object} /></group>
+}
+
+function BuilderPage() {
+  const [search] = useSearchParams()
   const raw = search.get('part')
   // Unknown or absent → booster, so a stale link can't render nothing.
   const part: PartId = isPartId(raw) ? raw : 'booster'
@@ -137,24 +201,7 @@ export function PartsSandboxPage() {
         <OrbitControls />
       </Canvas>
       <div style={{ position: 'absolute', top: 12, left: 12, color: '#cfe', fontFamily: 'monospace' }}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {PART_IDS.map((id) => (
-            <button
-              key={id}
-              onClick={() => setSearch({ part: id }, { replace: true })}
-              style={{
-                padding: '6px 12px',
-                cursor: 'pointer',
-                fontFamily: 'monospace',
-                background: id === part ? '#cfe' : 'transparent',
-                color: id === part ? '#15171c' : '#cfe',
-                border: '1px solid #cfe',
-              }}
-            >
-              {id}
-            </button>
-          ))}
-        </div>
+        <PartButtons active={part} />
         <button onClick={() => void onExport()} style={{ marginTop: 8, padding: '8px 14px', cursor: 'pointer' }}>
           Export GLB
         </button>

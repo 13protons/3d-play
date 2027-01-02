@@ -1,0 +1,22 @@
+"""Builds the part models of the game.
+
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 \\
+  --python scripts/parts/build.py -- booster_engine [texture size] [folder]
+"""
+import importlib
+import os
+import sys
+
+import bpy
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, here)
+sys.dont_write_bytecode = True
+import kit  # noqa: E402
+
+args = sys.argv[sys.argv.index('--') + 1:]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+part = importlib.import_module(args[0])
+part.build()
+kit.finish(args[0].replace('_', '-'), part.LENGTH, part.RADIUS, int(args[1]) if len(args) > 1 else part.TEXTURE,
+           args[2] if len(args) > 2 else os.path.join(here, '../../public/models/parts'))
