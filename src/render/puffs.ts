@@ -53,7 +53,8 @@ export function buildPuffs() {
    * the smoke leaves, from the craft, or null for none now.
    */
   function update(body: BodySpin, time: number, above: (time: number) => Triple, out: Vector3 | null): void {
-    if (body !== lastBody || time < lastTime) left = 0
+    // The clock also steps back a little when the game is paused.
+    if (body !== lastBody || time < lastTime - 1) left = 0
     lastBody = body
     lastTime = time
     const tick = Math.floor(time * EACH_SECOND)
