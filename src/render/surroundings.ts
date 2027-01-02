@@ -108,6 +108,12 @@ export const surroundings = new SurroundingsNode()
 const reflecting = new WeakMap<MeshStandardMaterial, MeshStandardMaterial>()
 
 /**
+ * How much sun clouds around a craft get, 0 to 1, by its height above the horizon.
+ * shortcut: none past the horizon, though far above a planet the sun still shines there; use the sun's own light if that is seen
+ */
+export const sunlight = () => Math.sqrt(Math.max(0, up.value.dot(sun.value)))
+
+/**
  * Gives a mesh its own hold on the surroundings. From the scene alone they only reach it in frames in which it turns:
  * a craft that drifts would keep old reflections, or use a sky that is gone. The workshop shows the same materials
  * without them, so the flight takes copies. Those also glow when hot.
