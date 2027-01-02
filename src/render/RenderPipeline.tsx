@@ -75,7 +75,7 @@ export function RenderPipeline({
   const hasWgsl = 'isWebGPUBackend' in gl.backend
   const airBody = useTrajectoriesStore((s) => {
     if (!hasWgsl || godRaysOrigin !== 'vehicle') return undefined
-    const vehicle = Object.values(s.vehicles)[0]
+    const vehicle = s.vehicles[s.playerVehicleId]
     const parent = vehicle && s.bodies[vehicle.parentId]
     return parent?.atmosphereRender ? parent : undefined
   })
@@ -196,7 +196,7 @@ function updateGodRaysUniforms(
   const sunPos = evaluateCurve(sunCurve, t)
   const originId =
     origin === 'vehicle'
-      ? Object.keys(store.vehicles)[0]
+      ? store.playerVehicleId
       : useCameraStore.getState().followTargetId
   const followCurve = originId ? store.curves[originId] : undefined
   const followPos = followCurve ? evaluateCurve(followCurve, t) : [0, 0, 0]

@@ -79,7 +79,7 @@ describe('starting the sim', () => {
     expect(made('aero').postMessage.mock.calls[0][0].parts).toHaveLength(ascent.vehicles[0].parts.length)
     const table = new Float32Array(3)
     made('aero').onmessage({ data: { stage: 1, table } })
-    expect(made('vehicle').postMessage).toHaveBeenLastCalledWith({ type: 'air-table', stage: 1, table }, [table.buffer])
+    expect(made('vehicle').postMessage).toHaveBeenLastCalledWith({ type: 'air-table', id: ascent.vehicles[0].id, stage: 1, table }, [table.buffer])
     stopSim()
     expect(made('aero').terminate).toHaveBeenCalled()
     expect(made('vehicle').terminate).toHaveBeenCalled()

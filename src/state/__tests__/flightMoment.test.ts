@@ -12,7 +12,9 @@ const still = { p0: [0, 0, 0], p1: [0, 0, 0], v0: [0, 0, 0], v1: [0, 0, 0], t0: 
 function moment(at: Vec, velocity: Vec, controls: Partial<VehicleControlMeta> = {}, airHeight?: number) {
   const along = (t: number) => at.map((x, i) => x + velocity[i] * t)
   useTrajectoriesStore.setState({
-    vehicles: { craft: { id: 'craft', parentId: 'moon' } },
+    // The player's craft need not be the first.
+    vehicles: { other: { id: 'other', parentId: 'moon' }, craft: { id: 'craft', parentId: 'moon' } },
+    playerVehicleId: 'craft',
     bodies: { moon: { id: 'moon', parentId: 'earth', radius: RADIUS, gm: GM, angularVelocity: 0, axialTilt: 0, airHeight } },
     curves: { moon: still, craft: { p0: along(-50), p1: along(50), v0: velocity, v1: velocity, t0: 0, t1: 100 } },
     vehicleControls: { craft: { surfaceState: 'flying', orientation: [0, 0, 0, 1], mass: 1000, currentThrust: 0, ...controls } },

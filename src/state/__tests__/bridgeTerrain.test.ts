@@ -8,15 +8,16 @@ import { fromBodyFixed, toBodyFixed } from '../../sim/terrain/bodyFrame'
 import { HeldGround } from '../../sim/terrain/contact'
 import { faceToDirection, tileAt, tileKey } from '../../sim/terrain/cube'
 import type { Ground } from '../../sim/terrain/ground'
-import type { TerrainReply, TerrainRequest, TerrainTile } from '../../sim/terrain/messages'
+import type { TerrainInterest, TerrainReply, TerrainRequest, TerrainTile } from '../../sim/terrain/messages'
 import { TerrainServer } from '../../sim/terrain/server'
-import { heightAt } from '../../sim/terrain/tile'
+import { heightAt, tilePoint } from '../../sim/terrain/tile'
 import type { TrajectoryCurve } from '../../sim/types'
 import { forgetFarGround } from '../../sim/vehicle/terrainContact'
 import { pauseSim, resumeSim, startSimWithScenario, stepSim, stopSim } from '../bridge'
 import { closeContact, isGroundReady, lookAhead, openContact, type Craft } from '../contactGround'
 import { useInputStore } from '../input'
 import { closeTerrain, isGroundInTrouble, terrain } from '../terrain'
+import { useMissionStore } from '../mission'
 import { useTrajectoriesStore } from '../trajectories'
 
 // Minutes of flight with three real workers: over a second each, and several on a busy machine.
@@ -144,7 +145,7 @@ async function pass(ms: number) {
     if (real.ground) await new Promise((resolve) => { setImmediate(resolve) })
   }
 }
-const tilesSent = () => [...(sent('vehicle', 'init')[0].groundTiles as TerrainTile[]), ...sent('vehicle', 'ground').flatMap((m) => m.tiles as TerrainTile[])]
+const tilesSent = () => [...((sent('vehicle', 'init')[0].vehicles as { groundTiles: TerrainTile[] }[])[0].groundTiles), ...sent('vehicle', 'ground').flatMap((m) => m.tiles as TerrainTile[])]
 
 const spin = { rotationPhase: 0.5, angularVelocity: moon.physics.angularVelocity, axialTilt: moon.physics.axialTilt }
 const UP: Vec3 = [0.6, 0, 0.8]
@@ -159,9 +160,9 @@ const craftAt = () => {
 }
 const altitude = () => Math.hypot(...craftAt()) - RADIUS
 
-interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; stretch?: number; up?: Vec3; along?: Vec3 }
-/** Starts a craft at the Moon, `height` over the reference sphere. */
-function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, stretch = 1, up = UP, along = ALONG }: Start) {
+interface Start { height: number; climb?: number; across?: number; parentId?: string; powered?: boolean; another?: boolean; anotherHeight?: number; stretch?: number; up?: Vec3; along?: Vec3 }
+/** Starts a craft at the Moon, `height` over the reference sphere; and `another` a quarter of the way round. */
+function start({ height, climb = 0, across = 0, parentId = 'moon', powered = false, another = false, anotherHeight = height, stretch = 1, up = UP, along = ALONG }: Start) {
   const { parts: all, partDefs, resources } = structuredClone(ascent.vehicles[0])
   // The heights asked for below are worked out for the rocket without its strakes.
   const parts = all.filter(({ defId }) => defId !== 'strake')
@@ -172,12 +173,12 @@ function start({ height, climb = 0, across = 0, parentId = 'moon', powered = fal
       ...(parentId === 'earth' && { earth: { position: { sector: [0, 0, 0], local: [0, 0, 0] }, velocity: [0, 0, 0] } }),
       moon: { position: { sector: [0, 0, 0], local: [MOON_AT, 0, 0] }, velocity: [0, 0, 0], rotationPhase: spin.rotationPhase },
     },
-    vehicles: [{
-      id: 'craft', name: 'Craft', parentId, mesh: '',
+    vehicles: [['craft', up, along, height] as const, ...(another ? [['another', along, up, anotherHeight] as const] : [])].map(([id, up, along, height]) => ({
+      id, name: id, parentId, mesh: '',
       position: { sector: [0, 0, 0], local: up.map((value, i) => value * (RADIUS + height) + (i ? 0 : MOON_AT)) },
       velocity: up.map((value, i) => value * climb + along[i] * across),
-      ...(powered && { parts, partDefs, resources }),
-    }],
+      ...(powered && structuredClone({ parts, partDefs, resources })),
+    })),
   } as unknown as Parameters<typeof startSimWithScenario>[0])
 }
 /** Resolves once it runs; module loading takes real time, which `waitFor` lets pass along with made-up time. */
@@ -238,7 +239,7 @@ describe('starting at a body with ground', () => {
     const init = sent('vehicle', 'init')[0]
     expect(init.bodyGround).toEqual([['moon', spin.rotationPhase, spin.axialTilt, -3000, 4000]])
     const at = toBodyFixed(UP, spin, 0)
-    expect((init.groundTiles as TerrainTile[]).map(({ id }) => tileKey(id, ''))).toContain(tileKey(tileAt('moon', at, 16), ''))
+    expect((init.vehicles as { groundTiles: TerrainTile[] }[])[0].groundTiles.map(({ id }) => tileKey(id, ''))).toContain(tileKey(tileAt('moon', at, 16), ''))
     expect(state()).toBe('landed')
     expect(altitude()).toBeCloseTo(GROUND, 1)
   })
@@ -434,7 +435,7 @@ describe('waiting for ground', () => {
     const line = worker('terrain')
     stopSim({ preserveScene: true })
     expect(waiting()).toBe(false)
-    expect(line.posted.at(-1)).toMatchObject({ type: 'cancel', id: 'contact' })
+    expect(line.posted.at(-1)).toMatchObject({ type: 'cancel', id: 'contact:craft' })
     expect(workers.filter(({ alive }) => alive)).toEqual([line])
     const { length } = line.posted
     await pass(1000)
@@ -576,7 +577,7 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
   beforeEach(() => { real.ground = true })
 
   it('has all the ground a parked craft needs', async () => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     const lacking: string[] = []
     for (const [east, north] of [[0, 0], [30, 0], [-20, 45], [60, -50]]) {
       for (const clearance of [5, 12, 40]) {
@@ -587,9 +588,9 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
           const over = RADIUS + (tile ? heightAt(tile, up) : 0) + clearance
           const position = fromBodyFixed(up.map((value) => value * over) as Vec3, spin, 0)
           const parked: Craft = { bodyId: 'moon', time: 0, position, velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance, flying: false }
-          lookAhead(parked)
+          lookAhead('craft', parked)
           await pass(FRAME)
-          ready = tile?.id.lod === 16 && isGroundReady(parked, 0.1)
+          ready = tile?.id.lod === 16 && isGroundReady('craft', parked, 0.1)
         }
         if (!ready) lacking.push(`${clearance} m high, ${east} ${north} m beside`)
       }
@@ -609,6 +610,21 @@ describe.each(CORNERS)('on the real Moon at %s', (_name, corner) => {
 })
 
 describe('after an Earth start', () => {
+  it('lands on the very lowest ground, though the bounds of the Moon come late', async () => {
+    real.level = -3000
+    serving = false
+    await started({ height: -2990, parentId: 'earth' })
+    await pass(2000)
+    expect([waiting(), state()]).toEqual([true, 'flying'])
+    // For the one step it flew before it was known to be at the Moon.
+    expect(complaints.mock.calls.splice(0)).toHaveLength(1)
+    serving = true
+    const states = new Set<string>()
+    await until(() => !!states.add(state()).has('landed'))
+    expect([...states]).toEqual(['flying', 'landed'])
+    expect(altitude()).toBeCloseTo(-3000, 1)
+  })
+
   it.each([25_000, 50_000])('keeps 1000x for a Moon orbit at %i m over high ground, at 30 frames a second', async (height) => {
     real.level = 8000
     frame = 1000 / 30
@@ -635,6 +651,111 @@ describe('after an Earth start', () => {
   })
 })
 
+describe('with two craft', () => {
+  const states = () => ['craft', 'another'].map((id) => store().vehicleControls[id].surfaceState)
+
+  it('commands go to the craft of the player, the first unless another is named', async () => {
+    await started({ height: 0, powered: true, another: true })
+    // Each on ground of its own.
+    expect(states()).toEqual(['landed', 'landed'])
+    expect(store().playerVehicleId).toBe('craft')
+    command({ type: 'set-throttle', value: 1, simTime: 0 })
+    await pass(1000)
+    expect(states()).toEqual(['flying', 'landed'])
+
+    useTrajectoriesStore.setState({ playerVehicleId: 'another' })
+    command({ type: 'set-throttle', value: 0.9, simTime: 0 })
+    await pass(1000)
+    expect(states()).toEqual(['flying', 'flying'])
+    expect(store().vehicleControls).toMatchObject({ craft: { throttle: 1 }, another: { throttle: 0.9 } })
+    expect(waiting()).toBe(false)
+  })
+
+  it('the clock waits for the ground of the player, and that of both is gone after a stop', async () => {
+    await started({ height: 20_000, across: 1600, another: true })
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    await pass(500)
+    serving = false
+    await until(waiting)
+    serving = true
+    await until(() => !waiting())
+    const line = worker('terrain')
+    stopSim()
+    expect(line.posted.filter(({ type }) => type === 'cancel').slice(-2).map(({ id }) => id)).toEqual(['contact:craft', 'contact:another'])
+  })
+
+  it('another craft low over missing ground neither stops the clock nor slows warp', async () => {
+    await started({ height: 2_000_000, another: true, anotherHeight: 5000 })
+    serving = false
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    const from = advances().at(-1)!
+    let waited = false
+    for (let t = 0; t < 300; t += FRAME) {
+      await pass(FRAME)
+      waited ||= waiting()
+    }
+    expect(waited).toBe(false)
+    expect(store().warpRate).toBe(1000)
+    expect(advances().at(-1)! - from).toBeGreaterThan(200)
+    // It fell through, and is put on the ground once that comes.
+    expect(states()).toEqual(['flying', 'crashed'])
+    serving = true
+    command({ type: 'set-warp', rate: 1, simTime: 0 })
+    const height = () => {
+      const [at, moonAt] = [store().curves.another.p1, store().curves.moon.p1]
+      return Math.hypot(at[0] - moonAt[0], at[1] - moonAt[1], at[2] - moonAt[2]) - RADIUS
+    }
+    await until(() => Math.abs(height() - GROUND) < 1)
+  })
+
+  it.each(['craft', 'another'])('the ground of %s is built first while the player flies it', async (player) => {
+    await started({ height: GROUND + 7, across: 1681, another: true })
+    useTrajectoriesStore.setState({ playerVehicleId: player })
+    await pass(1000)
+    const last = Object.fromEntries(sent('terrain', 'interest').map(({ interest }) => {
+      const { id, last } = interest as TerrainInterest
+      return [id, last]
+    }))
+    expect(last).toEqual({ 'contact:craft': player !== 'craft', 'contact:another': player !== 'another' })
+  })
+
+  it('only the one of the player drops warp at another body, and counts for the mission', async () => {
+    await started({ height: 2_000_000, another: true })
+    useMissionStore.getState().start({ title: '', landOn: 'moon' })
+    command({ type: 'set-warp', rate: 1000, simTime: 0 })
+    await pass(100)
+    const says = (id: string, change: object) =>
+      worker('vehicle').onmessage!({ data: { ...store().vehicleControls[id], type: 'vehicle-controls', id, parentId: 'moon', ...change } })
+    says('another', { parentId: 'earth' })
+    expect(store().vehicles.another.parentId).toBe('earth')
+    expect(store().warpRate).toBe(1000)
+    says('craft', { parentId: 'earth' })
+    expect(store().warpRate).toBe(1)
+    says('another', { surfaceState: 'crashed' })
+    expect(useMissionStore.getState().status).toBe('active')
+    says('craft', { surfaceState: 'crashed' })
+    expect(useMissionStore.getState().status).toBe('failed')
+  })
+})
+
+it('the terrain server builds the ground of the player, then the view, then that of other craft', async () => {
+  const ups: Record<string, Vec3> = { other: [1, 0, 0], view: [0, 1, 0], player: [0, 0, 1] }
+  const finest: string[] = []
+  const server = new TerrainServer(async (path) => new Uint8Array(readFileSync(`public${path}`)).buffer, (reply) => {
+    if (reply.type !== 'tile' || reply.tile.id.lod < 16) return
+    const [x, y] = tilePoint(reply.tile.id, 0, 0)
+    finest.push(x > 0.9 ? 'other' : y > 0.9 ? 'view' : 'player')
+  })
+  for (const [id, up] of Object.entries(ups)) {
+    server.receive({ type: 'interest', interest: {
+      id, revision: 1, bodyId: 'moon', eye: up.map((value) => value * (RADIUS + GROUND)) as Vec3, path: [],
+      maxErrorRadians: 0.1, finestWithin: 60, maxTiles: 400, cullBeyondHorizon: id === 'view', last: id === 'other',
+    } })
+  }
+  while (await server.step());
+  expect(finest.filter((id, i) => id !== finest[i - 1])).toEqual(['player', 'view', 'other'])
+})
+
 describe('the ground asked for', () => {
   it.each(CORNERS)('is there for a low flight over %s', async (_name, corner) => {
     // Comes over it some 20 m up, 10 s from now, and is down a second later.
@@ -653,7 +774,7 @@ describe('the ground asked for', () => {
   })
 
   it('is forgotten soon behind a low, fast flight', async () => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     let most = 0
     const over = RADIUS + GROUND + 40
     for (let t = 0; t < 30_000; t += FRAME) {
@@ -662,7 +783,7 @@ describe('the ground asked for', () => {
       const position = UP.map((value, i) => (value * cos + ALONG[i] * sin) * over) as Vec3
       const velocity = UP.map((value, i) => (ALONG[i] * cos - value * sin) * 1700) as Vec3
       looks.count = 0
-      lookAhead({ bodyId: 'moon', time: 0, position, velocity, acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true })
+      lookAhead('craft', { bodyId: 'moon', time: 0, position, velocity, acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true })
       // Each costs about a third of a microsecond.
       if (t > 500) most = Math.max(most, looks.count)
       await pass(FRAME)
@@ -675,7 +796,7 @@ describe('the ground asked for', () => {
     await started({ height: 1_000_000, across: 1300, parentId: 'earth' })
     await pass(2000)
     expect(store().vehicles.craft.parentId).toBe('moon')
-    expect(sent('terrain', 'interest').at(-1)!.interest).toMatchObject({ id: 'contact', bodyId: 'moon' })
+    expect(sent('terrain', 'interest').at(-1)!.interest).toMatchObject({ id: 'contact:craft', bodyId: 'moon' })
     expect(tilesSent().length).toBeGreaterThan(0)
   })
 
@@ -728,15 +849,15 @@ describe('the ground asked for', () => {
   }, 30_000)
 
   it.each([5, 40, 100])('has the finest ground as far aside as a craft %i m high needs, wherever in a tile it is', async (clearance) => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     for (let i = 0; i < 12; i++) {
       const at = UP.map((value, k) => (value + ALONG[k] * i * 7.3 / RADIUS) * (RADIUS + GROUND + clearance)) as Vec3
       const parked: Craft = { bodyId: 'moon', time: 0, position: at, velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance, flying: false }
-      for (let t = 0; t < 3000 && !(t > 500 && isGroundReady(parked, 0.1)); t += FRAME) {
-        lookAhead(parked)
+      for (let t = 0; t < 3000 && !(t > 500 && isGroundReady('craft', parked, 0.1)); t += FRAME) {
+        lookAhead('craft', parked)
         await pass(FRAME)
       }
-      expect(isGroundReady(parked, 0.1)).toBe(true)
+      expect(isGroundReady('craft', parked, 0.1)).toBe(true)
     }
   })
 
@@ -747,18 +868,18 @@ describe('the ground asked for', () => {
   })
 
   it('sends ground again to a worker that forgot it while the craft was away', async () => {
-    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], 'moon', () => true).then(() => true))
+    await running(openContact([{ id: 'moon', gm: 4.9e12, radius: RADIUS, spin }], ['moon'], () => true).then(() => true))
     // Held and forgotten as the vehicle worker does it.
-    const relief = { held: new HeldGround('moon', RADIUS, -3000, 4000), radius: RADIUS, spin }
+    const relief = { held: new HeldGround('moon', RADIUS, -3000, 4000), radius: RADIUS, lowest: -3000, spin }
     const over = (direction: Vec3) => direction.map((value) => value * (RADIUS + GROUND + 3)) as Vec3
     const craft: Craft = { bodyId: 'moon', time: 0, position: over(UP), velocity: [0, 0, 0], acceleration: [0, 0, 0], maxAcceleration: 0, clearance: 5, flying: true }
     const visit = async (position: Vec3) => {
       for (let i = 0; i < 300; i++) {
-        for (const tile of lookAhead({ ...craft, position })) relief.held.add(tile)
+        for (const tile of lookAhead('craft', { ...craft, position })) relief.held.add(tile)
         forgetFarGround(relief, toBodyFixed(position, spin, 0))
         await pass(FRAME)
       }
-      expect(isGroundReady({ ...craft, position }, 0.1)).toBe(true)
+      expect(isGroundReady('craft', { ...craft, position }, 0.1)).toBe(true)
     }
     const here = toBodyFixed(over(UP), spin, 0)
     await visit(over(UP))

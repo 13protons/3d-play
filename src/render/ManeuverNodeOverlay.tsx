@@ -68,7 +68,8 @@ export function ManeuverNodeOverlay({ vehicleId }: ManeuverNodeOverlayProps) {
   const lastNodeRef = useRef<ManeuverNode | null>(null)
   const lastComputedRef = useRef<number | null>(null)
   const [overlay, setOverlay] = useState<OverlayState | null>(null)
-  const plannedFlyby = useFlybyStore((s) => s.planned?.flyby !== undefined)
+  const isPlayer = useTrajectoriesStore((s) => s.playerVehicleId === vehicleId)
+  const plannedFlyby = useFlybyStore((s) => s.planned?.flyby !== undefined) && isPlayer
   const node = useManeuverStore((s) => s.nodes[vehicleId])
   const vehicle = useTrajectoriesStore((s) => s.vehicles[vehicleId])
   const viewport = useThree((s) => s.size)

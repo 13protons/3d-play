@@ -23,8 +23,8 @@ export function groundHeightBelow(body: BodyMeta, relativePosition: Vec3, simTim
 
 /** What the flight is doing now; null until the craft and its body are known. */
 export function flightMoment(): FlightMoment | null {
-  const { vehicles, vehicleControls, bodies, curves, getSimTime, warpRate } = useTrajectoriesStore.getState()
-  const vehicle = Object.values(vehicles)[0]
+  const { vehicles, playerVehicleId, vehicleControls, bodies, curves, getSimTime, warpRate } = useTrajectoriesStore.getState()
+  const vehicle = vehicles[playerVehicleId]
   const controls = vehicle && vehicleControls[vehicle.id]
   const body = vehicle && bodies[vehicle.parentId]
   const path = vehicle && curves[vehicle.id]

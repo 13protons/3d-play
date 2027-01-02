@@ -5,7 +5,7 @@
  * Driven by the bridge via 'advance' messages. No self-scheduling.
  */
 
-import type { AttitudeTarget, BodyGround, TrajectoryCurve, VehicleWorkerInbound } from '../types'
+import type { AttitudeTarget, BodyGround, PlannedBurn, TrajectoryCurve, VehicleInit, VehicleWorkerInbound } from '../types'
 import { fromBodyFixed } from '../terrain/bodyFrame'
 import { HeldGround } from '../terrain/contact'
 import type { TerrainTile } from '../terrain/messages'
@@ -55,15 +55,14 @@ import {
   forgetFarGround,
   fromGroundState,
   meetGround,
+  seeFooting,
   standingState,
   startFooting,
   toGroundState,
   tooFast,
+  wreckBelowGround,
 } from './terrainContact'
 
-let vehicleId = ''
-let parentId = ''
-let stateVec: Float64Array | null = null
 let bodyGMs = new Map<string, number>()
 type BodySurface = {
   radius: number
@@ -85,55 +84,68 @@ let bodySurfaces = new Map<string, BodySurface>()
  */
 let bodyRadii = new Map<string, number>()
 let bodySois: [string, number | undefined][] = []
-let resources: VehicleResources | undefined
-let engine: VehicleEngine | undefined
-let attitude: VehicleAttitude | undefined
-let aero: VehicleAero | undefined
-/** What the air does to the craft in each stage, once measured. Until then `aero` and the parts' drag areas serve. */
-let airTables = new Map<number, Float32Array>()
-/**
- * The structural model when the craft has propulsion. Source of truth for mass,
- * CoM, inertia, fuel, and net thrust. For legacy single-body scenarios it's the
- * synthesized 1-part structure (numerically identical to the old model); for an
- * authored tree it carries the real geometry. Null only for unpowered craft.
- */
-let structure: VehicleStructure | null = null
-/** Per-step thrust + inertia derived from the structure, shared with attitude. */
-let thrustForceBody: Vec3 = [0, 0, 0]
-let thrustTorqueBody: Vec3 = [0, 0, 0]
-let inertiaTensorStep: Mat3 | undefined
-let inertiaInverseStep: Mat3 | null | undefined
-/** Ambient pressure ratio (0 = vacuum, 1 = sea level) from the last advance. */
-let lastPressureRatio = 0
-/** Body-frame CoM from the last advance — for the aero (CoP−CoM) torque arm. */
-let lastCenterOfMass: Vec3 = [0, 0, 0]
-let simTime = 0
 let warpRate = 1
-let throttle = 0
-let orientation: Quaternion = [0, 0, 0, 1]
-let angularVelocity: Vec3 = [0, 0, 0]
-let manualTorque: Vec3 = [0, 0, 0]
-/** Per-axis continuous hold time for manual input, driving the torque ramp. */
-let manualHoldTime: Vec3 = [0, 0, 0]
-/** Last reaction-wheel torque actually commanded — published for diagnostics. */
-let commandedTorque: Vec3 = [0, 0, 0]
-let attitudeTarget: AttitudeTarget = { kind: 'manual' }
-/** Where 'damp' keeps the nose, once the craft has nearly stopped turning. */
-let heldForward: Vec3 | null = null
+
+interface Craft {
+  id: string
+  parentId: string
+  stateVec: Float64Array
+  /** Its own, as it flies in slices that another craft does not need. */
+  simTime: number
+  resources: VehicleResources | undefined
+  engine: VehicleEngine | undefined
+  attitude: VehicleAttitude | undefined
+  aero: VehicleAero | undefined
+  /** What the air does to the craft in each stage, once measured. Until then `aero` and the parts' drag areas serve. */
+  airTables: Map<number, Float32Array>
+  /**
+   * The structural model when the craft has propulsion. Source of truth for mass,
+   * CoM, inertia, fuel, and net thrust. For legacy single-body scenarios it's the
+   * synthesized 1-part structure (numerically identical to the old model); for an
+   * authored tree it carries the real geometry. Null only for unpowered craft.
+   */
+  structure: VehicleStructure | null
+  /** Per-step thrust + inertia derived from the structure, shared with attitude. */
+  thrustForceBody: Vec3
+  thrustTorqueBody: Vec3
+  inertiaTensorStep: Mat3 | undefined
+  inertiaInverseStep: Mat3 | null | undefined
+  /** Ambient pressure ratio (0 = vacuum, 1 = sea level) from the last advance. */
+  lastPressureRatio: number
+  /** Body-frame CoM from the last advance — for the aero (CoP−CoM) torque arm. */
+  lastCenterOfMass: Vec3
+  throttle: number
+  orientation: Quaternion
+  angularVelocity: Vec3
+  manualTorque: Vec3
+  /** Per-axis continuous hold time for manual input, driving the torque ramp. */
+  manualHoldTime: Vec3
+  /** Last reaction-wheel torque actually commanded — published for diagnostics. */
+  commandedTorque: Vec3
+  attitudeTarget: AttitudeTarget
+  /** Where 'damp' keeps the nose, once the craft has nearly stopped turning. */
+  heldForward: Vec3 | null
+  surfaceContact: SurfaceContact
+  landedAt: number
+  /**
+   * Ground of the bodies that have relief; the others are smooth spheres. Its own, as only ground
+   * near the craft is held.
+   */
+  reliefs: Map<string, Relief>
+  /** What the craft stands on, on a body with relief: parked, or under too little power to lift off. */
+  footing: Footing | null
+  /** Sim time at which a craft that has landed stands square to its ground. */
+  squareAt: number
+  /** Whether the ground stopped a craft under power in the last step. */
+  heldUp: boolean
+  /** What the air did in the last step; null on the ground. */
+  airLoads: AeroForceOutput | null
+}
+
+const crafts = new Map<string, Craft>()
+
 /** rad/s */
 const NEARLY_STILL = 0.05
-let surfaceContact: SurfaceContact = { type: 'flying' }
-let landedAt = 0
-/** Ground of the bodies that have relief; the others are smooth spheres. */
-let reliefs = new Map<string, Relief>()
-/** What the craft stands on, on a body with relief: parked, or under too little power to lift off. */
-let footing: Footing | null = null
-/** Sim time at which a craft that has landed stands square to its ground. */
-let squareAt = 0
-/** Whether the ground stopped a craft under power in the last step. */
-let heldUp = false
-/** What the air did in the last step; null on the ground. */
-let airLoads: AeroForceOutput | null = null
 
 const LANDING_SPEED_THRESHOLD = 10
 /** Seconds a craft takes to stand square to its ground after touchdown. */
@@ -147,48 +159,48 @@ const MAX_SLICE_SECONDS = 10
 /** The same while the air can turn the craft: a twist of the air held for longer feeds its swing instead of damping it. */
 const MAX_TURNING_SLICE_SECONDS = 1 / 60
 
-function emitControls(): void {
+function emitControls(craft: Craft): void {
   postMessage({
     type: 'vehicle-controls',
-    id: vehicleId,
-    parentId,
-    throttle,
-    orientation,
-    angularVelocity,
-    attitudeTargetKind: attitudeTarget.kind,
-    surfaceState: surfaceContact.type,
-    heldUp,
-    groundClearance: structure?.groundClearance(),
-    reactionWheelTorque: attitude?.reactionWheelTorque,
-    commandedTorque,
-    mass: resources?.mass,
-    fuelMass: resources?.fuelMass,
-    maxThrust: structure ? structure.totalMaxThrust(lastPressureRatio) : engine?.maxThrust,
-    isp: structure ? structure.isp(lastPressureRatio) : engine?.isp,
-    currentThrust: structure
-      ? structure.stageFuel() > 0
-        ? structure.totalMaxThrust(lastPressureRatio) * throttle
+    id: craft.id,
+    parentId: craft.parentId,
+    throttle: craft.throttle,
+    orientation: craft.orientation,
+    angularVelocity: craft.angularVelocity,
+    attitudeTargetKind: craft.attitudeTarget.kind,
+    surfaceState: craft.surfaceContact.type,
+    heldUp: craft.heldUp,
+    groundClearance: craft.structure?.groundClearance(),
+    reactionWheelTorque: craft.attitude?.reactionWheelTorque,
+    commandedTorque: craft.commandedTorque,
+    mass: craft.resources?.mass,
+    fuelMass: craft.resources?.fuelMass,
+    maxThrust: craft.structure ? craft.structure.totalMaxThrust(craft.lastPressureRatio) : craft.engine?.maxThrust,
+    isp: craft.structure ? craft.structure.isp(craft.lastPressureRatio) : craft.engine?.isp,
+    currentThrust: craft.structure
+      ? craft.structure.stageFuel() > 0
+        ? craft.structure.totalMaxThrust(craft.lastPressureRatio) * craft.throttle
         : 0
       : undefined,
-    aeroForceWorld: airLoads && shouldEmitAeroForce(airLoads.forceWorld) ? airLoads.forceWorld : undefined,
-    ...(airLoads && airLoads.diagnostics.density > 0 && airReadings(airLoads)),
-    finAngles: structure?.turnedFins.map((angle, i): [string, number] => [structure!.fins[i].instanceId, angle]),
-    gimbalAngles: structure?.swungEngines,
-    currentStage: structure?.currentStage,
-    canStage: structure?.canStage(),
-    stages: structure?.stageSummaries(),
+    aeroForceWorld: craft.airLoads && shouldEmitAeroForce(craft.airLoads.forceWorld) ? craft.airLoads.forceWorld : undefined,
+    ...(craft.airLoads && craft.airLoads.diagnostics.density > 0 && airReadings(craft, craft.airLoads)),
+    finAngles: craft.structure?.turnedFins.map((angle, i): [string, number] => [craft.structure!.fins[i].instanceId, angle]),
+    gimbalAngles: craft.structure?.swungEngines,
+    currentStage: craft.structure?.currentStage,
+    canStage: craft.structure?.canStage(),
+    stages: craft.structure?.stageSummaries(),
     // Body-frame CoM so the renderer can pivot the craft about it (it shifts as
     // fuel burns and jumps on staging). The tracked trajectory point is the CoM.
-    centerOfMass: structure ? structure.aggregate().centerOfMass : undefined,
-    thrustBody: structure ? thrustForceBody : undefined,
-    torqueBody: structure ? thrustTorqueBody : undefined,
-    pressureRatio: structure ? lastPressureRatio : undefined,
-    centerOfPressure: centerOfPressure(),
-    centerOfThrust: structure?.centerOfThrust,
+    centerOfMass: craft.structure ? craft.structure.aggregate().centerOfMass : undefined,
+    thrustBody: craft.structure ? craft.thrustForceBody : undefined,
+    torqueBody: craft.structure ? craft.thrustTorqueBody : undefined,
+    pressureRatio: craft.structure ? craft.lastPressureRatio : undefined,
+    centerOfPressure: centerOfPressure(craft),
+    centerOfThrust: craft.structure?.centerOfThrust,
   })
 }
 
-function airReadings({ diagnostics: { dynamicPressure, mach, speed, relativeAirVelocityWorld, model } }: AeroForceOutput) {
+function airReadings({ orientation }: Craft, { diagnostics: { dynamicPressure, mach, speed, relativeAirVelocityWorld, model } }: AeroForceOutput) {
   const nose = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
   return {
     dynamicPressure,
@@ -200,22 +212,20 @@ function airReadings({ diagnostics: { dynamicPressure, mach, speed, relativeAirV
 }
 
 /** Where along the craft the air pushes it aside, for the debug overlay. */
-function centerOfPressure(): Vec3 | undefined {
-  if (!structure || !airLoads) return undefined
-  const toBody = mat3Transpose(mat3FromQuaternion(orientation))
-  const [x, y, z] = mat3MulVec(toBody, airLoads.forceWorld)
-  const [turnX, turnY] = mat3MulVec(toBody, airLoads.torqueWorld)
+function centerOfPressure(craft: Craft): Vec3 | undefined {
+  if (!craft.structure || !craft.airLoads) return undefined
+  const toBody = mat3Transpose(mat3FromQuaternion(craft.orientation))
+  const [x, y, z] = mat3MulVec(toBody, craft.airLoads.forceWorld)
+  const [turnX, turnY] = mat3MulVec(toBody, craft.airLoads.torqueWorld)
   const aside = x * x + y * y
   // Flying straight into the wind, nothing pushes aside.
   if (aside < 1e-4 * z * z || aside === 0) return undefined
-  return [0, 0, lastCenterOfMass[2] + (turnY * x - turnX * y) / aside]
+  return [0, 0, craft.lastCenterOfMass[2] + (turnY * x - turnX * y) / aside]
 }
 
-function emitCurves(prevTime: number, prevState: Float64Array, burnDeltaV?: number): void {
-  if (!stateVec) return
-
-  const curve: TrajectoryCurve = {
-    id: vehicleId,
+function curveSince({ id, stateVec, simTime }: Craft, prevTime: number, prevState: Float64Array): TrajectoryCurve {
+  return {
+    id,
     parentId: '',
     p0: [prevState[0], prevState[1], prevState[2]],
     v0: [prevState[3], prevState[4], prevState[5]],
@@ -224,26 +234,138 @@ function emitCurves(prevTime: number, prevState: Float64Array, burnDeltaV?: numb
     v1: [stateVec[3], stateVec[4], stateVec[5]],
     t1: simTime,
   }
+}
 
-  postMessage({
-    type: 'vehicle-trajectories',
-    simTime,
-    curves: [curve],
-    burnDeltaV,
-  })
+function createCraft(init: VehicleInit, bodyCurves: TrajectoryCurve[], bodyGround: BodyGround[]): Craft {
+  const absPos = toAbsolute(init.position)
+  const craft: Craft = {
+    id: init.id,
+    parentId: init.parentId,
+    stateVec: new Float64Array([
+      absPos[0], absPos[1], absPos[2],
+      init.velocity[0], init.velocity[1], init.velocity[2],
+    ]),
+    simTime: 0,
+    resources: init.resources,
+    engine: init.engine,
+    attitude: init.attitude,
+    aero: init.aero,
+    airTables: new Map(),
+    structure: null,
+    thrustForceBody: [0, 0, 0],
+    thrustTorqueBody: [0, 0, 0],
+    inertiaTensorStep: undefined,
+    inertiaInverseStep: undefined,
+    lastPressureRatio: 0,
+    lastCenterOfMass: [0, 0, 0],
+    throttle: 0,
+    orientation: [0, 0, 0, 1],
+    angularVelocity: [0, 0, 0],
+    manualTorque: [0, 0, 0],
+    manualHoldTime: [0, 0, 0],
+    commandedTorque: [0, 0, 0],
+    attitudeTarget: { kind: 'manual' },
+    heldForward: null,
+    surfaceContact: { type: 'flying' },
+    landedAt: 0,
+    reliefs: new Map(),
+    footing: null,
+    squareAt: 0,
+    heldUp: false,
+    airLoads: null,
+  }
+
+  // Build the structural model. An authored part tree wins; otherwise, a
+  // powered craft gets a degenerate 1-part structure that reproduces the
+  // single-body numbers exactly. Unpowered craft (no engine) have none.
+  if (init.parts && init.parts.length > 0 && init.partDefs) {
+    craft.structure = new VehicleStructure(init.parts, new Map(init.partDefs))
+  } else if (craft.resources && craft.engine) {
+    craft.structure = VehicleStructure.singleBody({
+      dryMass: craft.resources.dryMass,
+      fuelMass: craft.resources.fuelMass,
+      maxThrust: craft.engine.maxThrust,
+      isp: craft.engine.isp,
+      reactionWheelTorque: craft.attitude?.reactionWheelTorque,
+    })
+  }
+  // A multi-part craft without an authored attitude derives its controller
+  // limits from geometry (diagonal of the inertia tensor + summed wheels).
+  if (craft.structure && !craft.attitude) {
+    const agg = craft.structure.aggregate()
+    if (agg.inertiaInverse) {
+      craft.attitude = {
+        momentOfInertia: [agg.inertia[0], agg.inertia[4], agg.inertia[8]],
+        reactionWheelTorque: craft.structure.reactionWheelTorque,
+      }
+    }
+  }
+  setBodyGround(craft, bodyGround)
+  holdGround(craft, init.groundTiles ?? [])
+
+  const parentCurve = bodyCurves.find((curve) => curve.id === craft.parentId)
+  const parentSurface = bodySurfaces.get(craft.parentId)
+  if (parentCurve && parentSurface) {
+    const parentPosition = evaluateCurve(parentCurve, craft.simTime)
+    const parentVelocity = evaluateCurveVelocity(parentCurve, craft.simTime)
+    const relativePosition: Vec3 = [
+      craft.stateVec[0] - parentPosition[0],
+      craft.stateVec[1] - parentPosition[1],
+      craft.stateVec[2] - parentPosition[2],
+    ]
+    const relativeVelocity: Vec3 = [
+      craft.stateVec[3] - parentVelocity[0],
+      craft.stateVec[4] - parentVelocity[1],
+      craft.stateVec[5] - parentVelocity[2],
+    ]
+    // Stand the vehicle up: forward (+Z) radial-out, pitch (+X) along East,
+    // yaw (+Y) along North — so the controls map to compass directions.
+    const launchFrame = surfaceFrame(relativePosition, parentSurface.rotationAxis)
+    if (launchFrame) {
+      craft.orientation = quaternionFromBasis(launchFrame.east, launchFrame.north, launchFrame.up)
+    }
+    // Rest the craft on its base, not its tracked CoM: the contact sphere is the
+    // body radius plus the vehicle's ground clearance (CoM-to-base height).
+    const contactRadius = parentSurface.radius + (craft.structure?.groundClearance() ?? 0)
+    const relief = craft.reliefs.get(craft.parentId)
+    if (relief) {
+      const start = toGroundState(relief, relativePosition, relativeVelocity, craft.simTime)
+      craft.footing = startFooting(relief, start, craft.structure?.groundClearance() ?? 0, LANDING_SPEED_THRESHOLD)
+      if (craft.footing) {
+        const type = tooFast(start.velocity, craft.footing.normal, LANDING_SPEED_THRESHOLD) ? 'crashed' : 'landed'
+        craft.surfaceContact = { type, surfaceNormal: fromBodyFixed(craft.footing.normal, relief.spin, craft.simTime) }
+        standOnGround(craft, relief, craft.footing, parentPosition, parentVelocity)
+        if (type === 'landed') squareUp(craft, relief, craft.footing, 1)
+      }
+    } else {
+      craft.surfaceContact = classifySurfaceContact({
+        relativePosition,
+        relativeVelocity,
+        parentRadius: contactRadius,
+        landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
+      })
+    }
+    if (!relief && craft.surfaceContact.type !== 'flying') {
+      const landed = rotatingSurfaceState({
+        landedAt: craft.landedAt,
+        simTime: craft.simTime,
+        initialSurfaceNormal: craft.surfaceContact.surfaceNormal,
+        parentPosition,
+        parentVelocity,
+        parentRadius: contactRadius,
+        parentAngularVelocity: parentSurface.angularVelocity,
+        parentRotationAxis: parentSurface.rotationAxis,
+      })
+      craft.stateVec.set([...landed.position, ...landed.velocity])
+    }
+  }
+  return craft
 }
 
 onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
   const msg = e.data
 
   if (msg.type === 'init') {
-    vehicleId = msg.vehicle.id
-    parentId = msg.vehicle.parentId
-    const absPos = toAbsolute(msg.vehicle.position)
-    stateVec = new Float64Array([
-      absPos[0], absPos[1], absPos[2],
-      msg.vehicle.velocity[0], msg.vehicle.velocity[1], msg.vehicle.velocity[2],
-    ])
     bodyGMs = new Map(msg.bodyGMs)
     bodySurfaces = new Map(msg.bodySurfaces.map(([id, radius, angularVelocity, axialTilt, atmosphere]) => [
       id,
@@ -251,237 +373,145 @@ onmessage = (e: MessageEvent<VehicleWorkerInbound>) => {
     ]))
     bodyRadii = new Map(msg.bodySurfaces.map(([id, radius]) => [id, radius]))
     bodySois = msg.bodySois ?? []
-    resources = msg.resources
-    engine = msg.engine
-    attitude = msg.attitude
-    aero = msg.aero
-    airTables = new Map()
-
-    // Build the structural model. An authored part tree wins; otherwise, a
-    // powered craft gets a degenerate 1-part structure that reproduces the
-    // single-body numbers exactly. Unpowered craft (no engine) have none.
-    if (msg.parts && msg.parts.length > 0 && msg.partDefs) {
-      structure = new VehicleStructure(msg.parts, new Map(msg.partDefs))
-    } else if (resources && engine) {
-      structure = VehicleStructure.singleBody({
-        dryMass: resources.dryMass,
-        fuelMass: resources.fuelMass,
-        maxThrust: engine.maxThrust,
-        isp: engine.isp,
-        reactionWheelTorque: attitude?.reactionWheelTorque,
-      })
-    } else {
-      structure = null
-    }
-    // A multi-part craft without an authored attitude derives its controller
-    // limits from geometry (diagonal of the inertia tensor + summed wheels).
-    if (structure && !attitude) {
-      const agg = structure.aggregate()
-      if (agg.inertiaInverse) {
-        attitude = {
-          momentOfInertia: [agg.inertia[0], agg.inertia[4], agg.inertia[8]],
-          reactionWheelTorque: structure.reactionWheelTorque,
-        }
-      }
-    }
-    thrustForceBody = [0, 0, 0]
-    thrustTorqueBody = [0, 0, 0]
-    inertiaTensorStep = undefined
-    inertiaInverseStep = undefined
-    lastPressureRatio = 0
-    lastCenterOfMass = [0, 0, 0]
-
-    simTime = 0
     warpRate = 1
-    throttle = 0
-    orientation = [0, 0, 0, 1]
-    angularVelocity = [0, 0, 0]
-    manualTorque = [0, 0, 0]
-    manualHoldTime = [0, 0, 0]
-    heldForward = null
-    attitudeTarget = { kind: 'manual' }
-    surfaceContact = { type: 'flying' }
-    landedAt = 0
-    footing = null
-    squareAt = 0
-    airLoads = null
-    reliefs = new Map()
-    setBodyGround(msg.bodyGround ?? [])
-    holdGround(msg.groundTiles ?? [])
-
-    const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
-    const parentSurface = bodySurfaces.get(parentId)
-    if (parentCurve && parentSurface) {
-      const parentPosition = evaluateCurve(parentCurve, simTime)
-      const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
-      const relativePosition: Vec3 = [
-        stateVec[0] - parentPosition[0],
-        stateVec[1] - parentPosition[1],
-        stateVec[2] - parentPosition[2],
-      ]
-      const relativeVelocity: Vec3 = [
-        stateVec[3] - parentVelocity[0],
-        stateVec[4] - parentVelocity[1],
-        stateVec[5] - parentVelocity[2],
-      ]
-      // Stand the vehicle up: forward (+Z) radial-out, pitch (+X) along East,
-      // yaw (+Y) along North — so the controls map to compass directions.
-      const launchFrame = surfaceFrame(relativePosition, parentSurface.rotationAxis)
-      if (launchFrame) {
-        orientation = quaternionFromBasis(launchFrame.east, launchFrame.north, launchFrame.up)
-      }
-      // Rest the craft on its base, not its tracked CoM: the contact sphere is the
-      // body radius plus the vehicle's ground clearance (CoM-to-base height).
-      const contactRadius = parentSurface.radius + (structure?.groundClearance() ?? 0)
-      const relief = reliefs.get(parentId)
-      if (relief) {
-        const start = toGroundState(relief, relativePosition, relativeVelocity, simTime)
-        footing = startFooting(relief, start, structure?.groundClearance() ?? 0, LANDING_SPEED_THRESHOLD)
-        if (footing) {
-          const type = tooFast(start.velocity, footing.normal, LANDING_SPEED_THRESHOLD) ? 'crashed' : 'landed'
-          surfaceContact = { type, surfaceNormal: fromBodyFixed(footing.normal, relief.spin, simTime) }
-          standOnGround(relief, footing, stateVec, parentPosition, parentVelocity)
-          if (type === 'landed') squareUp(relief, footing, 1)
-        }
-      } else {
-        surfaceContact = classifySurfaceContact({
-          relativePosition,
-          relativeVelocity,
-          parentRadius: contactRadius,
-          landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
-        })
-      }
-      if (!relief && surfaceContact.type !== 'flying') {
-        const landed = rotatingSurfaceState({
-          landedAt,
-          simTime,
-          initialSurfaceNormal: surfaceContact.surfaceNormal,
-          parentPosition,
-          parentVelocity,
-          parentRadius: contactRadius,
-          parentAngularVelocity: parentSurface.angularVelocity,
-          parentRotationAxis: parentSurface.rotationAxis,
-        })
-        stateVec.set([...landed.position, ...landed.velocity])
-      }
-    }
-
-    // Build derivative from initial body curves and integrate to initial time
-    const initState = new Float64Array(stateVec)
-    emitCurves(0, initState)
-    emitControls()
+    crafts.clear()
+    for (const vehicle of msg.vehicles) crafts.set(vehicle.id, createCraft(vehicle, msg.bodyCurves, msg.bodyGround ?? []))
+    postMessage({
+      type: 'vehicle-trajectories',
+      simTime: 0,
+      curves: [...crafts.values()].map((craft) => curveSince(craft, 0, craft.stateVec)),
+      burnDeltaV: {},
+    })
+    crafts.forEach(emitControls)
   }
 
-  if (msg.type === 'air-table') airTables.set(msg.stage, msg.table)
+  if (msg.type === 'set-warp') {
+    warpRate = msg.rate
+    for (const craft of crafts.values()) {
+      let changedControls = false
+      if (shouldStabilizeAngularVelocityForWarp(msg.rate)) {
+        craft.angularVelocity = [0, 0, 0]
+        craft.manualTorque = [0, 0, 0]
+        craft.manualHoldTime = [0, 0, 0]
+        craft.attitudeTarget = { kind: 'manual' }
+        changedControls = true
+      }
+      if (shouldDisableThrottleForWarp(msg.rate)) {
+        craft.throttle = 0
+        changedControls = true
+      }
+      if (changedControls) emitControls(craft)
+    }
+  }
+
+  if (msg.type === 'advance') {
+    const moved = [...crafts.values()].filter((craft) => craft.simTime < msg.targetTime)
+    const burnDeltaV: Record<string, number> = {}
+    const curves = [...crafts.values()].map((craft) => {
+      const { curve, delivered } = advanceCraft(craft, msg)
+      if (delivered !== undefined) burnDeltaV[craft.id] = delivered
+      return curve
+    })
+    // All in one message, as its arrival tells the bridge that the advance is done.
+    postMessage({ type: 'vehicle-trajectories', simTime: msg.targetTime, curves, burnDeltaV })
+    moved.forEach(emitControls)
+  }
+
+  const craft = 'id' in msg && crafts.get(msg.id)
+  if (!craft) return
+
+  if (msg.type === 'air-table') craft.airTables.set(msg.stage, msg.table)
 
   if (msg.type === 'ground') {
-    setBodyGround(msg.bodyGround ?? [])
-    holdGround(msg.tiles)
+    setBodyGround(craft, msg.bodyGround ?? [])
+    holdGround(craft, msg.tiles)
   }
 
   if (msg.type === 'set-throttle') {
-    throttle = Math.max(0, Math.min(1, msg.value))
-    emitControls()
+    craft.throttle = Math.max(0, Math.min(1, msg.value))
+    emitControls(craft)
   }
 
   if (msg.type === 'set-attitude') {
-    manualTorque = [msg.pitch, msg.yaw, msg.roll]
-    emitControls()
+    craft.manualTorque = [msg.pitch, msg.yaw, msg.roll]
+    emitControls(craft)
   }
 
   if (msg.type === 'set-attitude-target') {
     // High-frequency from the autopilot — don't re-emit controls here.
     // The next `advance` will broadcast updated state.
-    attitudeTarget = msg.target
+    craft.attitudeTarget = msg.target
   }
 
   if (msg.type === 'stage') {
-    if (structure) {
-      const jettisoned = structure.stage()
+    if (craft.structure) {
+      const jettisoned = craft.structure.stage()
       if (jettisoned.length > 0) {
         // Structural-sync: tell the outside render mirror what was dropped.
-        postMessage({ type: 'vehicle-structure', id: vehicleId, jettisoned, currentStage: structure.currentStage })
+        postMessage({ type: 'vehicle-structure', id: craft.id, jettisoned, currentStage: craft.structure.currentStage })
         // Mass/fuel readouts change immediately on a clean step boundary.
-        if (resources) {
-          const agg = structure.aggregate()
-          resources = { dryMass: resources.dryMass, fuelMass: structure.totalFuel(), mass: agg.mass }
+        if (craft.resources) {
+          const agg = craft.structure.aggregate()
+          craft.resources = { dryMass: craft.resources.dryMass, fuelMass: craft.structure.totalFuel(), mass: agg.mass }
         }
-        emitControls()
+        emitControls(craft)
       }
     }
   }
+}
 
-  if (msg.type === 'set-warp') {
-    warpRate = msg.rate
-    let changedControls = false
-    if (shouldStabilizeAngularVelocityForWarp(msg.rate)) {
-      angularVelocity = [0, 0, 0]
-      manualTorque = [0, 0, 0]
-      manualHoldTime = [0, 0, 0]
-      attitudeTarget = { kind: 'manual' }
-      changedControls = true
-    }
-    if (shouldDisableThrottleForWarp(msg.rate)) {
-      throttle = 0
-      changedControls = true
-    }
-    if (changedControls) emitControls()
+/** Flies one craft to the time asked for. `delivered` is the planned burn's ΔV, if any. */
+function advanceCraft(craft: Craft, msg: Extract<VehicleWorkerInbound, { type: 'advance' }>): { curve: TrajectoryCurve; delivered?: number } {
+  const { targetTime } = msg
+  const burn = msg.burns?.[craft.id]
+  if (targetTime <= craft.simTime) return { curve: curveSince(craft, craft.simTime, craft.stateVec) }
+
+  for (const relief of craft.reliefs.values()) relief.mayLack = msg.playerId !== undefined && craft.id !== msg.playerId
+  const startTime = craft.simTime
+  const startState = new Float64Array(craft.stateVec)
+  const turns = craft.structure && !shouldStabilizeAngularVelocityForWarp(warpRate) && (craft.airTables.has(craft.structure.currentStage) || craft.structure.fins.length > 0)
+  const length = turns ? MAX_TURNING_SLICE_SECONDS : MAX_SLICE_SECONDS
+  // A frame of just about one slice is one: the sliver left over would fly without air.
+  const slices = Math.max(1, Math.ceil((targetTime - startTime) / length - 1e-6))
+  let delivered: number | undefined
+  for (let i = 1; i <= slices; i++) {
+    const sliceEnd = i === slices ? targetTime : startTime + i * length
+    const more = advanceSlice(craft, msg.bodyCurves, sliceEnd, burn && { ...burn, remaining: burn.remaining - (delivered ?? 0) })
+    if (more !== undefined) delivered = (delivered ?? 0) + more
   }
-
-  if (msg.type === 'advance') {
-    if (!stateVec) return
-    const targetTime = msg.targetTime
-    if (targetTime <= simTime) {
-      emitCurves(simTime, new Float64Array(stateVec))
-      return
-    }
-
-    const startTime = simTime
-    const startState = new Float64Array(stateVec)
-    const turns = structure && !shouldStabilizeAngularVelocityForWarp(warpRate) && (airTables.has(structure.currentStage) || structure.fins.length > 0)
-    const length = turns ? MAX_TURNING_SLICE_SECONDS : MAX_SLICE_SECONDS
-    // A frame of just about one slice is one: the sliver left over would fly without air.
-    const slices = Math.max(1, Math.ceil((targetTime - startTime) / length - 1e-6))
-    let burnDeltaV: number | undefined
-    for (let i = 1; i <= slices; i++) {
-      const sliceEnd = i === slices ? targetTime : startTime + i * length
-      const burn = msg.burn && { ...msg.burn, remaining: msg.burn.remaining - (burnDeltaV ?? 0) }
-      const delivered = advanceSlice({ ...msg, burn }, stateVec, sliceEnd)
-      if (delivered !== undefined) burnDeltaV = (burnDeltaV ?? 0) + delivered
-    }
-    const relief = reliefs.get(parentId)
-    const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
-    if (parentCurve && (surfaceContact.type !== 'flying' || heldUp)) startState.set(groundBefore(stateVec, parentCurve, startTime))
-    if (relief && parentCurve) forgetFarGround(relief, groundState(relief, stateVec, parentCurve, simTime).position)
-    emitCurves(startTime, startState, burnDeltaV)
-    emitControls()
-  }
+  const relief = craft.reliefs.get(craft.parentId)
+  const parentCurve = msg.bodyCurves.find((curve) => curve.id === craft.parentId)
+  if (parentCurve && (craft.surfaceContact.type !== 'flying' || craft.heldUp)) startState.set(groundBefore(craft, parentCurve, startTime))
+  if (relief && parentCurve) forgetFarGround(relief, groundState(relief, craft.stateVec, parentCurve, craft.simTime).position)
+  return { curve: curveSince(craft, startTime, startState), delivered }
 }
 
 /** Fly (or sit on the ground) until `targetTime`. Returns the planned burn's delivered ΔV, if any. */
 function advanceSlice(
-  msg: Extract<VehicleWorkerInbound, { type: 'advance' }>,
-  stateVec: Float64Array,
+  craft: Craft,
+  bodyCurves: TrajectoryCurve[],
   targetTime: number,
+  burn?: PlannedBurn,
 ): number | undefined {
-  const prevTime = simTime
+  const { stateVec } = craft
+  const prevTime = craft.simTime
   const prevState = new Float64Array(stateVec)
-  const elapsedSeconds = targetTime - simTime
-  manualHoldTime = advanceManualHoldTime(manualHoldTime, manualTorque, elapsedSeconds)
-  airLoads = null
-  heldUp = false
-  if (attitudeTarget.kind !== 'damp' || manualTorque[0] || manualTorque[1] || surfaceContact.type !== 'flying') heldForward = null
-  else if (!heldForward && Math.hypot(angularVelocity[0], angularVelocity[1]) < NEARLY_STILL) heldForward = mat3MulVec(mat3FromQuaternion(orientation), [0, 0, 1])
+  const elapsedSeconds = targetTime - craft.simTime
+  craft.manualHoldTime = advanceManualHoldTime(craft.manualHoldTime, craft.manualTorque, elapsedSeconds)
+  craft.airLoads = null
+  craft.heldUp = false
+  if (craft.attitudeTarget.kind !== 'damp' || craft.manualTorque[0] || craft.manualTorque[1] || craft.surfaceContact.type !== 'flying') craft.heldForward = null
+  else if (!craft.heldForward && Math.hypot(craft.angularVelocity[0], craft.angularVelocity[1]) < NEARLY_STILL) craft.heldForward = mat3MulVec(mat3FromQuaternion(craft.orientation), [0, 0, 1])
 
-  if (surfaceContact.type === 'flying') {
+  if (craft.surfaceContact.type === 'flying') {
     const position: Vec3 = [stateVec[0], stateVec[1], stateVec[2]]
-    parentId = dominantBody(
+    craft.parentId = dominantBody(
       position,
       bodySois.flatMap(([id, soiRadius]) => {
-        const curve = msg.bodyCurves.find((c) => c.id === id)
-        return curve ? [{ id, position: evaluateCurve(curve, simTime), soiRadius }] : []
+        const curve = bodyCurves.find((c) => c.id === id)
+        return curve ? [{ id, position: evaluateCurve(curve, craft.simTime), soiRadius }] : []
       }),
-      parentId,
+      craft.parentId,
     )
   }
 
@@ -490,16 +520,16 @@ function advanceSlice(
   // scaled down on the step that empties the tank, zero when dry. Net thrust
   // (force + torque about the CoM) and the inertia tensor are stashed for the
   // derivative and the attitude integrator below.
-  const parentCurve = msg.bodyCurves.find((curve) => curve.id === parentId)
-  const parentSurface = bodySurfaces.get(parentId)
-  const relief = reliefs.get(parentId)
+  const parentCurve = bodyCurves.find((curve) => curve.id === craft.parentId)
+  const parentSurface = bodySurfaces.get(craft.parentId)
+  const relief = craft.reliefs.get(craft.parentId)
 
   // Ambient pressure ratio (0 = vacuum, 1 = sea level) for atmospheric engine
   // performance. For an isothermal exponential atmosphere pressure tracks
   // density, so the ratio is just density / surface density at this altitude.
   let pressureRatio = 0
   if (parentCurve && parentSurface?.atmosphere) {
-    const parentPosition = evaluateCurve(parentCurve, simTime)
+    const parentPosition = evaluateCurve(parentCurve, craft.simTime)
     const altitude = Math.hypot(
       stateVec[0] - parentPosition[0],
       stateVec[1] - parentPosition[1],
@@ -508,34 +538,34 @@ function advanceSlice(
     const density = exponentialAtmosphereDensity(parentSurface.atmosphere, altitude)
     pressureRatio = Math.min(1, Math.max(0, density / parentSurface.atmosphere.surfaceDensity))
   }
-  lastPressureRatio = pressureRatio
+  craft.lastPressureRatio = pressureRatio
 
-  let effectiveThrottle = throttle
+  let effectiveThrottle = craft.throttle
   let burnDeltaV: number | undefined
-  thrustForceBody = [0, 0, 0]
-  thrustTorqueBody = [0, 0, 0]
-  inertiaTensorStep = undefined
-  inertiaInverseStep = undefined
-  const desired = attitude
-    ? desiredControlTorque(orientation, angularVelocity, [Infinity, Infinity, Infinity])
+  craft.thrustForceBody = [0, 0, 0]
+  craft.thrustTorqueBody = [0, 0, 0]
+  craft.inertiaTensorStep = undefined
+  craft.inertiaInverseStep = undefined
+  const desired = craft.attitude
+    ? desiredControlTorque(craft, craft.orientation, craft.angularVelocity, [Infinity, Infinity, Infinity])
     : ([0, 0, 0] as Vec3)
-  if (structure) {
-    const agg = structure.aggregate()
-    lastCenterOfMass = agg.centerOfMass
-    if (resources) resources = { dryMass: resources.dryMass, fuelMass: structure.totalFuel(), mass: agg.mass }
+  if (craft.structure) {
+    const agg = craft.structure.aggregate()
+    craft.lastCenterOfMass = agg.centerOfMass
+    if (craft.resources) craft.resources = { dryMass: craft.resources.dryMass, fuelMass: craft.structure.totalFuel(), mass: agg.mass }
     effectiveThrottle = fuelLimitedThrottle({
-      maxThrust: structure.totalMaxThrust(pressureRatio),
-      isp: structure.isp(pressureRatio),
-      throttle,
-      fuelMass: structure.stageFuel(),
+      maxThrust: craft.structure.totalMaxThrust(pressureRatio),
+      isp: craft.structure.isp(pressureRatio),
+      throttle: craft.throttle,
+      fuelMass: craft.structure.stageFuel(),
       elapsedSeconds,
     })
     // Use the geometric tensor only when it inverts (a real multi-part craft).
     // The synthesized single-body case stays on the authored diagonal MoI.
     if (agg.inertiaInverse) {
-      inertiaTensorStep = agg.inertia
-      inertiaInverseStep = agg.inertiaInverse
-      if (attitude) attitude.momentOfInertia = [agg.inertia[0], agg.inertia[4], agg.inertia[8]]
+      craft.inertiaTensorStep = agg.inertia
+      craft.inertiaInverseStep = agg.inertiaInverse
+      if (craft.attitude) craft.attitude.momentOfInertia = [agg.inertia[0], agg.inertia[4], agg.inertia[8]]
     }
 
     // Gimbaled thrust: point the engines toward the controller's desired
@@ -543,25 +573,25 @@ function advanceSlice(
     // mount point, and the integrator + reaction wheels take it from there. The
     // deflection range is the only limit; a centered engine has no moment arm,
     // so the solve yields no deflection and the craft just steers with wheels.
-    const { gx, gy } = structure.solveGimbal(agg.centerOfMass, effectiveThrottle, desired[0], desired[1], pressureRatio)
-    structure.moveGimbals(gx, gy, elapsedSeconds)
-    const thrust = structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, pressureRatio)
-    thrustForceBody = thrust.force
-    thrustTorqueBody = thrust.torque
+    const { gx, gy } = craft.structure.solveGimbal(agg.centerOfMass, effectiveThrottle, desired[0], desired[1], pressureRatio)
+    craft.structure.moveGimbals(gx, gy, elapsedSeconds)
+    const thrust = craft.structure.netThrustBodyGimbaled(effectiveThrottle, agg.centerOfMass, pressureRatio)
+    craft.thrustForceBody = thrust.force
+    craft.thrustTorqueBody = thrust.torque
 
     // Planned burn: shorten the last step's thrust so the burn ends on the
     // exact ΔV instead of overshooting by up to a frame, then cut the engine.
-    if (msg.burn && effectiveThrottle > 0) {
-      const force = mat3MulVec(mat3FromQuaternion(orientation), thrustForceBody)
-      const [dx, dy, dz] = msg.burn.direction
+    if (burn && effectiveThrottle > 0) {
+      const force = mat3MulVec(mat3FromQuaternion(craft.orientation), craft.thrustForceBody)
+      const [dx, dy, dz] = burn.direction
       burnDeltaV = ((force[0] * dx + force[1] * dy + force[2] * dz) / agg.mass) * elapsedSeconds
-      if (burnDeltaV > 0 && burnDeltaV >= msg.burn.remaining) {
-        const scale = msg.burn.remaining / burnDeltaV
-        thrustForceBody = [thrustForceBody[0] * scale, thrustForceBody[1] * scale, thrustForceBody[2] * scale]
-        thrustTorqueBody = [thrustTorqueBody[0] * scale, thrustTorqueBody[1] * scale, thrustTorqueBody[2] * scale]
+      if (burnDeltaV > 0 && burnDeltaV >= burn.remaining) {
+        const scale = burn.remaining / burnDeltaV
+        craft.thrustForceBody = [craft.thrustForceBody[0] * scale, craft.thrustForceBody[1] * scale, craft.thrustForceBody[2] * scale]
+        craft.thrustTorqueBody = [craft.thrustTorqueBody[0] * scale, craft.thrustTorqueBody[1] * scale, craft.thrustTorqueBody[2] * scale]
         effectiveThrottle *= scale
-        burnDeltaV = msg.burn.remaining
-        throttle = 0
+        burnDeltaV = burn.remaining
+        craft.throttle = 0
       }
     }
   }
@@ -570,28 +600,30 @@ function advanceSlice(
   // not a TWR or thrust-direction test, is what takes the craft out of the parked "landed"
   // state: throttle up and you're a dynamic body; gravity (and, later, the collision solver)
   // decide whether you really leave the ground.
-  const thrustProducing = structure
-    ? Math.hypot(thrustForceBody[0], thrustForceBody[1], thrustForceBody[2]) > 0
-    : effectiveThrottle > 0 && engine != null && (resources?.fuelMass ?? 0) > 0
+  const thrustProducing = craft.structure
+    ? Math.hypot(craft.thrustForceBody[0], craft.thrustForceBody[1], craft.thrustForceBody[2]) > 0
+    : effectiveThrottle > 0 && craft.engine != null && (craft.resources?.fuelMass ?? 0) > 0
 
-  if (surfaceContact.type !== 'flying' && parentCurve && parentSurface) {
-    if (surfaceContact.type === 'landed' && thrustProducing) {
+  if (craft.surfaceContact.type !== 'flying' && parentCurve && parentSurface) {
+    if (craft.surfaceContact.type === 'landed' && thrustProducing) {
       // Producing thrust → leave the parked state; fall through to full integration below.
       // Whether it actually rises is decided by the physics, not here.
-      surfaceContact = { type: 'flying' }
-    } else if (relief && footing) {
-      simTime = targetTime
-      standOnGround(relief, footing, stateVec, evaluateCurve(parentCurve, simTime), evaluateCurveVelocity(parentCurve, simTime))
-      orientation = rotateOrientationAroundWorldAxis(
-        orientation,
+      craft.surfaceContact = { type: 'flying' }
+    } else if (relief && craft.footing) {
+      craft.simTime = targetTime
+      // shortcut: a craft that came down on coarse ground stays at that height, place it anew when more than wrecks need it
+      if (craft.footing.unseen) craft.footing = seeFooting(relief, craft.footing, craft.structure?.groundClearance() ?? 0)
+      standOnGround(craft, relief, craft.footing, evaluateCurve(parentCurve, craft.simTime), evaluateCurveVelocity(parentCurve, craft.simTime))
+      craft.orientation = rotateOrientationAroundWorldAxis(
+        craft.orientation,
         parentSurface.rotationAxis,
         parentSurface.angularVelocity * elapsedSeconds,
       )
       // Only the ground turns a craft that stands on it, never its controls, so this goes on under warp too.
-      angularVelocity = [0, 0, 0]
-      commandedTorque = [0, 0, 0]
-      if (surfaceContact.type === 'landed' && prevTime < squareAt) {
-        squareUp(relief, footing, elapsedSeconds / (squareAt - prevTime))
+      craft.angularVelocity = [0, 0, 0]
+      craft.commandedTorque = [0, 0, 0]
+      if (craft.surfaceContact.type === 'landed' && prevTime < craft.squareAt) {
+        squareUp(craft, relief, craft.footing, elapsedSeconds / (craft.squareAt - prevTime))
       }
       return undefined
     } else {
@@ -599,116 +631,119 @@ function advanceSlice(
       const parentPosition = evaluateCurve(parentCurve, targetTime)
       const parentVelocity = evaluateCurveVelocity(parentCurve, targetTime)
       const landed = rotatingSurfaceState({
-        landedAt,
+        landedAt: craft.landedAt,
         simTime: targetTime,
-        initialSurfaceNormal: surfaceContact.surfaceNormal,
+        initialSurfaceNormal: craft.surfaceContact.surfaceNormal,
         parentPosition,
         parentVelocity,
-        parentRadius: parentSurface.radius + (structure?.groundClearance() ?? 0),
+        parentRadius: parentSurface.radius + (craft.structure?.groundClearance() ?? 0),
         parentAngularVelocity: parentSurface.angularVelocity,
         parentRotationAxis: parentSurface.rotationAxis,
       })
       stateVec.set([...landed.position, ...landed.velocity])
-      advanceAttitude(elapsedSeconds, thrustTorqueBody, inertiaTensorStep, inertiaInverseStep)
+      advanceAttitude(craft, elapsedSeconds, craft.thrustTorqueBody, craft.inertiaTensorStep, craft.inertiaInverseStep)
       // Co-rotate with the parent so a landed vehicle's orientation tracks
       // the surface it's glued to instead of drifting in inertial space.
-      orientation = rotateOrientationAroundWorldAxis(
-        orientation,
+      craft.orientation = rotateOrientationAroundWorldAxis(
+        craft.orientation,
         parentSurface.rotationAxis,
         parentSurface.angularVelocity * elapsedSeconds,
       )
-      simTime = targetTime
+      craft.simTime = targetTime
       return undefined
     }
   }
 
   // Drag reference area follows the active parts (so it shrinks on staging
   // instead of flying the whole rocket's frontal area on a bare capsule).
-  const stepAero = aero && structure && structure.dragArea > 0
-    ? { ...aero, referenceArea: structure.dragArea }
-    : aero
+  const stepAero = craft.aero && craft.structure && craft.structure.dragArea > 0
+    ? { ...craft.aero, referenceArea: craft.structure.dragArea }
+    : craft.aero
 
   // The fins do what the engines leave. Nothing steers under warp.
-  const finTorque = shouldStabilizeAngularVelocityForWarp(warpRate) || !attitude
+  const finTorque = shouldStabilizeAngularVelocityForWarp(warpRate) || !craft.attitude
     ? [0, 0, 0] as Vec3
-    : vec3Sub(desired, thrustTorqueBody)
+    : vec3Sub(desired, craft.thrustTorqueBody)
 
   const deriv = vehicleDerivatives({
-    gravity: pointMassDerivatives(msg.bodyCurves, bodyGMs, bodyRadii),
-    parentId,
-    bodyCurves: msg.bodyCurves,
+    gravity: pointMassDerivatives(bodyCurves, bodyGMs, bodyRadii),
+    parentId: craft.parentId,
+    bodyCurves,
     bodySurfaces,
-    resources,
-    engine,
+    resources: craft.resources,
+    engine: craft.engine,
     aero: stepAero,
-    air: structure ? {
-      table: airTables.get(structure.currentStage),
-      centerOfMass: lastCenterOfMass,
-      centerOfPressure: structure.dragArea > 0 ? structure.centerOfPressure : lastCenterOfMass,
-      fins: structure.fins,
-      finAngles: structure.turnedFins,
+    air: craft.structure ? {
+      table: craft.airTables.get(craft.structure.currentStage),
+      centerOfMass: craft.lastCenterOfMass,
+      centerOfPressure: craft.structure.dragArea > 0 ? craft.structure.centerOfPressure : craft.lastCenterOfMass,
+      fins: craft.structure.fins,
+      finAngles: craft.structure.turnedFins,
       wanted: finTorque,
     } : undefined,
-    orientation,
-    angularVelocity,
+    orientation: craft.orientation,
+    angularVelocity: craft.angularVelocity,
     throttle: effectiveThrottle,
-    simTime,
+    simTime: craft.simTime,
     onAeroForce: (loads) => {
-      airLoads = loads
+      craft.airLoads = loads
     },
     // Spine path: net thrust force + current mass from the structure.
-    thrustBodyForce: structure ? thrustForceBody : undefined,
-    thrustMass: structure ? resources?.mass : undefined,
+    thrustBodyForce: craft.structure ? craft.thrustForceBody : undefined,
+    thrustMass: craft.structure ? craft.resources?.mass : undefined,
   })
 
-  advanceTo(stateVec, simTime, targetTime, deriv, 1e-10)
+  advanceTo(stateVec, craft.simTime, targetTime, deriv, 1e-10)
   // Set by onAeroForce, which the compiler does not see.
-  structure?.moveFins((airLoads as AeroForceOutput | null)?.finTargets ?? [], elapsedSeconds)
-  advanceAttitude(elapsedSeconds, vec3Add(thrustTorqueBody, aeroTorqueBody()), inertiaTensorStep, inertiaInverseStep)
+  craft.structure?.moveFins((craft.airLoads as AeroForceOutput | null)?.finTargets ?? [], elapsedSeconds)
+  advanceAttitude(craft, elapsedSeconds, vec3Add(craft.thrustTorqueBody, aeroTorqueBody(craft)), craft.inertiaTensorStep, craft.inertiaInverseStep)
   // Burn the propellant this step consumed and drop the vehicle's mass to
   // match (the rocket equation in action).
-  if (structure && effectiveThrottle > 0) {
+  if (craft.structure && effectiveThrottle > 0) {
     const burned = fuelBurned({
-      maxThrust: structure.totalMaxThrust(lastPressureRatio),
-      isp: structure.isp(lastPressureRatio),
+      maxThrust: craft.structure.totalMaxThrust(craft.lastPressureRatio),
+      isp: craft.structure.isp(craft.lastPressureRatio),
       throttle: effectiveThrottle,
-      fuelMass: structure.stageFuel(),
+      fuelMass: craft.structure.stageFuel(),
       elapsedSeconds,
     })
     if (burned > 0) {
-      structure.drain(burned)
-      if (resources) resources = { ...resources, fuelMass: structure.totalFuel(), mass: structure.aggregate().mass }
+      craft.structure.drain(burned)
+      if (craft.resources) craft.resources = { ...craft.resources, fuelMass: craft.structure.totalFuel(), mass: craft.structure.aggregate().mass }
     }
   }
-  simTime = targetTime
+  craft.simTime = targetTime
 
   if (relief && parentCurve) {
-    const outcome = meetGround(relief, {
+    const end = groundState(relief, stateVec, parentCurve, craft.simTime)
+    const met = meetGround(relief, {
       start: groundState(relief, prevState, parentCurve, prevTime),
-      end: groundState(relief, stateVec, parentCurve, simTime),
+      end,
       startTime: prevTime,
-      endTime: simTime,
-      clearance: structure?.groundClearance() ?? 0,
+      endTime: craft.simTime,
+      clearance: craft.structure?.groundClearance() ?? 0,
       thrustProducing,
-      footing,
+      footing: craft.footing,
       speedThreshold: LANDING_SPEED_THRESHOLD,
     })
-    footing = outcome.footing
-    const parentPosition = evaluateCurve(parentCurve, simTime)
-    const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
+    const wreck = met.type === 'flying' && !met.held && wreckBelowGround(relief, end)
+    const outcome = wreck ? { type: 'crashed' as const, footing: wreck, time: craft.simTime } : met
+    craft.footing = outcome.footing
+    const parentPosition = evaluateCurve(parentCurve, craft.simTime)
+    const parentVelocity = evaluateCurveVelocity(parentCurve, craft.simTime)
     if (outcome.type !== 'flying') {
-      surfaceContact = { type: outcome.type, surfaceNormal: fromBodyFixed(outcome.footing.normal, relief.spin, simTime) }
-      squareAt = outcome.time + SQUARE_UP_SECONDS
-      angularVelocity = [0, 0, 0]
-      if (outcome.type === 'crashed') manualTorque = [0, 0, 0]
-      standOnGround(relief, outcome.footing, stateVec, parentPosition, parentVelocity)
+      craft.surfaceContact = { type: outcome.type, surfaceNormal: fromBodyFixed(outcome.footing.normal, relief.spin, craft.simTime) }
+      craft.squareAt = outcome.time + SQUARE_UP_SECONDS
+      craft.angularVelocity = [0, 0, 0]
+      if (outcome.type === 'crashed') craft.manualTorque = [0, 0, 0]
+      standOnGround(craft, relief, outcome.footing, parentPosition, parentVelocity)
     } else if (outcome.held) {
-      heldUp = true
-      placeOnGround(relief, outcome.held, stateVec, parentPosition, parentVelocity)
+      craft.heldUp = true
+      placeOnGround(craft, relief, outcome.held, parentPosition, parentVelocity)
     }
-  } else if (surfaceContact.type === 'flying' && parentCurve && parentSurface) {
-    const parentPosition = evaluateCurve(parentCurve, simTime)
-    const parentVelocity = evaluateCurveVelocity(parentCurve, simTime)
+  } else if (craft.surfaceContact.type === 'flying' && parentCurve && parentSurface) {
+    const parentPosition = evaluateCurve(parentCurve, craft.simTime)
+    const parentVelocity = evaluateCurveVelocity(parentCurve, craft.simTime)
     const previousParentPosition = evaluateCurve(parentCurve, prevTime)
     const relativePosition: Vec3 = [
       stateVec[0] - parentPosition[0],
@@ -726,12 +761,12 @@ function advanceSlice(
       prevState[2] - previousParentPosition[2],
     ]
     // The base touches when the tracked CoM descends to body radius + clearance.
-    const contactRadius = parentSurface.radius + (structure?.groundClearance() ?? 0)
+    const contactRadius = parentSurface.radius + (craft.structure?.groundClearance() ?? 0)
     const segmentContact = classifySurfaceContactAlongSegment({
       previousRelativePosition,
       currentRelativePosition: relativePosition,
       relativeVelocity,
-      elapsedSeconds: simTime - prevTime,
+      elapsedSeconds: craft.simTime - prevTime,
       parentRadius: contactRadius,
       landingSpeedThreshold: LANDING_SPEED_THRESHOLD,
     })
@@ -756,11 +791,11 @@ function advanceSlice(
     const response = surfaceResponse(contact, thrustProducing, movingIntoSurface)
     if ((response === 'crash' || response === 'park') && contact.type !== 'flying') {
       // Touchdown (engine quiet) or crash (too fast): pin to the rotating surface and co-rotate.
-      surfaceContact = contact
-      landedAt = prevTime + (contact.segmentT ?? 1) * (simTime - prevTime)
+      craft.surfaceContact = contact
+      craft.landedAt = prevTime + (contact.segmentT ?? 1) * (craft.simTime - prevTime)
       const landed = rotatingSurfaceState({
-        landedAt,
-        simTime,
+        landedAt: craft.landedAt,
+        simTime: craft.simTime,
         initialSurfaceNormal: contact.surfaceNormal,
         parentPosition,
         parentVelocity,
@@ -770,11 +805,11 @@ function advanceSlice(
       })
       stateVec.set([...landed.position, ...landed.velocity])
       if (response === 'crash') {
-        angularVelocity = [0, 0, 0]
-        manualTorque = [0, 0, 0]
+        craft.angularVelocity = [0, 0, 0]
+        craft.manualTorque = [0, 0, 0]
       }
     } else if (response === 'rest') {
-      heldUp = true
+      craft.heldUp = true
       // Under power but unable to climb out (sub-TWR): rest on the surface instead of sinking,
       // staying dynamic so it lifts off the moment thrust beats gravity (no flicker). INTERIM,
       // pre-collision — the collision solver replaces this; nothing downstream depends on it.
@@ -791,11 +826,12 @@ function advanceSlice(
  * A curve is drawn a step or two past its end, where one that started in flight, or on a stage since dropped,
  * would swing far off.
  */
-function groundBefore(state: Float64Array, parentCurve: TrajectoryCurve, time: number): number[] {
-  const { rotationAxis, angularVelocity: spin } = bodySurfaces.get(parentId)!
-  const seconds = simTime - time
-  const position = vec3Sub([state[0], state[1], state[2]], evaluateCurve(parentCurve, simTime))
-  const velocity = vec3Sub([state[3], state[4], state[5]], evaluateCurveVelocity(parentCurve, simTime))
+function groundBefore(craft: Craft, parentCurve: TrajectoryCurve, time: number): number[] {
+  const { stateVec: state } = craft
+  const { rotationAxis, angularVelocity: spin } = bodySurfaces.get(craft.parentId)!
+  const seconds = craft.simTime - time
+  const position = vec3Sub([state[0], state[1], state[2]], evaluateCurve(parentCurve, craft.simTime))
+  const velocity = vec3Sub([state[3], state[4], state[5]], evaluateCurveVelocity(parentCurve, craft.simTime))
   const overGround = vec3Sub(velocity, vec3Cross(vec3Scale(rotationAxis, spin), position))
   const back = (v: Vec3) => rotateAroundAxis(v, rotationAxis, -spin * seconds)
   return [
@@ -804,18 +840,18 @@ function groundBefore(state: Float64Array, parentCurve: TrajectoryCurve, time: n
   ]
 }
 
-function setBodyGround(bodies: BodyGround[]): void {
+function setBodyGround(craft: Craft, bodies: BodyGround[]): void {
   for (const [id, rotationPhase, axialTilt, lowest, highest] of bodies) {
     const surface = bodySurfaces.get(id)
     if (!surface || highest <= lowest) continue
     const spin = { rotationPhase, axialTilt, angularVelocity: surface.angularVelocity }
-    reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, spin })
+    craft.reliefs.set(id, { held: new HeldGround(id, surface.radius, lowest, highest), radius: surface.radius, lowest, spin })
   }
 }
 
 /** Tiles may come early or for any body, and are kept if that body has relief. */
-function holdGround(tiles: TerrainTile[]): void {
-  for (const tile of tiles) reliefs.get(tile.id.bodyId)?.held.add(tile)
+function holdGround(craft: Craft, tiles: TerrainTile[]): void {
+  for (const tile of tiles) craft.reliefs.get(tile.id.bodyId)?.held.add(tile)
 }
 
 function groundState(relief: Relief, state: Float64Array, parentCurve: TrajectoryCurve, time: number): GroundState {
@@ -829,32 +865,32 @@ function groundState(relief: Relief, state: Float64Array, parentCurve: Trajector
   )
 }
 
-function placeOnGround(relief: Relief, state: GroundState, stateVec: Float64Array, parentPosition: Vec3, parentVelocity: Vec3): void {
-  const { position, velocity } = fromGroundState(relief, state, simTime)
-  stateVec.set([...vec3Add(parentPosition, position), ...vec3Add(parentVelocity, velocity)])
+function placeOnGround(craft: Craft, relief: Relief, state: GroundState, parentPosition: Vec3, parentVelocity: Vec3): void {
+  const { position, velocity } = fromGroundState(relief, state, craft.simTime)
+  craft.stateVec.set([...vec3Add(parentPosition, position), ...vec3Add(parentVelocity, velocity)])
 }
 
 /** Puts the craft on its footing, rebuilt from the clearance it has now. */
-function standOnGround(relief: Relief, footing: Footing, stateVec: Float64Array, parentPosition: Vec3, parentVelocity: Vec3): void {
-  placeOnGround(relief, standingState(footing, structure?.groundClearance() ?? 0), stateVec, parentPosition, parentVelocity)
+function standOnGround(craft: Craft, relief: Relief, footing: Footing, parentPosition: Vec3, parentVelocity: Vec3): void {
+  placeOnGround(craft, relief, standingState(footing, craft.structure?.groundClearance() ?? 0), parentPosition, parentVelocity)
 }
 
 /** Turns the craft this share of the way to standing square to the ground. */
-function squareUp({ spin }: Relief, { normal }: Footing, share: number): void {
-  const frame = mat3FromQuaternion(orientation)
+function squareUp(craft: Craft, { spin }: Relief, { normal }: Footing, share: number): void {
+  const frame = mat3FromQuaternion(craft.orientation)
   const up = mat3MulVec(frame, [0, 0, 1])
-  const target = fromBodyFixed(normal, spin, simTime)
+  const target = fromBodyFixed(normal, spin, craft.simTime)
   const across = vec3Cross(up, target)
   const sine = Math.hypot(...across)
   const angle = Math.atan2(sine, vec3Dot(up, target))
   // Upside down any way round will do.
   const axis = sine > 1e-9 ? across : mat3MulVec(frame, [1, 0, 0])
-  orientation = rotateOrientationAroundWorldAxis(orientation, axis, angle * Math.min(1, share))
+  craft.orientation = rotateOrientationAroundWorldAxis(craft.orientation, axis, angle * Math.min(1, share))
 }
 
 /** Twist of the air about the centre of mass in the last step, in the body frame. */
-function aeroTorqueBody(): Vec3 {
-  return airLoads ? mat3MulVec(mat3Transpose(mat3FromQuaternion(orientation)), airLoads.torqueWorld) : [0, 0, 0]
+function aeroTorqueBody(craft: Craft): Vec3 {
+  return craft.airLoads ? mat3MulVec(mat3Transpose(mat3FromQuaternion(craft.orientation)), craft.airLoads.torqueWorld) : [0, 0, 0]
 }
 
 /**
@@ -866,6 +902,7 @@ function aeroTorqueBody(): Vec3 {
  * re-evaluates the controller per slice instead of taking one overshooting step.
  */
 function advanceAttitude(
+  craft: Craft,
   elapsedSeconds: number,
   externalTorque: Vec3 = [0, 0, 0],
   inertiaTensor?: Mat3,
@@ -873,22 +910,22 @@ function advanceAttitude(
 ): void {
   if (elapsedSeconds <= 0) return
   if (shouldStabilizeAngularVelocityForWarp(warpRate)) {
-    commandedTorque = [0, 0, 0]
+    craft.commandedTorque = [0, 0, 0]
     return
   }
-  if (!attitude) {
+  if (!craft.attitude) {
     // Degenerate path (no attitude model): treat manual torque as a direct rate.
-    const torque = desiredControlTorque(orientation, angularVelocity, [0, 0, 0])
-    commandedTorque = torque
-    angularVelocity = torque
-    orientation = integrateOrientation(orientation, angularVelocity, elapsedSeconds)
+    const torque = desiredControlTorque(craft, craft.orientation, craft.angularVelocity, [0, 0, 0])
+    craft.commandedTorque = torque
+    craft.angularVelocity = torque
+    craft.orientation = integrateOrientation(craft.orientation, craft.angularVelocity, elapsedSeconds)
     return
   }
-  const reactionWheelTorque = attitude.reactionWheelTorque
+  const reactionWheelTorque = craft.attitude.reactionWheelTorque
   const result = integrateAttitudeOverStep({
-    orientation,
-    angularVelocity,
-    momentOfInertia: attitude.momentOfInertia,
+    orientation: craft.orientation,
+    angularVelocity: craft.angularVelocity,
+    momentOfInertia: craft.attitude.momentOfInertia,
     inertiaTensor,
     inertiaInverse,
     elapsedSeconds,
@@ -896,7 +933,7 @@ function advanceAttitude(
     // via externalTorque. Both are just torques the integrator sums — no
     // actuator allocation is asserted (the gimbal naturally can't roll, so the
     // wheels cover it without being told to).
-    torqueFor: (o, w) => desiredControlTorque(o, w, reactionWheelTorque),
+    torqueFor: (o, w) => desiredControlTorque(craft, o, w, reactionWheelTorque),
     externalTorque,
   })
   // Guard against a pathological blow-up (e.g. a near-singular inertia tensor
@@ -904,12 +941,12 @@ function advanceAttitude(
   // finite results; otherwise hold the last good orientation and kill the rate,
   // so a NaN can never persist in worker state or reach the renderer.
   if (result.orientation.every(Number.isFinite) && result.angularVelocity.every(Number.isFinite)) {
-    orientation = result.orientation
-    angularVelocity = result.angularVelocity
-    commandedTorque = result.lastTorque
+    craft.orientation = result.orientation
+    craft.angularVelocity = result.angularVelocity
+    craft.commandedTorque = result.lastTorque
   } else {
-    angularVelocity = [0, 0, 0]
-    commandedTorque = [0, 0, 0]
+    craft.angularVelocity = [0, 0, 0]
+    craft.commandedTorque = [0, 0, 0]
   }
 }
 
@@ -926,46 +963,46 @@ function advanceAttitude(
  * the craft, and the autopilot resumes that axis the moment the input is
  * released (holding the new attitude). Axes with no input keep the autopilot.
  */
-function desiredControlTorque(currentOrientation: Quaternion, currentAngularVelocity: Vec3, maxTorque: Vec3): Vec3 {
-  if (!attitude) return manualTorque
+function desiredControlTorque(craft: Craft, currentOrientation: Quaternion, currentAngularVelocity: Vec3, maxTorque: Vec3): Vec3 {
+  if (!craft.attitude) return craft.manualTorque
 
   // Autopilot's hold torque (none in plain manual mode).
   let base: Vec3 = [0, 0, 0]
-  const targetForward = attitudeTarget.kind === 'seek-forward' ? attitudeTarget.vector : heldForward
+  const targetForward = craft.attitudeTarget.kind === 'seek-forward' ? craft.attitudeTarget.vector : craft.heldForward
   if (targetForward) {
     base = forwardDirectionHoldTorque({
       currentOrientation,
       targetForward,
       angularVelocity: currentAngularVelocity,
       maxTorque,
-      momentOfInertia: attitude.momentOfInertia,
+      momentOfInertia: craft.attitude.momentOfInertia,
     })
-  } else if (attitudeTarget.kind === 'damp') {
+  } else if (craft.attitudeTarget.kind === 'damp') {
     base = angularVelocityDampingTorque({
       angularVelocity: currentAngularVelocity,
       maxTorque,
-      momentOfInertia: attitude.momentOfInertia,
+      momentOfInertia: craft.attitude.momentOfInertia,
     })
   }
 
   // Manual rate command: direction from the input, magnitude up to the manual
   // rate cap, ramped (tap = gentle, hold = builds to full).
   const rateCommand: Vec3 = [
-    manualTorque[0] !== 0 ? Math.sign(manualTorque[0]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(manualHoldTime[0]) : 0,
-    manualTorque[1] !== 0 ? Math.sign(manualTorque[1]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(manualHoldTime[1]) : 0,
-    manualTorque[2] !== 0 ? Math.sign(manualTorque[2]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(manualHoldTime[2]) : 0,
+    craft.manualTorque[0] !== 0 ? Math.sign(craft.manualTorque[0]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[0]) : 0,
+    craft.manualTorque[1] !== 0 ? Math.sign(craft.manualTorque[1]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[1]) : 0,
+    craft.manualTorque[2] !== 0 ? Math.sign(craft.manualTorque[2]) * MAX_MANUAL_ANGULAR_RATE * manualTorqueRampScale(craft.manualHoldTime[2]) : 0,
   ]
   const manualSeek = angularRateSeekTorque({
     targetRate: rateCommand,
     angularVelocity: currentAngularVelocity,
     maxTorque,
-    momentOfInertia: attitude.momentOfInertia,
+    momentOfInertia: craft.attitude.momentOfInertia,
   })
   // Per axis: pilot input overrides the autopilot; otherwise hold.
   return [
-    manualTorque[0] !== 0 ? manualSeek[0] : base[0],
-    manualTorque[1] !== 0 ? manualSeek[1] : base[1],
-    manualTorque[2] !== 0 ? manualSeek[2] : base[2],
+    craft.manualTorque[0] !== 0 ? manualSeek[0] : base[0],
+    craft.manualTorque[1] !== 0 ? manualSeek[1] : base[1],
+    craft.manualTorque[2] !== 0 ? manualSeek[2] : base[2],
   ]
 }
 

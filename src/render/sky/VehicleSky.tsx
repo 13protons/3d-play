@@ -32,7 +32,7 @@ export function VehicleSky() {
     if (useModeStore.getState().activeView !== 'vehicle') return
 
     const store = useTrajectoriesStore.getState()
-    const vehicle = Object.values(store.vehicles)[0]
+    const vehicle = store.vehicles[store.playerVehicleId]
     const parentBody = vehicle ? store.bodies[vehicle.parentId] : undefined
     const sun = Object.values(store.bodies).find((b) => b.emissive)
     if (!vehicle || !parentBody || !sun) return

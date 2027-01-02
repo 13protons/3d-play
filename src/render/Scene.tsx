@@ -26,6 +26,7 @@ export function Scene() {
   countRender('Scene');
   const bodies = useTrajectoriesStore((s) => s.bodies);
   const vehicles = useTrajectoriesStore((s) => s.vehicles);
+  const playerVehicleId = useTrajectoriesStore((s) => s.playerVehicleId);
   const active = useModeStore((s) => s.activeView === 'orbital');
   const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
   const bodyIds = Object.keys(bodies);
@@ -88,12 +89,8 @@ export function Scene() {
           vehicleId={id}
         />
       ))}
-      {Object.keys(vehicles).map((id) => (
-        <group key={`flyby-${id}`}>
-          <FlybyOverlay vehicleId={id} source="coasting" />
-          <FlybyOverlay vehicleId={id} source="planned" />
-        </group>
-      ))}
+      <FlybyOverlay vehicleId={playerVehicleId} source="coasting" />
+      <FlybyOverlay vehicleId={playerVehicleId} source="planned" />
       {Object.keys(vehicles).map((id) => (
         <ManeuverNodeOverlay
           key={`mnode-${id}`}

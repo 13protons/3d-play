@@ -78,7 +78,7 @@ export function FlightSound({ paused }: { paused: boolean }) {
       }
 
       const store = useTrajectoriesStore.getState()
-      const vehicle = Object.values(store.vehicles)[0]
+      const vehicle = store.vehicles[store.playerVehicleId]
       const controls = vehicle && store.vehicleControls[vehicle.id]
       if (!controls) return
 

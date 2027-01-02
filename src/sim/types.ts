@@ -122,61 +122,68 @@ export interface StageSummary {
 /** Ground that is not a sphere: angles as the renderer draws them, bounds in metres above the radius. */
 export type BodyGround = [id: string, rotationPhase: number, axialTilt: number, lowest: number, highest: number]
 
-/** Inbound messages to the vehicle worker */
+/** A craft as the vehicle worker starts it. */
+export interface VehicleInit {
+  id: string
+  parentId: string
+  position: SectorPosition
+  velocity: [number, number, number]
+  resources?: VehicleResources
+  engine?: VehicleEngine
+  attitude?: VehicleAttitude
+  aero?: VehicleAero
+  /**
+   * Optional multi-part tree (authored outside the worker). When present the
+   * worker derives mass / CoM / inertia / thrust from it; otherwise it
+   * synthesizes a degenerate 1-part structure from resources/engine/attitude.
+   */
+  parts?: PartInstance[]
+  partDefs?: [id: string, def: PartDefinition][]
+  /** Ground around it. */
+  groundTiles?: TerrainTile[]
+}
+
+/** Inbound messages to the vehicle worker; those with an `id` are for that craft alone. */
 export type VehicleWorkerInbound =
   | {
       type: 'init'
-      vehicle: {
-        id: string
-        parentId: string
-        position: SectorPosition
-        velocity: [number, number, number]
-      }
+      vehicles: VehicleInit[]
       bodyCurves: TrajectoryCurve[]
       bodyGMs: [string, number][]  // [id, G*M] pairs (Map not transferable)
       bodySurfaces: [id: string, radius: number, angularVelocity: number, axialTilt: number, atmosphere?: InlineAtmosphere][]
       /** Sphere-of-influence radii; the worker re-picks its reference body from these. */
       bodySois?: [id: string, soiRadius: number | undefined][]
-      resources?: VehicleResources
-      engine?: VehicleEngine
-      attitude?: VehicleAttitude
-      aero?: VehicleAero
-      /**
-       * Optional multi-part tree (authored outside the worker). When present the
-       * worker derives mass / CoM / inertia / thrust from it; otherwise it
-       * synthesizes a degenerate 1-part structure from resources/engine/attitude.
-       */
-      parts?: PartInstance[]
-      partDefs?: [id: string, def: PartDefinition][]
       /** Bodies whose ground is not a sphere. */
       bodyGround?: BodyGround[]
-      groundTiles?: TerrainTile[]
     }
   /** What the air does to the craft while `stage` is its current one, see aero/table.ts. */
-  | { type: 'air-table'; stage: number; table: Float32Array }
-  /** `bodyGround` replaces what init said of those bodies, and forgets their tiles, before `tiles` are held. */
-  | { type: 'ground'; tiles: TerrainTile[]; bodyGround?: BodyGround[] }
+  | { type: 'air-table'; id: string; stage: number; table: Float32Array }
+  /** `bodyGround` replaces what init said of those bodies to this craft, and forgets their tiles, before `tiles` are held. */
+  | { type: 'ground'; id: string; tiles: TerrainTile[]; bodyGround?: BodyGround[] }
   | {
       type: 'advance'
       targetTime: number
       bodyCurves: TrajectoryCurve[]
-      /** Planned burn in progress: the engine cuts once `remaining` m/s is delivered. */
-      burn?: PlannedBurn
+      /** Planned burns in progress, by craft: the engine cuts once `remaining` m/s is delivered. */
+      burns?: Record<string, PlannedBurn>
+      /** The craft whose ground the clock waits for; the others may lack theirs. Without it, all are waited for. */
+      playerId?: string
     }
   | { type: 'set-warp'; rate: number }
-  | { type: 'set-throttle'; value: number }
-  | { type: 'set-attitude'; pitch: number; yaw: number; roll: number }
-  | { type: 'set-attitude-target'; target: AttitudeTarget }
-  | { type: 'stage' }
+  | { type: 'set-throttle'; id: string; value: number }
+  | { type: 'set-attitude'; id: string; pitch: number; yaw: number; roll: number }
+  | { type: 'set-attitude-target'; id: string; target: AttitudeTarget }
+  | { type: 'stage'; id: string }
 
 /** Outbound messages from the vehicle worker */
 export type VehicleWorkerOutbound =
   | {
+      /** One for each advance, with the curves of all craft. */
       type: 'vehicle-trajectories'
       simTime: number
       curves: TrajectoryCurve[]
-      /** ΔV (m/s) delivered along the planned burn during this step. */
-      burnDeltaV?: number
+      /** ΔV (m/s) delivered along each planned burn during this step, by craft. */
+      burnDeltaV: Record<string, number>
     }
   | {
       type: 'vehicle-position'
