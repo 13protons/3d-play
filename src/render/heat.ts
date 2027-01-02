@@ -53,8 +53,8 @@ export function craftHeat(from?: CraftHeat) {
     update(time: number, { dynamicPressure, mach, airDirection }: Pick<VehicleControlMeta, 'dynamicPressure' | 'mach' | 'airDirection'>, throttles: Map<string, number>): void {
       const seconds = time - (last ?? time)
       last = time
-      // The scene was started again.
-      if (seconds < 0) for (const heat of [...parts.values()]) [heat.bell, skin.hottest] = [COLD, COLD]
+      // The scene was started again. The clock also steps back a little when the game is paused.
+      if (seconds < 0 && time < 1) for (const heat of [...parts.values()]) [heat.bell, skin.hottest] = [COLD, COLD]
       skin.hottest = warmed(skin.hottest, skinAim(dynamicPressure, mach), seconds)
       if (airDirection) skin.into.set(...airDirection)
       for (const [part, heat] of parts) heat.bell = warmed(heat.bell, bellAim(throttles.get(part) ?? 0), seconds)

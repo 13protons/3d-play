@@ -46,6 +46,9 @@ it('lets what falls off keep the heat it had', () => {
   stage.update(30, {}, new Map())
   stage.update(90, {}, new Map())
   expect(craft.of('burning').bell).toBeGreaterThan(1400)
+  // Paused.
+  craft.update(29.98, {}, new Map([['burning', 1]]))
+  expect(craft.of('burning').bell).toBeGreaterThan(1400)
   // Started again.
   craft.update(0, {}, new Map())
   expect(craft.of('burning').bell).toBe(290)
