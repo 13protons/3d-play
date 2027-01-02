@@ -756,7 +756,8 @@ function flushCommands(): void {
   for (const cmd of commands) {
     if (cmd.type === 'set-warp') {
       warpTarget = null
-      applyWarp(cmd.rate)
+      // Starting a warp cuts the engine, so one that runs already is left alone.
+      if (cmd.rate !== warpRate) applyWarp(cmd.rate)
     }
     if (cmd.type === 'warp-to') warpTarget = cmd.targetTime
     if (cmd.type === 'set-throttle' && vehicleWorker) {

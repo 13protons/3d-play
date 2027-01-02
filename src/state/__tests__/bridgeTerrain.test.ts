@@ -471,6 +471,25 @@ describe('waiting for ground', () => {
   })
 })
 
+describe('what the music goes by', () => {
+  it('tells a craft too weak to lift off from one that flies', async () => {
+    await started({ height: 0, powered: true })
+    command({ type: 'set-throttle', value: 0.01, simTime: 0 })
+    await until(() => state() === 'flying', 5)
+    await pass(200)
+    expect(store().vehicleControls.craft.heldUp).toBe(true)
+    command({ type: 'set-throttle', value: 1, simTime: 0 })
+    await until(() => !store().vehicleControls.craft.heldUp, 10)
+    expect(state()).toBe('flying')
+  })
+
+  it('knows how high the air goes', async () => {
+    await started({ height: 1_000_000, across: 1300, parentId: 'earth' })
+    expect(store().bodies.earth.airHeight).toBe(120_000)
+    expect(store().bodies.moon.airHeight).toBeUndefined()
+  })
+})
+
 describe('warp near ground', () => {
   it.each([100, 1000])('keeps %ix in a high orbit after full thrust', async (rate) => {
     await started({ height: 250_000, across: 1570, powered: true })
@@ -493,6 +512,28 @@ describe('warp near ground', () => {
     expect(store().warpRate).toBe(10)
     await until(waiting)
     expect(store().warpRate).toBe(1)
+  })
+
+  it('leaves a running engine alone when asked for the speed it has', async () => {
+    await started({ height: 250_000, across: 1570, powered: true })
+    command({ type: 'set-warp', rate: 10, simTime: 0 })
+    await pass(200)
+    command({ type: 'set-throttle', value: 0.5, simTime: 0 })
+    await pass(200)
+    command({ type: 'set-warp', rate: 10, simTime: 0 })
+    await pass(200)
+    expect([store().warpRate, store().vehicleControls.craft.throttle]).toEqual([10, 0.5])
+  })
+
+  it('ends an automatic warp when asked for the speed it has', async () => {
+    await started({ height: 250_000, across: 1570 })
+    command({ type: 'warp-to', targetTime: 60, simTime: 0 })
+    await pass(200)
+    const rate = store().warpRate
+    expect(rate).toBeGreaterThan(1)
+    command({ type: 'set-warp', rate, simTime: 0 })
+    await until(() => store().getSimTime() > 65)
+    expect(store().warpRate).toBe(rate)
   })
 
   it('takes an automatic warp to its end', async () => {

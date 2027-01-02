@@ -128,5 +128,10 @@ describe('MusicPlayer', () => {
     player.play('drift.mid')
     await flush()
     expect(ended).toHaveBeenCalledTimes(2)
+    // One that fails after something newer was asked for is not what ended.
+    player.play('drift.mid')
+    player.play('affirmations.mp3')
+    await flush()
+    expect([player.playing, ended.mock.calls.length]).toEqual([true, 2])
   })
 })
