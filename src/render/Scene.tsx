@@ -1,6 +1,6 @@
 import { Canvas } from '@react-three/fiber';
 import type { RaycasterParameters } from 'three';
-import { useGraphicsStore } from '../state/graphics';
+import { useRenderRatio } from '../state/graphics';
 import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { MagnitudeStars } from './sky/MagnitudeStars';
@@ -28,7 +28,7 @@ export function Scene() {
   const vehicles = useTrajectoriesStore((s) => s.vehicles);
   const playerVehicleId = useTrajectoriesStore((s) => s.playerVehicleId);
   const active = useModeStore((s) => s.activeView === 'orbital');
-  const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
+  const dpr = useRenderRatio();
   const bodyIds = Object.keys(bodies);
 
   return (
@@ -40,7 +40,7 @@ export function Scene() {
         fov: 50,
       }}
       frameloop='never'
-      dpr={[1, resolutionCap]}
+      dpr={dpr}
       gl={makeWebGPURenderer({ antialias: false })}
       raycaster={LINE_RAYCASTER}
       style={{

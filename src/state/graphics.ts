@@ -1,23 +1,42 @@
+import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-/** Highest device pixel ratio the flight views render at. */
-const RESOLUTION_CAPS = [1, 1.5, 2]
+/** Lines of a 16:9 picture with as many pixels as the flight views may render; null is all that the screen has. */
+const RESOLUTIONS = [1080, 1440, null]
 
 interface GraphicsState {
-  resolutionCap: number
+  resolution: number | null
   cycleResolution: () => void
 }
 
 export const useGraphicsStore = create<GraphicsState>()(
   persist(
     (set) => ({
-      resolutionCap: 1.5,
+      resolution: 1080,
       cycleResolution: () =>
-        set(({ resolutionCap }) => ({
-          resolutionCap: RESOLUTION_CAPS[(RESOLUTION_CAPS.indexOf(resolutionCap) + 1) % RESOLUTION_CAPS.length],
-        })),
+        set(({ resolution }) => ({ resolution: RESOLUTIONS[(RESOLUTIONS.indexOf(resolution) + 1) % RESOLUTIONS.length] })),
     }),
     { name: 'solar.graphics' },
   ),
 )
+
+/** Pixels to render for each CSS pixel of a view that fills a window of this size. The browser scales the picture up. */
+export function renderRatio(
+  { innerWidth, innerHeight, devicePixelRatio }: Pick<Window, 'innerWidth' | 'innerHeight' | 'devicePixelRatio'>,
+  resolution: number | null,
+): number {
+  if (resolution === null) return devicePixelRatio
+  return Math.min(devicePixelRatio, resolution * Math.sqrt(16 / 9 / Math.max(1, innerWidth * innerHeight)))
+}
+
+/** `renderRatio` of this window at the player's setting. */
+export function useRenderRatio(): number {
+  const resolution = useGraphicsStore((s) => s.resolution)
+  return useSyncExternalStore(onResize, () => renderRatio(window, resolution))
+}
+
+function onResize(changed: () => void) {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}

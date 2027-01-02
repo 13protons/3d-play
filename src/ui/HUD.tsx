@@ -240,7 +240,7 @@ function DebugMenu() {
   const toggleRotationAxes = useModeStore((s) => s.toggleRotationAxes)
   const toggleAttitudeDiagnostics = useModeStore((s) => s.toggleAttitudeDiagnostics)
   const togglePerfLogging = useModeStore((s) => s.togglePerfLogging)
-  const resolutionCap = useGraphicsStore((s) => s.resolutionCap)
+  const resolution = useGraphicsStore((s) => s.resolution)
   const cycleResolution = useGraphicsStore((s) => s.cycleResolution)
 
   return (
@@ -299,7 +299,7 @@ function DebugMenu() {
             Perf Log: {perfLogging ? 'On' : 'Off'}
           </button>
           <button onClick={cycleResolution} style={controlStyle(false)}>
-            Max Resolution: {resolutionCap}x
+            Resolution: {resolution ? `${resolution}p` : 'Native'}
           </button>
         </div>
       )}

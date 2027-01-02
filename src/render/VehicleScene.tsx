@@ -5,7 +5,7 @@ import { Vector3 } from 'three';
 import type { ReactNode, RefObject } from 'react';
 import type { AmbientLight, DirectionalLight, Group, Mesh, MeshBasicMaterial, Object3D } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { useGraphicsStore } from '../state/graphics';
+import { useRenderRatio } from '../state/graphics';
 import { useModeStore } from '../state/mode';
 import { useTrajectoriesStore } from '../state/trajectories';
 import { useVehicleStore } from '../state/vehicle';
@@ -625,7 +625,7 @@ function VehicleViewControls({ tilesRef }: { tilesRef: RefObject<TerrainTilesHan
 
 export function VehicleScene({ children }: { children?: ReactNode }) {
   const active = useModeStore((s) => s.activeView === 'vehicle');
-  const resolutionCap = useGraphicsStore((s) => s.resolutionCap);
+  const dpr = useRenderRatio();
 
   return (
     <div
@@ -649,7 +649,7 @@ export function VehicleScene({ children }: { children?: ReactNode }) {
           fov: 50,
         }}
         frameloop='never'
-        dpr={[1, resolutionCap]}
+        dpr={dpr}
         gl={makeWebGPURenderer({ reversedDepthBuffer: true, antialias: false })}
         style={{ width: '100%', height: '100%' }}
       >
