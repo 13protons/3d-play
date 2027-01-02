@@ -8,7 +8,7 @@ import type { BodyMeta } from '../state/trajectories'
 import { DistanceLabel } from './DistanceLabel'
 import { LaunchPad } from './LaunchPad'
 
-const MODELS = { launchPad: { Model: LaunchPad, name: 'Launch pad', height: 40 } }
+const MODELS = { launchPad: { Model: LaunchPad, name: 'Launch pad', height: 15 } }
 
 /**
  * The models that the terrain server has placed on a body, where it says. Goes inside the group that turns with the
@@ -34,5 +34,5 @@ function Placed({ placed, body }: { placed: PlacedModel; body: BodyMeta }) {
     if (groupRef.current) up.setFromMatrixColumn(groupRef.current.matrixWorld, 1).normalize()
   })
 
-  return <group ref={groupRef} position={placed.position} quaternion={turn}><Model body={body} up={up} /><DistanceLabel name={name} height={height} /></group>
+  return <group ref={groupRef} position={placed.position} quaternion={turn}><Model body={body} up={up} /><DistanceLabel name={name} height={height} textOn="left" /></group>
 }
