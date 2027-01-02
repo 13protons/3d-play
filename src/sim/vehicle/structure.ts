@@ -27,7 +27,7 @@ import {
   resolvePartTransforms,
   solveGimbalForTorque,
 } from './aggregation'
-import { nozzleExitZ } from './nozzle'
+import { nozzleOf } from './nozzle'
 import type { Fin } from '../aero/fins'
 import type { PartDefinition } from './parts'
 import type { PartInstance, StageSummary } from '../types'
@@ -123,10 +123,10 @@ export class VehicleStructure {
       const def = this.definitions.get(part.defId)
       const transform = transforms.get(part.instanceId)
       if (!def || !transform) continue
-      const { length = 0, radius = 0 } = def.render ?? {}
+      const { length = 0 } = def.render ?? {}
       bottom = Math.min(bottom, transform.position[2] - length / 2)
       if (def.meshId && def.modules.some((m) => m.kind === 'engine')) {
-        bottom = Math.min(bottom, transform.position[2] + nozzleExitZ(length, radius) * transform.rotation[8])
+        bottom = Math.min(bottom, transform.position[2] + nozzleOf(def).exitZ * transform.rotation[8])
       }
     }
     if (!Number.isFinite(bottom)) return 0

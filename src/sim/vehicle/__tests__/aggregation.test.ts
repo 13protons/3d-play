@@ -1,3 +1,4 @@
+import { partDefsFor } from '../../../data/partCatalog'
 import { describe, expect, it } from 'vitest'
 import {
   aggregate,
@@ -88,8 +89,8 @@ describe('two-stage-ascent scenario stacks flush', () => {
   }))
 
   const lengthByDefId = new Map(
-    (vehicle.partDefs as unknown as [string, { render: { length: number } }][])
-      .map(([id, def]) => [id, def.render.length]),
+    partDefsFor(vehicle.parts)
+      .map(([id, def]) => [id, def.render!.length!]),
   )
 
   const transforms = resolvePartTransforms(parts)

@@ -1,3 +1,4 @@
+import { partDefsFor } from '../../data/partCatalog'
 import { describe, expect, it } from 'vitest'
 import { Box3, BoxGeometry, Group, Mesh, Quaternion } from 'three'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
@@ -26,7 +27,8 @@ function drawnDepth(parts: PartInstance[], defs: Map<string, PartDefinition>, ce
 
 describe('a craft on the ground', () => {
   it.each([['Moon Lander', moonLanding], ['Two-Stage Lifter', ascent]])('%s rests on its lowest drawn point in every stage', (_, scenario) => {
-    const { parts, partDefs } = structuredClone(scenario.vehicles[0]) as unknown as { parts: PartInstance[]; partDefs: [string, PartDefinition][] }
+    const { parts } = structuredClone(scenario.vehicles[0]) as unknown as { parts: PartInstance[] }
+    const partDefs = partDefsFor(parts)
     const defs = new Map(partDefs)
     const craft = new VehicleStructure(parts, defs)
     do {

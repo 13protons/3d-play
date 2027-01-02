@@ -1,3 +1,4 @@
+import { partDefsFor } from '../../data/partCatalog'
 import { describe, expect, it } from 'vitest'
 import scenario from '../../../public/data/scenarios/two-stage-ascent.json'
 import { applyPartSizes } from '../vehicle/partSizing'
@@ -6,7 +7,7 @@ import type { PartDefinition } from '../vehicle/parts'
 
 const vehicle = scenario.vehicles[0]
 const parts = vehicle.parts as unknown as PartInstance[]
-const partDefs = vehicle.partDefs as unknown as [string, PartDefinition][]
+const partDefs = partDefsFor(vehicle.parts)
 
 describe('applyPartSizes', () => {
   it('changes nothing at the authored sizes', () => {

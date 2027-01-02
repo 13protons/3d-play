@@ -48,6 +48,7 @@ Each part comes in up to three versions:
   It keeps only the outline, with textures of 256 and no normals. Meant for when a metre is under about 14 pixels, which
   is 80 m away on a screen 1080 pixels high with the 50° flight camera. To be settled by watching a whole rocket
   cross that distance. One distance for all parts, so a rocket changes as a whole.
-- Nothing switches between light and far yet. That belongs in the shared parts catalogue.
+- A part's weight, thrust, attach points and strength are in `src/data/partCatalog.ts`. Give a new part its entry there, with `farMeshId` to switch to the far model beyond 80 m.
+- The mission *Mercury Kit, First Stage* flies the parts made so far.
 
 `first-stage` on the page stacks the tank on the engine, to check the joint.

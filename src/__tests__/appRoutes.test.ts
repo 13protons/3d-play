@@ -56,6 +56,7 @@ describe('appRoutes', () => {
       'full-solar-system',
       'two-stage-ascent',
       'finned-rocket',
+      'mercury-first-stage',
       'mountain-valley',
       'river-bank',
       'lake-shore',

@@ -1,3 +1,4 @@
+import { partDefsFor } from '../../../data/partCatalog'
 import { ConeGeometry, CylinderGeometry, type BufferGeometry } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import finnedRocket from '../../../../public/data/scenarios/finned-rocket.json'
@@ -11,7 +12,7 @@ import { measure } from '../measure'
 
 const craft = finnedRocket.vehicles[0]
 const parts = craft.parts as unknown as PartInstance[]
-const partDefs = craft.partDefs as unknown as [string, PartDefinition][]
+const partDefs = partDefsFor(craft.parts)
 const { fins } = buildSkeleton(parts, new Map(partDefs))
 const towards = (degrees: number, speed: number): Vec3 => [0, speed * Math.sin(degrees * Math.PI / 180), speed * Math.cos(degrees * Math.PI / 180)]
 const flow = (change: Partial<Flow> = {}): Flow => ({ velocity: [0, 0, 200], spin: [0, 0, 0], centerOfMass: [0, 0, 1], density: 1, speedOfSound: 320, ...change })
@@ -81,7 +82,7 @@ describe('a rocket with nothing else to hold it', () => {
   let controls: Controls
   // A can with a pointed nose is close enough to the meshes here.
   const upright = (shape: BufferGeometry) => [...shape.rotateX(Math.PI / 2).toNonIndexed().attributes.position.array]
-  const body = measure(stageShapes(parts, new Map([['booster', upright(new CylinderGeometry(2, 2, 12, 24))], ['capsule', upright(new ConeGeometry(1.6, 4, 24))]]))[0].triangles, 0.1)
+  const body = measure(stageShapes(parts, new Map([['small-booster', upright(new CylinderGeometry(2, 2, 12, 24))], ['capsule-without-wheels', upright(new ConeGeometry(1.6, 4, 24))]]))[0].triangles, 0.1)
 
   beforeEach(() => {
     vi.resetModules()

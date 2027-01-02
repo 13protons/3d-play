@@ -1,3 +1,4 @@
+import { partDefsFor } from '../../data/partCatalog'
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +15,6 @@ import type { Ground } from '../terrain/ground'
 import type { TerrainTile } from '../terrain/messages'
 import { FINEST_LEVEL } from '../terrain/select'
 import { buildTile, pointSpacing, TILE_SEGMENTS, tilePoint } from '../terrain/tile'
-import type { PartDefinition } from '../vehicle/parts'
 import { meetGround } from '../vehicle/terrainContact'
 import type { Footing, GroundState } from '../vehicle/terrainContact'
 import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleInit, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
@@ -67,7 +67,7 @@ function launchFromEarth(): unknown[] {
       // Nor were there strakes.
       parts: (craft.parts as unknown as PartInstance[]).filter(({ defId }) => defId !== 'strake'),
       // Without the meshes there are no engine bells, which the clearance did not count then.
-      partDefs: (craft.partDefs as unknown as [string, PartDefinition][]).map(([id, def]) => [id, { ...def, meshId: undefined }]),
+      partDefs: partDefsFor(craft.parts).map(([id, def]) => [id, { ...def, meshId: undefined }]),
     }],
   })
   const seen: unknown[] = []
@@ -174,7 +174,7 @@ describe('on ground with relief', () => {
         velocity: plus(moonVelocity, fromBodyFixed(overGround(velocity, position), spin, 0)),
         resources: { ...craft.resources, mass: 33_000 },
         parts: craft.parts as unknown as PartInstance[],
-        partDefs: craft.partDefs as unknown as [string, PartDefinition][],
+        partDefs: partDefsFor(craft.parts),
         groundTiles: tiles,
       }],
     })
@@ -585,7 +585,7 @@ describe('on ground with relief', () => {
       vehicles: [{
         id: 'craft', parentId: 'earth', position: { sector: [0, 0, 0], local: [-6_391_000, 0, 0] }, velocity: [0, 0, 2000],
         aero: rocket.aero as VehicleAero, resources: { ...rocket.resources, mass: 1e5 },
-        parts: rocket.parts as unknown as PartInstance[], partDefs: rocket.partDefs as unknown as [string, PartDefinition][],
+        parts: rocket.parts as unknown as PartInstance[], partDefs: partDefsFor(rocket.parts),
       }],
     })
     send({ type: 'set-warp', rate: 100_000 })
@@ -873,14 +873,14 @@ describe('on ground with relief', () => {
       aero: rocket.aero as VehicleAero,
       resources: { ...rocket.resources, mass: rocket.resources.dryMass + rocket.resources.fuelMass },
       parts: rocket.parts as unknown as PartInstance[],
-      partDefs: rocket.partDefs as unknown as [string, PartDefinition][],
+      partDefs: partDefsFor(rocket.parts),
     }, {
       id: 'lander', parentId: 'moon',
       position: { sector: [0, 0, 0], local: plus(moonStart, fromBodyFixed(above(20), spin, 0)) },
       velocity: plus(moonVelocity, fromBodyFixed(overGround(falling(3), above(20)), spin, 0)),
       resources: { ...moonCraft.resources, mass: 33_000 },
       parts: moonCraft.parts as unknown as PartInstance[],
-      partDefs: moonCraft.partDefs as unknown as [string, PartDefinition][],
+      partDefs: partDefsFor(moonCraft.parts),
       groundTiles: tiles,
     }]
 

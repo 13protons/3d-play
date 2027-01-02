@@ -1,5 +1,5 @@
 /**
- * Part catalog: what a part *is*. A `PartDefinition` is static, shared, and
+ * What a part *is*; `src/data/partCatalog.ts` lists them. A `PartDefinition` is static, shared, and
  * referenced by `PartInstance.defId` (`src/sim/types.ts`); an instance adds tree
  * placement and runtime state. The behaviours a part contributes are its
  * `modules` — this is what mass aggregation, thrust, and staging read.
@@ -42,6 +42,13 @@ export interface EngineModule {
   gimbalRange?: number
   /** How fast it gimbals (degrees per second). */
   gimbalRate?: number
+  /** The bell's mouth, in metres along the part's Z and across. Without it, that of the parts made in the sandbox (see nozzle.ts). */
+  nozzle?: { exitZ: number; exitRadius: number }
+  // shortcut: these two are only recorded, until the throttle and the igniter obey them.
+  /** Share of its thrust below which it goes out. */
+  lowestThrottle?: number
+  /** How often it can be lit again. */
+  restarts?: number
 }
 
 /** A decoupler is the cut point a stage fires to jettison everything below it. */
@@ -89,12 +96,35 @@ export interface PartRender {
   color?: string
 }
 
+/** A flat face that another part can be joined to. They hold where the two faces lie against each other. */
+export interface AttachPoint {
+  id: string
+  /** Middle of the face, from the part's own (m). */
+  position: Vec3
+  /** Which way it faces, outwards. */
+  normal: Vec3
+  /** Metres. Of two that differ, the narrower one sets the strength. */
+  width: number
+}
+
+/** What breaks the part, or a joint of it. */
+export interface PartStrength {
+  /** Hardest touchdown (m/s). */
+  landingSpeed: number
+  /** Newtons along the joint, and newton metres across it. */
+  pull: number
+  push: number
+  bend: number
+}
+
 export interface PartDefinition {
   id: string
   /** Structural (dry) mass, kg. */
   dryMass: number
   /** Mesh id used by the renderer. */
   meshId?: string
+  /** Simpler mesh for distant views. */
+  farMeshId?: string
   /** Inertia tensor about the part's own origin, in its local frame (kg·m²). */
   inertia: Mat3
   /**
@@ -105,4 +135,9 @@ export interface PartDefinition {
   dragArea?: number
   modules: PartModule[]
   render?: PartRender
+  // shortcut: these are only recorded, until joints follow from attach points and parts can break.
+  attachPoints?: AttachPoint[]
+  strength?: PartStrength
+  /** Kelvin. */
+  heatLimit?: number
 }

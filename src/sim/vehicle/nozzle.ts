@@ -1,3 +1,5 @@
+import type { PartDefinition } from './parts'
+
 /**
  * Bell-nozzle proportions, mirrored from `buildStage()` in the part builders.
  *
@@ -25,4 +27,9 @@ export function nozzleExitZ(length: number, radius: number): number {
 /** Radius of the bell's mouth, which is where the plume is widest. */
 export function nozzleExitRadius(radius: number): number {
   return radius * NOZZLE_EXIT_RADIUS_PER_RADIUS
+}
+
+/** The mouth of an engine part's bell: its own if it says, else as the builders make it. */
+export function nozzleOf({ modules, render: { length = 4, radius = 1.5 } = { shape: 'cylinder' } }: Pick<PartDefinition, 'modules' | 'render'>): { exitZ: number; exitRadius: number } {
+  return modules.find((mod) => mod.kind === 'engine')?.nozzle ?? { exitZ: nozzleExitZ(length, radius), exitRadius: nozzleExitRadius(radius) }
 }

@@ -1,3 +1,4 @@
+import { partDefsFor } from '../partCatalog'
 import { describe, it, expect } from 'vitest'
 import {
   resolveScene,
@@ -155,7 +156,9 @@ describe('buildDraftFromScenario', () => {
   it('carries a staged craft\'s parts and partDefs through the round trip', () => {
     // Two-Stage Ascent is offered as an editor base; losing these collapses the
     // staged rocket into a mesh-only craft when the scene is saved and played.
-    const { parts, partDefs } = twoStageAscent.vehicles[0]
+    const { parts } = twoStageAscent.vehicles[0]
+    // Only scenes saved before the parts catalogue bring their own.
+    const partDefs = partDefsFor(parts)
     const t = (a: number, b: number, c: number): [number, number, number] => [a, b, c]
     const scenario = {
       bodies: {

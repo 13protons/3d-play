@@ -1,13 +1,14 @@
+import { partDefsFor } from '../../data/partCatalog'
 import { describe, expect, it } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
 import { float } from 'three/tsl'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
 import type { PartInstance } from '../../sim/types'
-import type { PartDefinition } from '../../sim/vehicle/parts'
 import { VehicleStructure } from '../../sim/vehicle/structure'
 import { craftOutline, sunCovered } from '../craftShadow'
 
-const { parts, partDefs } = structuredClone(moonLanding.vehicles[0]) as unknown as { parts: PartInstance[]; partDefs: [string, PartDefinition][] }
+const { parts } = structuredClone(moonLanding.vehicles[0]) as unknown as { parts: PartInstance[] }
+const partDefs = partDefsFor(parts)
 const craft = new VehicleStructure(parts, new Map(partDefs))
 const outline = (orientation: Quaternion) => craftOutline({ parts, partDefs }, {
   orientation: orientation.toArray(),

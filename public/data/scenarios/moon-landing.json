@@ -74,61 +74,6 @@
           "stage": 1,
           "active": true
         }
-      ],
-      "partDefs": [
-        [
-          "upper",
-          {
-            "id": "upper",
-            "meshId": "upper",
-            "dryMass": 2000,
-            "inertia": [60000, 0, 0, 0, 60000, 0, 0, 0, 4000],
-            "dragArea": 2,
-            "modules": [
-              {
-                "kind": "engine",
-                "position": [0, 0, -4],
-                "maxThrust": 600000,
-                "isp": 340,
-                "thrustSeaLevel": 480000,
-                "ispSeaLevel": 270,
-                "gimbalRange": 4
-              },
-              {
-                "kind": "tank",
-                "capacity": 30000
-              }
-            ],
-            "render": {
-              "shape": "cylinder",
-              "radius": 1.6,
-              "length": 8,
-              "color": "#d8dce4"
-            }
-          }
-        ],
-        [
-          "capsule",
-          {
-            "id": "capsule",
-            "meshId": "capsule",
-            "dryMass": 1000,
-            "inertia": [8000, 0, 0, 0, 8000, 0, 0, 0, 3000],
-            "dragArea": 1,
-            "modules": [
-              {
-                "kind": "reactionWheel",
-                "torque": [10000, 10000, 5000]
-              }
-            ],
-            "render": {
-              "shape": "cone",
-              "radius": 1.6,
-              "length": 4,
-              "color": "#e8b060"
-            }
-          }
-        ]
       ]
     }
   ],

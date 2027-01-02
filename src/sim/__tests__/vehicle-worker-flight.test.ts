@@ -1,7 +1,7 @@
+import { partDefsFor } from '../../data/partCatalog'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import moonLanding from '../../../public/data/scenarios/moon-landing.json'
 import { evaluateCurve } from '../curves'
-import type { PartDefinition } from '../vehicle/parts'
 import type { PartInstance, TrajectoryCurve, VehicleAero, VehicleWorkerInbound, VehicleWorkerOutbound } from '../types'
 
 type Vec3 = [number, number, number]
@@ -148,7 +148,7 @@ describe('vehicle worker planned burn', () => {
         resources: { ...lander.resources, mass: 33_000 },
         aero: lander.aero as VehicleAero,
         parts: lander.parts as unknown as PartInstance[],
-        partDefs: lander.partDefs as unknown as [string, PartDefinition][],
+        partDefs: partDefsFor(lander.parts),
       }],
     })
     // Settle on a new heading before the engine lights, as a real burn does.

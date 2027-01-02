@@ -34,6 +34,7 @@ import { G } from '../sim/constants'
 import { computeAttitudeTarget } from '../sim/autopilot'
 import { maneuverBurnDirection } from '../sim/maneuverNode'
 import { VehicleStructure } from '../sim/vehicle/structure'
+import { partDefsFor } from '../data/partCatalog'
 import { applyPartSizes, type PartSize } from '../sim/vehicle/partSizing'
 import { maxWarpRate, warpRateToward } from '../sim/warp'
 import { evaluateCurve, evaluateCurveVelocity } from '../sim/curves'
@@ -355,8 +356,8 @@ export async function startSimWithScenario(scenario: {
     useTrajectoriesStore.setState({ playerVehicleId })
     useCameraStore.getState().setFollowTarget(playerVehicleId)
     for (const v of vehicles as Record<string, unknown>[]) {
-      if (v.parts && v.partDefs) {
-        const partDefs = v.partDefs as [string, PartDefinition][]
+      if (v.parts) {
+        const partDefs = partDefsFor(v.parts as PartInstance[], v.partDefs as [string, PartDefinition][] | undefined)
         const savedSizes = await loadSavedPartSizes(partDefs)
         if (run !== currentRun) return false
         Object.assign(v, applyPartSizes(v.parts as PartInstance[], partDefs, savedSizes))
