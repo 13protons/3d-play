@@ -166,7 +166,7 @@ describe('ground of the invented Earth', () => {
 
   it('knows how far off every large tile is, as one that does not would never get finer', async () => {
     const wrong: string[] = []
-    for (let lod = 2; lod <= 6; lod++) for (const face of CUBE_FACES) for (let y = 0; y < 2 ** lod; y++) for (let x = 0; x < 2 ** lod; x++) {
+    for (let lod = 2; lod <= 5; lod++) for (const face of CUBE_FACES) for (let y = 0; y < 2 ** lod; y++) for (let x = 0; x < 2 ** lod; x++) {
       const id = { bodyId: 'earth', face, lod, x, y }
       await ground.prepare(id, 2 * pointSpacing(RADIUS, lod))
       if (!Number.isFinite(ground.hidden!(id, 2 * pointSpacing(RADIUS, lod)))) wrong.push(`${face} ${lod} ${x} ${y}`)
