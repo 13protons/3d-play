@@ -39,4 +39,6 @@ it('renders no more pixels than the setting allows, nor than the screen has', as
   expect(renderRatio(screen(1920, 1080, 2), 1440)).toBeCloseTo(4 / 3)
   expect(renderRatio(screen(1280, 720, 1), 1080)).toBe(1)
   expect(renderRatio(screen(1920, 1080, 2), null)).toBe(2)
+  expect(renderRatio(screen(390, 844, 3), 1080)).toBe(1.5)
+  expect(renderRatio(screen(390, 844, 3), null)).toBe(2)
 })

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-/** Lines of a 16:9 picture with as many pixels as the flight views may render; null is all that the screen has. */
+/** Lines of a 16:9 picture with as many pixels as the flight views may render; null is all that the screen has, up to 2 for each CSS pixel. */
 const RESOLUTIONS = [1080, 1440, null]
 
 interface GraphicsState {
@@ -26,8 +26,9 @@ export function renderRatio(
   { innerWidth, innerHeight, devicePixelRatio }: Pick<Window, 'innerWidth' | 'innerHeight' | 'devicePixelRatio'>,
   resolution: number | null,
 ): number {
-  if (resolution === null) return devicePixelRatio
-  return Math.min(devicePixelRatio, resolution * Math.sqrt(16 / 9 / Math.max(1, innerWidth * innerHeight)))
+  if (resolution === null) return Math.min(devicePixelRatio, 2)
+  // Phones have far more pixels than one can see, and weak graphics chips: for them 1.5 is the limit.
+  return Math.min(devicePixelRatio, 1.5, resolution * Math.sqrt(16 / 9 / Math.max(1, innerWidth * innerHeight)))
 }
 
 /** `renderRatio` of this window at the player's setting. */
