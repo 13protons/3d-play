@@ -136,7 +136,8 @@ export function HUD() {
         </div>
       )}
       <FlightReadouts />
-      <TooltipOverlay />
+      {/* A finger never leaves a button, so its label would stay. */}
+      {!touch && <TooltipOverlay />}
     </div>
   )
 }

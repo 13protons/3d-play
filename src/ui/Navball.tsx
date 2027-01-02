@@ -1,5 +1,5 @@
 import { NavballTouch } from './TouchControls';
-import { useTouch } from './useTouch';
+import { TOUCH_DIAMETER, useTouch } from './useTouch';
 import {
   computeNavballState,
   shouldRenderNavballMarker,
@@ -70,8 +70,6 @@ const MODE_TITLES: Record<string, string> = {
 // status badges). Tweak these two numbers to dial the whole set in:
 const CIRCLE_DIAMETER = 24; // outer diameter of the round cell, px
 const CIRCLE_GLYPH_SIZE = 16; // glyph size inside the cell, px (smaller = more padding)
-// Autopilot buttons where they are pressed by finger.
-const TOUCH_DIAMETER = 36;
 const TOUCH_GLYPH_SIZE = 22;
 // Right-side status badges: a bit smaller than the autopilot buttons.
 const STATUS_DIAMETER = 20;

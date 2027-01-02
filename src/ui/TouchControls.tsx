@@ -2,16 +2,21 @@ import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useInputStore } from '../state/input'
 import { useTrajectoriesStore } from '../state/trajectories'
 import { steeringFor } from './steering'
+import { TOUCH_DIAMETER } from './useTouch'
 
-/** Lies over the navball (190 by 180 px): drag the ball to turn it and so the craft, hold the buttons on its rim for throttle. */
+/** Lies over the navball (190 by 180 px): drag on the ball to bring the nose that way, hold the buttons on its rim for throttle. */
 export function NavballTouch() {
   const canStage = useTrajectoriesStore((s) => !!s.vehicleControls[s.playerVehicleId]?.canStage)
   return (
     <div className="touch-controls">
       <SteeringPad />
-      <TouchKey press="z" label="More throttle" style={{ ...rim, top: 2 }}>+</TouchKey>
-      <TouchKey press="x" label="Less throttle" style={{ ...rim, top: 54 }}>−</TouchKey>
-      <TouchKey press=" " label="Stage" disabled={!canStage} style={{ position: 'fixed', zIndex: 11, right: 12, bottom: 16, width: 64, height: 52, fontSize: 13 }}>STAGE</TouchKey>
+      <TouchKey press="z" label="More throttle" style={{ ...rim, top: -6 }}>+</TouchKey>
+      <TouchKey press="x" label="Less throttle" style={{ ...rim, left: 189, top: 33 }}>−</TouchKey>
+      <TouchKey press=" " label="Stage" disabled={!canStage} style={{ ...rim, left: 212, top: 128 }}>
+        <svg width="22" height="22" viewBox="-12 -12 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M-6 0 L0 -9 L6 0 Z M-6 4 H6 M-6 9 H6" />
+        </svg>
+      </TouchKey>
     </div>
   )
 }
@@ -51,8 +56,8 @@ function SteeringPad() {
 function SteeringMark({ pitch, yaw }: { pitch: number; yaw: number }) {
   return (
     <svg width="170" height="170" viewBox="-85 -85 170 170">
-      <line x2={-yaw * 60} y2={-pitch * 60} stroke="#ffc260" strokeWidth="3" strokeLinecap="round" />
-      <circle cx={-yaw * 60} cy={-pitch * 60} r="9" fill="rgba(255,194,96,0.5)" stroke="#ffc260" strokeWidth="2" />
+      <line x2={yaw * 60} y2={pitch * 60} stroke="#ffc260" strokeWidth="3" strokeLinecap="round" />
+      <circle cx={yaw * 60} cy={pitch * 60} r="9" fill="rgba(255,194,96,0.5)" stroke="#ffc260" strokeWidth="2" />
     </svg>
   )
 }
@@ -86,8 +91,8 @@ export function TouchKey({ press, label, disabled, style, children }: { press: s
   )
 }
 
-/** On the navball's right rim, over the throttle arc and clear of the status badges. */
-const rim: CSSProperties = { position: 'absolute', left: 178, width: 48, height: 48, borderRadius: '50%' }
+/** On the navball's right rim, as big as the autopilot buttons they mirror and clear of the status badges. */
+const rim: CSSProperties = { position: 'absolute', left: 177, width: TOUCH_DIAMETER, height: TOUCH_DIAMETER, borderRadius: '50%' }
 
 const key: CSSProperties = {
   display: 'grid',

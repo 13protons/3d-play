@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react'
 
+/** Size in px of the round buttons around the navball where they are pressed by finger. */
+export const TOUCH_DIAMETER = 36
+
 const FINGER = '(pointer: coarse)'
 
 function onChange(changed: () => void) {
