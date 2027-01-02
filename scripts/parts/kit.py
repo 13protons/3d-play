@@ -312,14 +312,17 @@ def hot_steel(n):
     return n.done(color, n.span(n.noise(20.), .3, .7, .38, .6), 1.)
 
 
-def paint(n, color, under=(.5, .5, .49), roughness=.5, chips=.66):
-    """Old paint, chipped through to metal, with grime in the corners and streaks along the part."""
+def paint(n, color, under=(.5, .5, .49), roughness=.5, chips=.66, bare=0., height=0.):
+    """Old paint, chipped through to metal, with grime in the corners and streaks along the part.
+
+    `bare` is the share that was never painted, `height` the relief under the paint."""
     chipped = n.span(n.noise(26., 6.), chips, chips + .02)
-    faded = n.mix(n.span(n.noise(2.5), .3, .7), color, tuple(c * .82 for c in color))
+    faded = n.mix(n.span(n.noise(2.5), .3, .7, 0., .18), color, (0., 0., 0.))
     streaks = n.span(n.noise(7., 3., (1., 1., .12)), .52, .8, 0., .35)
     dirty = n.mix(n.math('MAXIMUM', n.math('MULTIPLY', n.grime(), .75), streaks), faded, (.06, .05, .04))
-    return n.done(n.mix(chipped, dirty, under), n.span(n.noise(14.), .3, .7, roughness - .07, roughness + .12), chipped,
-                  n.math('MULTIPLY', chipped, -.0006))
+    metal = n.math('MAXIMUM', chipped, bare)
+    return n.done(n.mix(metal, dirty, under), n.span(n.noise(14.), .3, .7, roughness - .07, roughness + .12), metal,
+                  n.math('ADD', n.math('MULTIPLY', chipped, -.0006), height))
 
 
 @material
@@ -401,9 +404,10 @@ def _laid_over(base, detail):
     return both / np.maximum(np.linalg.norm(both, axis=1, keepdims=True), 1e-6)
 
 
-def finish(full, ob, length, radius, texture, folder, far=False):
+def finish(full, ob, length, radius, texture, folder, far=False, reach=None, sharp=('normal',)):
     """Bakes the looks of the full model into one set of textures for the light one, and writes that and its size.
 
+    `reach` is how far out it goes if beyond its radius, `sharp` which textures keep their full size.
     The far one gets no normals: relief smaller than a pixel would only shimmer."""
     name = ob.name
     scene = bpy.context.scene
@@ -463,8 +467,8 @@ def finish(full, ob, length, radius, texture, folder, far=False):
         shape[:, :3] = _laid_over(shape[:, :3] * 2 - 1, ripples) / 2 + .5
         images['normal'].pixels.foreach_set(shape.ravel())
     for k in kept:
-        if k != 'normal' and not far:
-            images[k].scale(texture // 2, texture // 2)  # Only the normals need it all.
+        if k not in sharp and not far:
+            images[k].scale(texture // 2, texture // 2)
         images[k].pack()
 
     final = bpy.data.materials.new(name)
@@ -496,7 +500,7 @@ def finish(full, ob, length, radius, texture, folder, far=False):
 
     low, high = (f(v.co.z for v in ob.data.vertices) for f in (min, max))
     wide = max(math.hypot(v.co.x, v.co.y) for v in ob.data.vertices)
-    assert abs(high) < .002 and abs(low + length) < .002 and wide < radius + .002, (high, low, wide)
+    assert abs(high) < .002 and abs(low + length) < .002 and wide < (reach or radius) + .002, (high, low, wide)
     ob.data.transform(Matrix.Translation((0, 0, length / 2)))
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f'{name}.glb')

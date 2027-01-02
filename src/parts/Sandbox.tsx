@@ -1,8 +1,9 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import GUI from 'lil-gui'
 import { useSearchParams } from 'react-router-dom'
+import { Box3, Group } from 'three'
 import { Canvas } from '@react-three/fiber'
-import { OrbitControls, useGLTF } from '@react-three/drei'
+import { Bounds, OrbitControls, useGLTF } from '@react-three/drei'
 import { makeWebGPURenderer } from '../render/webgpuRenderer'
 import { PART_ENV_MAP_INTENSITY, applyPartEnvMap, createPartEnvMap } from '../render/partEnvMap'
 import { partMeshUrl } from '../render/partMesh'
@@ -14,7 +15,16 @@ function isPartId(value: string | null): value is PartId {
 }
 
 /** Models made by scripts/parts in Blender. Nothing to adjust here, only to look at. */
-const KIT_IDS = ['booster-engine', 'booster-engine-far']
+// Each view stacks its parts from the top down, so their joints can be checked.
+const KIT_VIEWS: Record<string, string[]> = {
+  'booster-engine': ['booster-engine'],
+  'booster-engine-far': ['booster-engine-far'],
+  'large-tank': ['large-tank'],
+  'large-tank-far': ['large-tank-far'],
+  'first-stage': ['large-tank', 'booster-engine'],
+  'first-stage-far': ['large-tank-far', 'booster-engine-far'],
+}
+const KIT_IDS = Object.keys(KIT_VIEWS)
 
 export function PartsSandboxPage() {
   const [search] = useSearchParams()
@@ -54,9 +64,9 @@ function KitPage({ id }: { id: string }) {
         <directionalLight position={[5, 4, 5]} intensity={3} />
         <ambientLight intensity={0.15} />
         <Suspense fallback={null}>
-          <KitModel key={id} id={id} />
+          <KitModel key={id} ids={KIT_VIEWS[id]} />
         </Suspense>
-        <OrbitControls />
+        <OrbitControls makeDefault />
       </Canvas>
       <div style={{ position: 'absolute', top: 12, left: 12 }}>
         <PartButtons active={id} />
@@ -65,14 +75,27 @@ function KitPage({ id }: { id: string }) {
   )
 }
 
-function KitModel({ id }: { id: string }) {
-  const { scene } = useGLTF(partMeshUrl(id))
-  const object = useMemo(() => {
-    const clone = scene.clone(true)
-    applyPartEnvMap(clone, createPartEnvMap(), PART_ENV_MAP_INTENSITY)
-    return clone
-  }, [scene])
-  return <group rotation={[-Math.PI / 2, 0, 0]}><primitive object={object} /></group>
+function KitModel({ ids }: { ids: string[] }) {
+  const models = useGLTF(ids.map(partMeshUrl))
+  const stack = useMemo(() => {
+    const group = new Group()
+    let top = 0
+    for (const { scene } of models) {
+      const part = scene.clone(true)
+      const { min, max } = new Box3().setFromObject(part)
+      part.position.z = top - max.z
+      top -= max.z - min.z
+      group.add(part)
+    }
+    for (const part of group.children) part.position.z -= top / 2
+    applyPartEnvMap(group, createPartEnvMap(), PART_ENV_MAP_INTENSITY)
+    return group
+  }, [models])
+  return (
+    <Bounds fit margin={1.1}>
+      <group rotation={[-Math.PI / 2, 0, 0]}><primitive object={stack} /></group>
+    </Bounds>
+  )
 }
 
 function BuilderPage() {
@@ -192,13 +215,13 @@ function BuilderPage() {
         {/*
           `key` is load-bearing. R3F does reconcile a new `object` prop, but it
           only flushes the reconstruct when the primitive is the last child of
-          its parent — <OrbitControls /> below makes that false, so the swap is
+          its parent — <OrbitControls makeDefault /> below makes that false, so the swap is
           computed and never applied, leaving the previous Group in the scene
           while the URL and button highlight both update. Keying on the object's
           own uuid forces the remount and does not depend on sibling order.
         */}
         {object && <primitive key={object.uuid} object={object} />}
-        <OrbitControls />
+        <OrbitControls makeDefault />
       </Canvas>
       <div style={{ position: 'absolute', top: 12, left: 12, color: '#cfe', fontFamily: 'monospace' }}>
         <PartButtons active={part} />

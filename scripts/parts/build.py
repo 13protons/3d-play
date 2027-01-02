@@ -28,4 +28,5 @@ full = kit.join('full')
 kit.light = True
 (part.build_far if far else part.build)()
 kit.finish(full, kit.join(name, 65 if far else 50), part.LENGTH, part.RADIUS, int(args[1]) if len(args) > 1 else part.TEXTURE // (4 if far else 1),
-           args[2] if len(args) > 2 else os.path.join(here, '../../public/models/parts'), far)
+           args[2] if len(args) > 2 else os.path.join(here, '../../public/models/parts'), far,
+           getattr(part, 'REACH', None), getattr(part, 'SHARP', ('normal',)))

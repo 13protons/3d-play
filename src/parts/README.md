@@ -32,17 +32,22 @@ Its models are made in Blender by `scripts/parts`, not in this page, which only 
 (`/_spike/parts?part=booster-engine`). Change the script, then build it again; `build.py` and
 `render.py` say how at their top.
 
-Each part comes in up to three versions. For the booster engine:
+Each part comes in up to three versions:
 
-| Version | File | Triangles | Textures | For |
-|---|---|---|---|---|
-| High | `scripts/parts/high/booster-engine.glb` | 68,492 | 2048 | Reference and close-up pictures. Not shipped. |
-| Light | `public/models/parts/booster-engine.glb` | 3,284 | 1024 normals, 512 rest | Flight |
-| Far | `public/models/parts/booster-engine-far.glb` | 372 | 256, no normals | Under about 130 pixels tall |
+| Part | High | Light | Far |
+|---|---|---|---|
+| Booster engine | 68,492 triangles | 3,284 | 372 |
+| Large tank | not kept | 544 | 96 |
 
-- **High** is the first design, with its spokes, hoses and real bolts. The script has since dropped those, so it
-  can't build this file again: keep it.
-- **Light** has the looks of a fuller model baked into its textures. That model is made by the same script and not saved.
-- **Far** comes from `build_far` in the part's script (`build.py -- booster_engine far`). It keeps only the outline.
-  130 pixels is 37 m away on a screen 1080 pixels high with the 50° flight camera.
+- **High** is for reference and close-up pictures, and not shipped: `scripts/parts/high/`. The engine's is its first
+  design, with spokes, hoses and real bolts. The script has since dropped those, so it can't build this file again:
+  keep it.
+- **Light** is for flight: `public/models/parts/<id>.glb`. It has the looks of a fuller model baked into its textures.
+  That model is made by the same script and not saved.
+- **Far** is for distant views: `<id>-far.glb`, built by `build.py -- <name> far` from `build_far` in the part's script.
+  It keeps only the outline, with textures of 256 and no normals. Meant for when a metre is under about 14 pixels, which
+  is 80 m away on a screen 1080 pixels high with the 50° flight camera. To be settled by watching a whole rocket
+  cross that distance. One distance for all parts, so a rocket changes as a whole.
 - Nothing switches between light and far yet. That belongs in the shared parts catalogue.
+
+`first-stage` on the page stacks the tank on the engine, to check the joint.
