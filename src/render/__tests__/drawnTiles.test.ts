@@ -58,6 +58,7 @@ function view() {
 
 const tile = (key: number) => ({
   key: String(key), id: { bodyId: 'moon', face: 'pz', lod: 9, x: 256, y: 256 }, minHeight: 0, maxHeight: 0, heightError: 1, parentError: 2,
+  heights: new Float32Array(TILE_STRIDE ** 2),
 }) as TerrainTile
 const set = (keys: number[], maxErrorRadians = 0.001) => ({ tiles: keys.map(tile), maxErrorRadians })
 const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i)
@@ -112,6 +113,24 @@ describe('DrawnTiles', () => {
     tiles.show(all)
     // 1 m, from 5 km up.
     expect(tiles.errorRadians(eye)).toBeCloseTo(1 / 5000, 6)
+  })
+
+  it('tells how far off ground is from among it, and from below the radius', () => {
+    const errorOf = (one: TerrainTile, height: number) => {
+      const { tiles, arrive } = view()
+      const all = () => ({ tiles: [one], maxErrorRadians: 0.001 })
+      for (let i = 0; i < 2; i++) {
+        tiles.show(all)
+        arrive()
+      }
+      tiles.show(all)
+      return tiles.errorRadians([0, 0, RADIUS + height])
+    }
+    const bounds = { minHeight: -100, maxHeight: 100 }
+    expect(errorOf({ ...tile(1), ...bounds }, 50)).toBe(1)
+    // The finest there is stays as it is.
+    expect(errorOf({ ...tile(1), ...bounds, id: { ...tile(1).id, lod: 16, x: 2 ** 15, y: 2 ** 15 } }, 50)).toBe(0)
+    expect(errorOf({ ...tile(1), minHeight: -3100, maxHeight: -3000, heights: new Float32Array(TILE_STRIDE ** 2).fill(-3050) }, -2900)).toBeCloseTo(0.01, 6)
   })
 
   it('leaves out tiles that are not in sight', () => {

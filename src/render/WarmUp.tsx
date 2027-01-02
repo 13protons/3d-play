@@ -17,9 +17,10 @@ const GROUND_ERROR = 40
 
 /** Whether the craft and all around it is there to be seen. */
 function isWhole(ground: TerrainTilesHandle | null): boolean {
-  const { playerVehicleId, curves, vehicleControls } = useTrajectoriesStore.getState()
+  const { playerVehicleId, curves, vehicleControls, vehicles, bodies } = useTrajectoriesStore.getState()
   if (!playerVehicleId) return true
-  const error = ground?.errorPixels() ?? Infinity
+  // The Sun has no ground to wait for.
+  const error = bodies[vehicles[playerVehicleId]?.parentId ?? '']?.emissive ? 0 : ground?.errorPixels() ?? Infinity
   return loads.waiting === 0 && !!curves[playerVehicleId] && !!vehicleControls[playerVehicleId] && error <= GROUND_ERROR
 }
 

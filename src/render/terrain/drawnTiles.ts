@@ -3,7 +3,7 @@ import type { Frustum, Material } from 'three'
 import { tileAt } from '../../sim/terrain/cube'
 import type { Vec3 } from '../../sim/terrain/cube'
 import type { TerrainTile } from '../../sim/terrain/messages'
-import { distanceToTile } from '../../sim/terrain/select'
+import { distanceToTile, FINEST_LEVEL } from '../../sim/terrain/select'
 import { standingAt } from '../../sim/terrain/tile'
 import { WaterMotion } from '../water'
 import { TILE_INDEX, TILE_LAYOUT, TILE_VERTICES, VERTEX_NUMBERS } from './tileMesh'
@@ -130,16 +130,19 @@ export class DrawnTiles {
     return highest
   }
 
-  /** The most that any drawn tile within sight is off, as an angle seen from `eye`; endless while there are none. */
+  /** The most that any drawn tile within sight that can still get finer is off, as an angle seen from `eye`; endless while there are none drawn. */
   errorRadians(eye: Vec3): number {
     if (!this.drawn.length) return Infinity
+    // Ground can lie below the radius, and the eye with it.
+    const base = Math.min(0, this.heightUnder(eye) ?? 0)
     /** How far off the horizon is from a height; ground farther than that from both sides is behind it. */
-    const horizon = (height: number) => Math.sqrt(2 * this.radius * Math.max(0, height))
+    const horizon = (height: number) => Math.sqrt(2 * this.radius * Math.max(0, height - base))
     const sight = horizon(Math.hypot(...eye) - this.radius)
     return this.drawn.reduce((most, { tile }) => {
-      const distance = distanceToTile(eye, tile.id, this.radius, tile)
-      // Level ground has no error, also from within its bounds.
-      return tile.heightError && distance < sight + horizon(tile.maxHeight) ? Math.max(most, tile.heightError / distance) : most
+      if (tile.id.lod === FINEST_LEVEL) return most
+      // As tiles are selected: under a metre away, or within the tile's bounds, counts as a metre.
+      const distance = Math.max(1, distanceToTile(eye, tile.id, this.radius, tile))
+      return distance < sight + horizon(tile.maxHeight) ? Math.max(most, tile.heightError / distance) : most
     }, 0)
   }
 
