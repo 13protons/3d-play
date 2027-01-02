@@ -358,8 +358,18 @@ export function AudioSpikePage() {
   const [chosen, setChosen] = useState<number | null>(null)
 
   useEffect(() => {
-    return () => void mixer.current?.context.close()
+    return () => {
+      void mixer.current?.context.close()
+      // A live code update runs this too, and closed audio can't be reopened: start afresh.
+      mixer.current = null
+      setStage(null)
+      setMusic(false)
+      setPlaced([])
+      setScoreName('Ascent')
+    }
   }, [])
+
+  useEffect(() => () => stage?.orchestra.stop(), [stage])
 
   useEffect(() => {
     if (!stage || !guiHost.current) return
